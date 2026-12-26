@@ -33,9 +33,10 @@
 //!   spot facing down. The game takes any stairs Link stands on at grid offset 0, so a walk along their row takes the
 //!   first it crosses: stairs 3 is reached from below, not past stairs 2.
 //!
-//! Nothing here is wired into today's action space, observation, mask or objective: these are the predicates, the
-//! forecast and the targets a later integration uses. The executor follows a push only when the session asks it to
-//! (`crate::Session::set_rock_pushes`, off by default).
+//! Wired for a route whose own rooms say so (the 100% route: game.yaml `entrance: {how: push}` with a `cave` exit in one
+//! of these rooms, [`crate::game_map::Secret::Rock`]; [`crate::game_map::GameMap::pushes_rocks`]): its sessions offer
+//! and hold the pushes (`crate::Session::set_rock_pushes`), the objective leads to [`targets`] and, in the shortcut
+//! cave, to the stairs its step's exit names ([`SHORTCUT_EXITS`]). On every other route the switch is off.
 
 use crate::actions::ActionMask;
 use crate::enums::{ActionKind, Direction, Position, Tile};
@@ -60,6 +61,9 @@ pub const Q2_ROCK_ROOMS: [u8; 3] = [0x09, 0x11, 0x1B];
 /// The shortcut cave's three stairs: their X (stairs 1, 2, 3) and Y (asm:Warp_CheckSubroomExit).
 pub const SHORTCUT_STAIRS_X: [i32; 3] = [0x50, 0x80, 0xB0];
 pub const SHORTCUT_STAIRS_Y: i32 = 0x9D;
+/// The exits of a shortcut cave's game.yaml entry and route step (`in_cave: true` in one of [`Q1_ROCK_ROOMS`]) by the
+/// stairs they take: W stairs 1, N the middle ones, E stairs 3 (S is the cave's own edge, back out where he came in).
+pub const SHORTCUT_EXITS: [&str; 3] = ["W", "N", "E"];
 /// Frames of a press from rest on a push spot to the frame the slide starts: the press reaches `ObjInputDir` on its
 /// second frame and Rock_Update sees it on the third (measured: the slide's state is 1 after the third frame).
 pub const START_FROM_REST: u32 = 3;
@@ -379,6 +383,20 @@ pub fn shortcut_destination(state: &GameView, room: u8, n: usize) -> Option<u8> 
     let rooms = shortcut_rooms(state);
     let i = rooms.iter().position(|&r| r == room)?;
     (1..=3).contains(&n).then(|| rooms[(i + n) & 3])
+}
+
+/// The room a shortcut cave's exit leads to by the first quest's list ([`shortcut_destination`] from the data alone):
+/// `room` one of [`Q1_ROCK_ROOMS`], `exit` one of [`SHORTCUT_EXITS`]; None for anything else.
+pub fn shortcut_exit_room(room: u8, exit: &str) -> Option<u8> {
+    let i = Q1_ROCK_ROOMS.iter().position(|&r| r == room)?;
+    let n = SHORTCUT_EXITS.iter().position(|&e| e == exit)?;
+    Some(Q1_ROCK_ROOMS[(i + n + 1) & 3])
+}
+
+/// The tile Link takes the stairs of a shortcut cave's `exit` ([`SHORTCUT_EXITS`]) from.
+pub fn shortcut_exit_tile(exit: &str) -> Option<Tile> {
+    let n = SHORTCUT_EXITS.iter().position(|&e| e == exit)?;
+    Some(Position::new(SHORTCUT_STAIRS_X[n], SHORTCUT_STAIRS_Y).tile())
 }
 
 /// The session's rock-push switch on the mask (`crate::Session::set_rock_pushes`): MOVE N or S wherever it pushes the

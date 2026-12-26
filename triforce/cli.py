@@ -498,9 +498,11 @@ def main(argv=None):
                    'select-checkpoint': ('triforce.select_checkpoint', 'main'),
                    'test-times': ('triforce.testlog', 'report_main'), 'stats': ('triforce.run_stats', 'main'),
                    'lineage': ('triforce.lineage', 'main'), 'manifest': ('triforce.manifest', 'main'),
-                   'judge': ('triforce.judge', 'main'), 'solved': ('triforce.solved_rooms', 'main')}
+                   'judge': ('triforce.judge', 'main'), 'solved': ('triforce.solved_rooms', 'main'),
+                   'sharing': ('triforce.sharing', 'main')}
     # `triforce [--models-dir DIR | --team TEAM] train|run|play|evaluate|eval-batch|room-stats|convert-model|
-    # select-checkpoint|test-times|stats|lineage|manifest|judge|solved ...` forwards the rest to the module's own CLI
+    # select-checkpoint|test-times|stats|lineage|manifest|judge|solved|sharing ...` forwards the rest to the module's
+    # own CLI
     # (``--team``: ``registry.use_team``).
     models_dir, team, rest = None, None, argv
     while rest:
@@ -580,6 +582,9 @@ def main(argv=None):
                                    "parents back to its origin)")
     sub.add_parser('solved', help="the owner's solved rooms (triforce/solved_rooms.yaml): list, check, passes, "
                                   "compare (whether a team plays them the solved way; triforce.solved_rooms)")
+    sub.add_parser('sharing', help="python -m triforce.sharing [--route R] [--teachers R] (the steps of a route "
+                                   "another route's teachers may play: the same kit, entry, exit, treasure rule, "
+                                   "objective and clear, every difference named)")
 
     promote = sub.add_parser('promote', help="mark a run as the specialist's promoted model")
     promote.add_argument('specialist')

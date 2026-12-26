@@ -132,6 +132,7 @@ chain_runs!(
     cave_bounce_hits_the_wrong_exit_limit,
     back_and_forth_hits_the_bounce_limit,
     mid_route_triforce_is_the_correct_exit,
+    the_100_percent_route_ends_as_an_error_short_of_an_item,
     harvested_states_hold_no_granted_bomb,
     an_every_room_harvest_sees_a_same_family_entry,
     a_granted_bomb_only_opens_the_wall_in_a_chain,
@@ -499,6 +500,50 @@ fn mid_route_triforce_is_the_correct_exit(nes: ZCore, data: &Arc<GameData>) -> Z
     assert_eq!(rooms, [(2, "0x0d", "exit-correct"), (0, "0x3c", "in-progress")]);
     assert!(dir.path().join("ow-octorok/0_3cc_h0_1.state").is_file());
     c.into_parts().0.into_nes()
+}
+
+/// The 100% route's last room (`items: all`), walked from its door up to Zelda: with the whole list the run is a
+/// success; a heart container short (test setup: taken away inside the room, past every other check) it is an error
+/// that names it, never a result.
+fn the_100_percent_route_ends_as_an_error_short_of_an_item(mut nes: ZCore, data: &Arc<GameData>) -> ZCore {
+    for short in [false, true] {
+        let route = Route::load(&data.map, &data.states_dir, "hundred", None, Some("hundred_9_32s_0")).unwrap();
+        let mut c = chain(nes, data, route);
+        let mut rng = ChaCha8Rng::seed_from_u64(0);
+        let mut status = c.reset(Some(0), &mut rng).unwrap();
+        if short {
+            let hearts = c.session().state().peek(0x66F);
+            zelda::Nes::poke(c.session_mut().nes_mut(), 0x66F, hearts - 0x10);
+        }
+        let mut n = 0;
+        let r = loop {
+            match status {
+                ChainStatus::Done(r) => break r,
+                ChainStatus::Act { .. } => {
+                    n += 1;
+                    assert!(n < 300, "Zelda was not reached");
+                    // Up the middle, a swing at the fires every other decision; back a step where neither is offered.
+                    let (swing, up) = ([parse("SWORD N"), parse("BEAMS N")], [parse("MOVE N 8")]);
+                    let order = if n % 2 == 0 { [&swing[..], &up[..]] } else { [&up[..], &swing[..]] };
+                    let action = *order
+                        .iter()
+                        .flat_map(|actions| actions.iter())
+                        .find(|a| c.session().mask().is_allowed(a))
+                        .unwrap_or(&parse("MOVE S 8"));
+                    status = c.step(action).unwrap();
+                }
+            }
+        };
+        let last = r.rooms.last().unwrap().outcome.as_str();
+        if short {
+            assert_eq!((r.result.as_str(), last), ("error", "error"), "{}", r.reason);
+            assert!(r.reason.contains("without 15 heart containers of 16"), "{}", r.reason);
+        } else {
+            assert_eq!((r.result.as_str(), last), ("success", "milestone"), "{}", r.reason);
+        }
+        nes = c.into_parts().0.into_nes();
+    }
+    nes
 }
 
 /// Walks the chain onto the triforce of the room it is in: a breadth-first search over Link's tiles finds the

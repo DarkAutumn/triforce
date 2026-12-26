@@ -4475,7 +4475,13 @@ ffmpeg fails, 2 on a bad command line.
   `entry_states build|path --route d3first --source 3_7cs_0`, `play-zelda.py`/`zelda-headless.py --from`.
 - **Families draw both routes' states:** a relative `start_states` glob without a namespace is matched in each of
   the family's namespaces (`SpecialistConfig::resolve_start_states`; harvested states filtered alike); yaml
-  `state_routes: [d3first]` trains on that route's states only (default: every route's). The sword and hearts are
+  `state_routes: [d3first]` trains on that route's states only. The default, for a task that names none, is the
+  bare names and the states of the routes marked `default_states: true` in routes.yaml (`d3first`;
+  `GameMap::default_state_routes`): the routes the families' base tasks were built for. **A route with its own
+  states and no mark keeps them to the tasks that name it** (Dec 25, the 100% route's `hundred`: its tasks are
+  `specialists/hundred/<family>.yaml`, each `state_routes: [hundred]`), so installing its states changes no
+  other task's list of start states, file for file (`tests/test_inputs.py`), and brings no other task to need its
+  tables. The sword and hearts are
   inputs: one model can serve both. A family drawing a namespace's states needs that namespace's tables where it
   uses them: `reward.heart_value` `triforce/heart_value.<NS>.json` (`python -m triforce.heart_value CHAINS...
   --route d3first` writes it), `ram_randomization.chain_hp` `triforce/chain_hp.<NS>.json` (`python -m
@@ -4690,8 +4696,9 @@ For planning a part of the game before any of it is built (Nov 13; `docs/routes/
   `game.yaml` wrap exit), `takes` (what an overworld cave gives), `exit: recorder` / `entry: recorder` (the
   whirlwind) and `exit: end`. `steps(name)` returns `route_steps`-shaped dicts, `problems(steps)` checks them
   against `game.yaml` (the room exists, the exit is one of its exits and leads into the next step's room from the
-  side that step says). Only `zelda-map.py` reads drafts. Since 1.9.0.0 none is shipped: `first-quest` moved into
-  `routes.yaml` part by part (rounds 24-29) until `d2first` reached the end of the game.
+  side that step says). Only `zelda-map.py` reads drafts. None is shipped today: `first-quest` moved into
+  `routes.yaml` part by part (rounds 24-29) until `d2first` reached the end of the game, and the 100% route's draft
+  the same way (Dec 22-25) until it was whole as the route `hundred`.
 - **`zelda-map.py`** draws a draft like a route (`--route NAME`, the Route selector), a wrap step dashed, the
   whirlwind as a dotted curve, a tunnel as a link between its two rooms; door marks on every dungeon level (open,
   key door, bomb wall, shutter on its side, stairs with what the cellar holds or where the tunnel leads); the

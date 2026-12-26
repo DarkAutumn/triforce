@@ -54,13 +54,13 @@ def test_the_route_and_families():
     # the leg to Dungeon 7 and Dungeon 7, round 26: scouted as the route d7, merged Nov 16; the magic sword and
     # Dungeon 6, round 27: scouted as the route d6, merged Nov 18; the leg to Dungeon 8 and Dungeon 8, round 28, and the
     # leg to Dungeon 9, Dungeon 9, Ganon and Zelda, round 29: scouted as the routes d8 and d9, merged at 1.9.0.0);
-    # d3first (phase X) beside it, its own start states; hundred-a (Dec 22) is the first part of the owner's 100%
-    # route (the draft `hundred`), to Level 2's triforce, its start states the namespace `hundred`; clips-gauntlet is
+    # d3first (phase X) beside it, its own start states; hundred, the owner's 100% route (its first part Dec 22 as
+    # hundred-a, whole Dec 25), its start states the namespace `hundred`; clips-gauntlet is
     # round 21's experiment route (two targets per room and entry, drawn by a specialist naming it).
-    assert native.routes() == [native.DEFAULT_ROUTE, 'd3first', 'hundred-a', 'clips-gauntlet']
+    assert native.routes() == [native.DEFAULT_ROUTE, 'd3first', 'hundred', 'clips-gauntlet']
     assert native.DEFAULT_ROUTE == 'd2first'
     assert native.route_namespace('d3first') == 'd3first' and native.route_namespace('d2first') is None
-    assert native.route_namespace('hundred-a') == 'hundred'
+    assert native.route_namespace('hundred') == 'hundred'
     assert sorted(native.families()) == list_specialists()
 
 
@@ -127,9 +127,9 @@ def _route_ledger():
     return module
 
 
-def test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_draft():
+def test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_route():
     """The owner, Dec 15: "in the 100% route we should skip the 4b key [...] The any% route is still using that key,
-    the 100% route isn't."  d3first's 3:0x4b step takes its key (round 39's ledger, unchanged); the `hundred` draft's
+    the 100% route isn't."  d3first's 3:0x4b step takes its key (round 39's ledger, unchanged); the 100% route's
     own 3:0x4b step leaves it (`treasure: skip`), its W key door paid by 0x7b's key, and its ledger never runs short
     before the magic key (8:0x0f): Levels 3, 4, 2 and 8 go down to 0, Level 8's spare is gone."""
     ledger = _route_ledger()
@@ -138,7 +138,7 @@ def test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_draft():
     assert ledger.takes_treasure(step)
     events = ledger.key_events(d3first, native.game_rooms('d3first'))
     assert [(i, c, what) for i, room, c, what in events if room == '3:0x4b'] == [(10, 0, 'its key, W key door')]
-    steps, events, after = ledger.draft_key_ledger('hundred')
+    steps, events, after = ledger.hundred_key_ledger()
     hundred_4b = next(s for s in steps if (s['level'], s['room']) == (3, 0x4B))
     assert hundred_4b['treasure'] == 'skip'
     assert [(i, c, what) for i, room, c, what in events if room == '3:0x4b'] == [(10, -1, 'W key door')]
@@ -147,6 +147,22 @@ def test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_draft():
     assert low == {1: 2, 2: 0, 3: 0, 4: 0, 5: 2, 6: 1, 7: 0, 8: 0, 9: 0}
     magic = next(s['index'] for s in steps if (s['level'], s['room'], s['in_cave']) == (8, 0x0F, True))
     assert all('magic key' in what or 'key door' not in what for i, _, _, what in events if i > magic)
+
+
+def test_the_100_percent_routes_reserves_cover_its_walls():
+    """The 100% route's bomb reserves follow its need (`_native.route_bomb_needs`), checked against `r40_route`'s own
+    count: from Level 7's exit to the end each is the walls the route still opens from that step on and Level 9's one to
+    spare, ten at first; its own steps write no `bomb_reserve`. No any% route's follow a need."""
+    ledger = _route_ledger()
+    steps = [s for s in native.route_steps('hundred') if s['way'] in (None, 'clips')]
+    needs = native.route_bomb_needs('hundred')
+    ahead = ledger.walls_ahead(steps, native.game_rooms('hundred'), ledger.raw_rooms())
+    from_here = {s['index']: ahead[before['index']] for before, s in zip(steps, steps[1:])}
+    out = next(s['index'] for s in steps if (s['level'], s['room'], s['entry']) == (0, 0x42, 'cave'))
+    end = [s['index'] for s in steps if s['index'] >= out]
+    assert [needs[i]['reserve'] for i in end] == [from_here[i] + (from_here[i] > 0) for i in end]
+    assert needs[out]['reserve'] == 10 and needs[end[-1]]['reserve'] == 0
+    assert native.route_bomb_needs('d3first') is None and native.route_bomb_needs('d2first') is None
 
 
 def test_d3first_plays_dungeon_9_without_the_red_ring():
@@ -433,12 +449,15 @@ def test_specialist_tags():
     assert [native.specialist_for(room) for room in own] == [None] * len(own)
     assert [native.specialist_for(room, 'd2first') for room in own] == [None] * len(own)
     d7 = {(7, room, False) for room in (0x79, 0x69, 0x59, 0x49, 0x38, 0x28, 0x18, 0x19, 0x1a, 0x1b, 0x29, 0x2b)}
-    # 2:0x4f (the magic boomerang's Blue Goriyas) and 2:0x3f are hundred-a's alone: tagged in its own game.yaml
-    # entries and listed by its own tasks (specialists/hundred-a/), not by the families every route shares.
+    # 2:0x4f (the magic boomerang's Blue Goriyas) and 2:0x3f are hundred's alone: tagged in its own game.yaml
+    # entries and listed by its own tasks (specialists/hundred/), not by the families every route shares.
     assert {tuple(r) for r in native.families()['goriya']} == {(1, 0x44, False), (1, 0x23, False),
                                                                 (2, 0x5e, False), (2, 0x1e, False)} | d7
     assert native.specialist_for((2, 0x4f)) is None and native.specialist_for((2, 0x4f), 'd3first') is None
-    assert [native.specialist_for(room, 'hundred-a') for room in [(2, 0x4f), (2, 0x3f)]] == ['goriya', 'trap-room']
+    assert [native.specialist_for(room, 'hundred') for room in [(2, 0x4f), (2, 0x3f)]] == ['goriya', 'trap-room']
+    # 0x2d's rupee cave behind its rock wall: the 100% route's alone (d3first dropped it in round 38).
+    assert native.specialist_for((0, 0x2d, True), 'hundred') == 'ow-zora'
+    assert native.specialist_for((0, 0x2d, True)) is None and native.specialist_for((0, 0x2d, True), 'd3first') is None
 
 
 def test_d2_then_the_heart_and_white_sword_then_the_d1_triforce():

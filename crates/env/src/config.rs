@@ -1656,9 +1656,11 @@ pub struct SpecialistConfig {
     #[serde(default)]
     pub route: Option<String>,
     /// `state_routes:` (phase X): the routes whose start states the family draws for its `start_states` globs and
-    /// harvested states, each in its route's namespace (routes.yaml `states:`; `d2first`'s bare names). Absent: every
-    /// route's. A family trained for both routes draws both (the sword and hearts are inputs); `[d3first]` trains on
-    /// one route's states only.
+    /// harvested states, each in its route's namespace (routes.yaml `states:`; `d2first`'s bare names). Absent: the
+    /// routes whose states every task draws (`GameMap::default_state_routes`: the bare names and the routes marked
+    /// `default_states: true`, `d3first`); a route with its own states and no mark (the 100% route's `hundred`) is
+    /// drawn only by a task that names it here. A family trained for both routes draws both (the sword and hearts are
+    /// inputs); `[d3first]` trains on one route's states only.
     #[serde(default)]
     pub state_routes: Option<Vec<String>>,
     /// The namespaces of `state_routes` (None: bare names), set by [`Self::validated`] from the routes (bare names
@@ -2065,9 +2067,15 @@ impl SpecialistConfig {
         self.state_namespaces = vec![None];
         if let Some(map) = map {
             let all: Vec<String> = map.routes.keys().cloned().collect();
-            let routes = self.state_routes.as_ref().unwrap_or(&all);
-            if routes.is_empty() {
-                return Err(fail("state_routes", "names no route (leave it out for every route's states)".into()));
+            let default: Vec<String> = map.default_state_routes().into_iter().map(str::to_owned).collect();
+            let routes = self.state_routes.as_ref().unwrap_or(&default);
+            if self.state_routes.as_ref().is_some_and(Vec::is_empty) {
+                return Err(fail(
+                    "state_routes",
+                    "names no route (leave it out for the states every task draws: bare names and `default_states` \
+                     routes)"
+                        .into(),
+                ));
             }
             self.state_namespaces.clear();
             for route in routes {
@@ -2377,7 +2385,7 @@ pub struct ChainConfigs {
     /// Its own task with the route task's [`TRAINED_FROM_ROUTE_TASK`] keys: a slot whose network trained on it.
     pub trained: Arc<SpecialistConfig>,
     /// The route task's `rooms:` (the family's own where it names none). A route's task may list rooms beyond the
-    /// family's: the rooms only that route's own game.yaml entries tag with the family (`hundred-a`'s 2:0x4f), so the
+    /// family's: the rooms only that route's own game.yaml entries tag with the family (`hundred`'s 2:0x4f), so the
     /// family's file, which every other route's task reads, stays as it is ([`GameData::cross_check`]).
     pub rooms: Vec<MapLocation>,
 }
@@ -3505,11 +3513,15 @@ mod tests {
         assert!(c.fresh_rooms && c.trainable && !c.one_room);
         assert_eq!(c.harvested_fraction, 0.0); // harvested starts are opt-in (review F069)
         assert_eq!(c.curriculum, CurriculumConfig::default());
-        // With the map, as every caller validates: the namespaces come from the routes (`d3first`'s since phase X,
-        // `hundred` since `hundred-a`, Dec 22). A task naming no `state_routes` draws every route's states.
+        // With the map, as every caller validates: the namespaces come from the routes. A task naming no
+        // `state_routes` draws the bare names and the routes marked `default_states` (`d3first`'s, since phase X); the
+        // 100% route's `hundred` (Dec 22) is drawn only by a task that names the route.
         let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
         assert_eq!(again, c);
-        assert_eq!(c.namespaces(), [None, Some("d3first"), Some("hundred")]);
+        assert_eq!(c.namespaces(), [None, Some("d3first")]);
+        assert_eq!(GameMap::builtin().default_state_routes(), ["d2first", "d3first", "clips-gauntlet"]);
+        let named = minimal("state_routes: [hundred]\n").unwrap();
+        assert_eq!(named.namespaces(), [Some("hundred")]);
     }
 
     #[test]

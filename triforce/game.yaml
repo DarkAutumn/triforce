@@ -251,6 +251,32 @@ rooms:
     tile: [16, 2]
     wares: [[magic-shield, 160], [key, 100], [blue-candle, 60]]  # [item, rupees], left to right
 - level: 0
+  location: '0x0c'
+  routes: [hundred]
+  # The 100% route buys the blue candle here (the owner's line: "blue candle"): the open shop is the step's way in.
+  exits:
+    cave:
+      level: 0
+      location: '0x0c'
+      in_cave: true
+- level: 0
+  location: '0x0c'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-tektite
+  exits:
+    S:
+      level: 0
+      location: '0x0c'
+  enemies: null
+  # The shop $1E: magic shield 160 (X $58), key 100 (X $78), the blue candle 60 (X $98, the route's `waypoint:
+  # blue-candle`; walked Dec 15, hundred-scout #7583: 60 -> 0 rupees, `InvCandle` 1). As 0x44's: off the other wares'
+  # squares, to the candle along Y $A5. Link brings 182 rupees here (0x2d's 30 and 0x0f's 100 on Level 2's 52).
+  treasure: blue-candle
+  treasure_tile: [19, 11]
+  requires_rupees: 60
+  path_costs: [{cols: [11, 11], rows: [11, 12], cost: 255}, {cols: [15, 15], rows: [11, 12], cost: 255}]
+- level: 0
   location: '0x0d'
   specialist: ow-tektite  # round 24: the clip way to Dungeon 5 (from S, W)
   exits:
@@ -284,6 +310,30 @@ rooms:
     how: open
     tile: [10, 8]
     wares: [letter]
+- level: 0
+  location: '0x0e'
+  routes: [hundred]
+  # The 100% route's letter (the owner's line: "letter"): the room makes no monster (its list is empty), so it is the
+  # empty rooms' family's; the open cave at tile (10, 8) is the step's way in.
+  specialist: ow-start
+  exits:
+    cave:
+      level: 0
+      location: '0x0e'
+      in_cave: true
+- level: 0
+  location: '0x0e'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-start
+  exits:
+    S:
+      level: 0
+      location: '0x0e'
+  enemies: null
+  # The cave $18: the old man's letter, the one ware, in the middle (X $78; walked Dec 15, hundred-scout #7583:
+  # `InvLetter` 1). The route's `waypoint: letter`.
+  treasure: letter
 - level: 0
   location: '0x0f'
   specialist: ow-start  # round 24: the secret cave's 100 rupees, through 0x1f's wall gap
@@ -648,7 +698,7 @@ rooms:
   path_costs: [{cols: [0, 14], rows: [2, 6], cost: 2}]
 - level: 0
   location: '0x1e'
-  routes: [d3first]
+  routes: [d3first, hundred]  # the 100% route leaves E the same way (from the letter's 0x0e, N)
   # Round 40 (the owner, Nov 23: "If your training route has link walk to the second highest position in 1e before
   # heading to 1f, it's very easy to navigate 1f without taking damage. That is, link is standing such that his head
   # touches the rocks"): d3first leaves 0x1e E on Link's tile row 4 (Y $5D: his head against the rock rows 0-3; the
@@ -663,7 +713,7 @@ rooms:
       span: [4, 4]
 - level: 0
   location: '0x1f'
-  routes: [d3first]
+  routes: [d3first, hundred]
   # Round 40 (the owner's line, measured in the emulator): entered from W on Y $5D (0x1e's span), Link holds E along
   # the top strip to X $80 and N through the gap: the Peahat on ($50, $5D) has risen off the strip when he passes
   # (asm:Peahat_Init, facing up at speed $1F; asm:Flyer_State0SpeedUp) and he is through the gap ahead of the one
@@ -763,6 +813,36 @@ rooms:
     how: push
     tile: [8, 10]
 - level: 0
+  location: '0x23'
+  routes: [hundred]
+  # The 100% route crosses 0x23's E part (E -> S by its opening at X $D0; it does not join the W part, walked Dec 15)
+  # on its way from the bracelet to the graveyard: four Red Lynels.  It comes back into the W part from 0x33's left
+  # opening (the owner's line: "ox23 warp - middle to ox79"): the rock pushed with the bracelet, the stairs it uncovers
+  # (`zelda::rocks`; walked Dec 11, #6281), the `cave` exit.
+  specialist: ow-lynel
+  exits:
+    cave:
+      level: 0
+      location: '0x23'
+      in_cave: true
+- level: 0
+  location: '0x23'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-lynel
+  # The shortcut cave: an old man ("take any road you want": Link is held until his text is out) and three stairs.  An
+  # exit is named by its stairs (`zelda::rocks::SHORTCUT_EXITS`: W, N the middle ones, E); out of 0x23 the middle ones
+  # lead to 0x79 (walked Dec 11, #6281).
+  exits:
+    N:
+      level: 0
+      location: '0x79'
+    S:
+      level: 0
+      location: '0x23'
+  enemies: null
+  treasure: null
+- level: 0
   location: '0x24'
   exits:
     N:
@@ -776,6 +856,17 @@ rooms:
       location: '0x23'
   enemies: null
   treasure: power-bracelet  # under the armos at x=$E0 (asm:Armos_SecretXs)
+- level: 0
+  location: '0x24'
+  routes: [hundred]
+  # The 100% route's power bracelet (the owner's line: "grab bracelet"): under the secret Armos at (X $E0, Y $80),
+  # woken by pressing into it from a side (walked Dec 15, hundred-scout #7596: from the E, (X $F0, Y $7D) facing W;
+  # `InvBracelet` 1), the room's treasure where the statue stood.  The room makes no monster but its statues: the
+  # Peahat rooms' family, as its neighbours.
+  specialist: ow-peahat
+  entrance:
+    how: armos
+    tile: [28, 8]
 - level: 0
   location: '0x25'
   exits:
@@ -798,6 +889,34 @@ rooms:
     tile: [20, 2]
     wares: [[magic-shield, 130], [bombs, 20], [wood-arrow, 80]]  # [item, rupees], left to right
 - level: 0
+  location: '0x25'
+  routes: [hundred]
+  # The 100% route buys its arrows here (the owner's line: "buy arrows"): the open shop is the step's way in.
+  specialist: ow-peahat
+  exits:
+    cave:
+      level: 0
+      location: '0x25'
+      in_cave: true
+- level: 0
+  location: '0x25'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-peahat
+  exits:
+    S:
+      level: 0
+      location: '0x25'
+  enemies: null
+  # The shop $1D: magic shield 130 (X $58), bombs 20 (X $78), the wood arrow 80 (X $98, the route's `waypoint:
+  # arrows`; walked Dec 15, hundred-scout #7596: 80 -> 0 rupees, `InvArrow` 1). As 0x44's: off the other wares'
+  # squares, to the arrow along Y $A5. Link brings 82 rupees of the route's caves here (0x48's 30 and 0x28's 30 on the
+  # 22 the more-bombs man left) and what the monsters dropped.
+  treasure: wood-arrow
+  treasure_tile: [19, 11]
+  requires_rupees: 80
+  path_costs: [{cols: [11, 11], rows: [11, 12], cost: 255}, {cols: [15, 15], rows: [11, 12], cost: 255}]
+- level: 0
   location: '0x26'  # off-route neighbour of 0x27 (d2first, Nov 8): exits and enemies from the emulator
   exits:
     E:
@@ -816,6 +935,19 @@ rooms:
     how: bomb
     tile: [6, 2]
     wares: [[magic-shield, 90], [food, 100], [heart, 10]]  # [item, rupees], left to right
+- level: 0
+  location: '0x26'
+  routes: [hundred]
+  # The 100% route's "-> ox25" (the owner's line): entered from 0x27 on rows 7-10 (Y $75-$8D, its open middle), the E
+  # wrap onto the room's solid W edge and Left into 0x25 at X $F0, on the same rows: the only rows from which X $E0
+  # is reached (walked Dec 15, hundred-scout #7596).  Six Peahats and a river Zora, as 0x27.
+  specialist: ow-peahat
+  exits:
+    W:
+      level: 0
+      location: '0x25'
+      wrap: true
+      span: [7, 10]
 - level: 0
   location: '0x27'
   specialist: ow-peahat  # 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"): six Peahats and a river Zora
@@ -848,6 +980,18 @@ rooms:
   # goes down the corridor's middle (X $80-$88) between the two columns, then E along Y $8D below them.
   path_costs: [{cols: [14, 15], rows: [0, 9], cost: 3}, {cols: [18, 23], rows: [0, 9], cost: 3}]
 - level: 0
+  location: '0x27'
+  routes: [hundred]
+  # The 100% route's "screen wrap ox27 -> ox26" (the owner's line): the W part is cut off by the river, and the E
+  # wrap on Link's tile rows 7-10 (Y $75-$8D) lands on it at X $00, then W into 0x26's open middle (walked Dec 15,
+  # hundred-scout #7584, #7596; rows $55-$6D wrap too but land 0x26 in a closed pocket).  `wrap_in` makes that wrap
+  # the path search's way to the W exit with clips on, as 0x55's W third.
+  exits:
+    W:
+      level: 0
+      location: '0x26'
+      wrap_in: [7, 10]
+- level: 0
   location: '0x28'
   specialist: ow-peahat  # 2.0.5.0 (the owner, Dec 10): six Peahats and a river Zora, as 0x27
   exits:
@@ -870,6 +1014,28 @@ rooms:
     how: burn
     tile: [26, 12]
     rupees: 30
+- level: 0
+  location: '0x28'
+  routes: [hundred]
+  # The 100% route's tree (the owner, Dec 15: "Add 0x28's tree. We take that one."): at tile (26, 12), burned from
+  # below ((X $D0, Y $BD) facing N; walked Dec 15, hundred-scout #7583), the step's way into the secret cave.
+  exits:
+    cave:
+      level: 0
+      location: '0x28'
+      in_cave: true
+- level: 0
+  location: '0x28'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-peahat
+  exits:
+    S:
+      level: 0
+      location: '0x28'
+  enemies: null
+  # The secret cave $21: one rupee ware in the middle, taken walking up at X $78; 30 rupees, once per game.
+  treasure: 30-rupees
 - level: 0
   location: '0x29'
   exits:
@@ -996,6 +1162,32 @@ rooms:
     tile: [10, 2]
     rupees: 30
 - level: 0
+  location: '0x2d'
+  routes: [hundred]
+  # The 100% route (the owner's line: "0x2d rupees"): the rock wall at tile (10, 2), bombed from (X $50, Y $5D) facing
+  # N (walked Dec 15, hundred-scout #7583: 4 -> 3 bombs, the cave's 30), is the route's way into the secret cave, so
+  # the room needs its bomb (BOMB at the wall, on demand with an empty bag, counted as cheated).  On this route only:
+  # d3first and d2first cross the room and never open it.
+  requires_bombs: true
+  bomb_secret: [10, 2]
+  exits:
+    cave:
+      level: 0
+      location: '0x2d'
+      in_cave: true
+- level: 0
+  location: '0x2d'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-zora
+  exits:
+    S:
+      level: 0
+      location: '0x2d'
+  enemies: null
+  # The secret cave $21: one rupee ware in the middle, taken walking up at X $78; 30 rupees, once per game.
+  treasure: 30-rupees
+- level: 0
   location: '0x2e'
   specialist: ow-zora  # round 24: the plain way of the leg's lake stretch (0x3e N, W to 0x2d)
   exits:
@@ -1111,6 +1303,18 @@ rooms:
     how: bomb
     tile: [20, 2]
     wares: [[blue-potion, 40], [red-potion, 68]]  # [item, rupees], left to right
+- level: 0
+  location: '0x33'
+  routes: [hundred]
+  # The 100% route crosses it N -> W from 0x23's E part to the graveyard, and W -> N by its left opening (tile columns
+  # 12-13) into 0x23's W part, where the rock is: its right opening leads into the E part, which does not join it.  It
+  # makes no monster; the Lynel rooms' family, as 0x23 above it and 0x32 beside it.
+  specialist: ow-lynel
+  exits:
+    N:
+      level: 0
+      location: '0x23'
+      span: [12, 13]
 - level: 0
   location: '0x34'
   specialist: ow-leever  # round 26: 4 Blue Leevers; the armos shop's food on the way to Dungeon 7
@@ -1293,7 +1497,7 @@ rooms:
     rupees: 30
 - level: 0
   location: '0x3d'
-  routes: [d3first, hundred-a]
+  routes: [d3first, hundred]
   exits:
     cave:  # phase X (d3first, docs/routes/d3first-walks-b.md §3): the Armos stairs (d2first crosses the room S -> N,
       # E -> N and plays it without them)
@@ -1303,7 +1507,7 @@ rooms:
 - level: 0
   location: '0x3d'
   in_cave: true
-  routes: [d3first, hundred-a]
+  routes: [d3first, hundred]
   specialist: ow-moblin
   exits:
     S:
@@ -1492,8 +1696,8 @@ rooms:
     wares: [[magic-shield, 90], [food, 100], [heart, 10]]  # [item, rupees], left to right
 - level: 0
   location: '0x46'
-  routes: [d3first]
-  specialist: ow-zora  # phase X: d3first from Level 4 to Level 1, S -> E (its one monster is a Zora, as 0x47's)
+  routes: [d3first, hundred]
+  specialist: ow-zora  # phase X: d3first from Level 4 to Level 1, S -> E (its one monster is a Zora, as 0x47's); the 100% route's way to Level 1 too
 - level: 0
   location: '0x47'
   specialist: ow-zora  # round 29: the leg to Dungeon 9; the burned tree over the heart container's cave
@@ -1551,6 +1755,28 @@ rooms:
     how: burn
     tile: [26, 4]
     rupees: 30
+- level: 0
+  location: '0x48'
+  routes: [hundred]
+  # The 100% route's "rupees ox48": the tree at tile (26, 4), burned with the blue candle from the W ((X $B0, Y $5D)
+  # facing E; walked Dec 11, #6281), is the step's way into the secret cave.  d2first and d3first cross the room.
+  exits:
+    cave:
+      level: 0
+      location: '0x48'
+      in_cave: true
+- level: 0
+  location: '0x48'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-leever
+  exits:
+    S:
+      level: 0
+      location: '0x48'
+  enemies: null
+  # The secret cave $21: one rupee ware in the middle, taken walking up at X $78; 30 rupees, once per game.
+  treasure: 30-rupees
 - level: 0
   location: '0x49'
   exits:
@@ -1655,6 +1881,31 @@ rooms:
     how: burn
     tile: [26, 12]
     wares: [[magic-shield, 90], [food, 100], [heart, 10]]  # [item, rupees], left to right
+- level: 0
+  location: '0x4d'
+  routes: [hundred]
+  # The 100% route's food (the owner's line: "oxd4 buy meat", 0x4d, "under the bottom right burned tree"): the tree at
+  # tile (26, 12) over the shop (walked Dec 11, #6310, burned from below).
+  exits:
+    cave:
+      level: 0
+      location: '0x4d'
+      in_cave: true
+- level: 0
+  location: '0x4d'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-moblin
+  exits:
+    S:
+      level: 0
+      location: '0x4d'
+  enemies: null
+  # The shop $1F: magic shield 90 (X $58), food 100 (X $78, the route's `waypoint: food`; walked Dec 11, #6310), heart
+  # 10 (X $98).  As 0x44's: off the other wares' squares.
+  treasure: food
+  requires_rupees: 100
+  path_costs: [{cols: [11, 11], rows: [11, 12], cost: 255}, {cols: [19, 19], rows: [11, 12], cost: 255}]
 - level: 0
   location: '0x4e'
   exits:
@@ -2099,6 +2350,29 @@ rooms:
     tile: [16, 4]
     rupees: 100
 - level: 0
+  location: '0x62'
+  routes: [hundred]
+  # The 100% route's "ox62 rupees": the tree at tile (16, 4), burned from the E ((X $A0, Y $5D) facing W; walked Dec 15,
+  # hundred-scout #7583), over the secret cave.
+  specialist: ow-moblin
+  exits:
+    cave:
+      level: 0
+      location: '0x62'
+      in_cave: true
+- level: 0
+  location: '0x62'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-moblin
+  exits:
+    S:
+      level: 0
+      location: '0x62'
+  enemies: null
+  # The secret cave $22: one rupee ware in the middle, taken walking up at X $78; 100 rupees, once per game.
+  treasure: 100-rupees
+- level: 0
   location: '0x63'
   specialist: ow-moblin  # d2first to Dungeon 3 (Nov 9)
   exits:
@@ -2385,15 +2659,34 @@ rooms:
 - level: 0
   location: '0x6b'
   routes: [hundred]
+  # Its tree at tile (16, 12) hides the 100 rupees (the owner's line: "ox6b rupees"; walked Dec 11, #6281).
+  specialist: ow-moblin
   hud: true
   exits:
+    cave:
+      level: 0
+      location: '0x6b'
+      in_cave: true
     E:
       level: 0
       location: '0x6c'
       hud: true
 - level: 0
+  location: '0x6b'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-moblin
+  exits:
+    S:
+      level: 0
+      location: '0x6b'
+  enemies: null
+  # The secret cave $22: one rupee ware in the middle, taken walking up at X $78; 100 rupees, once per game.
+  treasure: 100-rupees
+- level: 0
   location: '0x6c'
   routes: [hundred]
+  specialist: ow-moblin
   hud: true
   exits:
     E:
@@ -2588,7 +2881,7 @@ rooms:
     stakes: 10
 - level: 0
   location: '0x76'
-  routes: [d3first, hundred-a]
+  routes: [d3first, hundred]
   # Round 40 (the owner, Nov 23: "In 0x76 and 0x75 BOTH should be screen wrapped [...] to avoid needing to kill
   # anything"): on d3first the E screen wrap is the way W through 0x76.  Link comes in at the E edge; CLIP E there
   # lands him at X $00 (mechanics.md "Screen wrap (overworld)"), one MOVE W from 0x75, which he enters at its E edge
@@ -2676,6 +2969,11 @@ rooms:
     how: push
     tile: [18, 10]
 - level: 0
+  location: '0x79'
+  routes: [hundred]
+  # The 100% route comes out of the shortcut cave here, at (X $60, Y $6D), W of the ring of rocks, and leaves E.
+  specialist: ow-tektite
+- level: 0
   location: '0x7a'
   exits:
     E:
@@ -2687,6 +2985,10 @@ rooms:
   enemies:
     BlueTektite: 4
   treasure: null
+- level: 0
+  location: '0x7a'
+  routes: [hundred]
+  specialist: ow-tektite
 - level: 0
   location: '0x7b'
   exits:
@@ -2709,6 +3011,31 @@ rooms:
     how: bomb
     tile: [18, 2]
     wares: [red-potion, heart-container]
+- level: 0
+  location: '0x7b'
+  routes: [hundred]
+  # The 100% route's "ox7b heart": the rock wall at tile (18, 2), bombed from (X $90, Y $5D) facing N (walked Dec 11,
+  # #6281), over the take-any cave; then N.
+  specialist: ow-leever
+  requires_bombs: true
+  bomb_secret: [18, 2]
+  exits:
+    cave:
+      level: 0
+      location: '0x7b'
+      in_cave: true
+- level: 0
+  location: '0x7b'
+  in_cave: true
+  routes: [hundred]
+  specialist: ow-leever
+  exits:
+    S:
+      level: 0
+      location: '0x7b'
+  enemies: null
+  treasure: heart-container  # right ware (X $98), as 0x2c's: the left one is a potion
+  treasure_tile: [19, 11]
 - level: 0
   location: '0x7c'
   exits:
@@ -3181,7 +3508,7 @@ rooms:
   bomb_walls: [N, S]
 - level: 2
   location: '0x3f'
-  routes: [hundred-a]
+  routes: [hundred]
   specialist: trap-room  # the 100% route's first part: S -> W, its four bombs; four traps and four Blue Keese
 - level: 2
   location: '0x4e'
@@ -3218,12 +3545,12 @@ rooms:
   bomb_walls: [N, S]
 - level: 2
   location: '0x4f'
-  routes: [hundred-a]
+  routes: [hundred]
   specialist: goriya  # the 100% route's first part: W -> N, three Blue Goriyas for the magic boomerang, the N bomb wall
   # The route leaves by the N bomb wall into 0x3f: a path search passes a bomb wall only in a `requires_bombs` room
   # (or once it is open), so without this the route has no way N here and its walk stops (Dec 25: 12 attempts, none
   # out). As in every room whose wall a route leaves through (4:0x11, 3:0x4c), it also means BOMB on demand at that
-  # wall with an empty bag (zelda::cheats), counted as a cheated bomb. On `hundred-a` only: the shared room and every
+  # wall with an empty bag (zelda::cheats), counted as a cheated bomb. On `hundred` only: the shared room and every
   # other route are as they were. The owner's bomb rules for the 100% route are not written yet.
   requires_bombs: true
 - level: 2
@@ -3432,7 +3759,7 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 3
   location: '0x4a'
-  routes: [d3first, hundred-a]
+  routes: [d3first, hundred]
   specialist: stalfos-keese-gel  # phase X: d3first's way in, E -> W, its 5 Blue Keese killed for the bombs
 - level: 3
   location: '0x4b'
@@ -3614,7 +3941,7 @@ rooms:
   stairs: [26, 10]
 - level: 3
   location: '0x69'
-  routes: [d3first, hundred-a]
+  routes: [d3first, hundred]
   # The owner's line (decisions 2026-11-23 "3:0x69 is crossed by a line"; round40.md "3:0x69 crossed by a line"): in
   # by the N door, E along the top row (Y $5D) to the block wall (X $90), S down that column to the stairs' row (Y
   # $8D), E to the stairs; out from the cellar's exit spot ($60, $8D; asm:Warp_CheckSubroomExit, the cellar's
@@ -4085,6 +4412,15 @@ rooms:
   treasure: key
   bomb_walls: [E]
 - level: 5
+  location: '0x16'
+  routes: [hundred]
+  # The 100% route's way to the more-bombs man (the owner's line: the first bomb upgrade): from 0x06's S key door,
+  # the key over the water row by the ladder, the E bomb wall bombed from (X $C0, Y $8D) (walked Dec 11, #6263).
+  # Its eight Blue Keese need not die: the Keese rooms' family.  The wall is the route's way on, so the room needs
+  # its bomb (BOMB at the wall, on demand with an empty bag, counted as cheated).
+  specialist: stalfos-keese-gel
+  requires_bombs: true
+- level: 5
   location: '0x17'
   exits:
     W:  # bomb wall
@@ -4094,6 +4430,13 @@ rooms:
     Unknown_79: 1
   treasure: null
   bomb_walls: [W]
+- level: 5
+  location: '0x17'
+  routes: [hundred]
+  # The more-bombs man (the route's `waypoint: bomb-upgrade`): 100 rupees for a bag of 12, filled, to a Link at
+  # (X $78, Y $98) once his text is out (walked Dec 11, #6263).  No monster: played by the family of the room it is
+  # entered from.
+  specialist: stalfos-keese-gel
 - level: 5
   location: '0x24'  # the boss room
   specialist: boss-digdogger  # Dungeon 5 (round 24)
@@ -4431,6 +4774,12 @@ rooms:
   push_block: [N, S, E, W]  # any push reveals the stairs (trigger 5); it needs the room clear
   stairs: [26, 4]
 - level: 6
+  location: '0x09'
+  routes: [hundred]
+  # The 100% route's room over the rod's cellar: its three Blue and two Red Wizzrobes fought, then the block pushed
+  # for the stairs (zelda-asm docs/level-6.md step 13).  The Wizzrobe rooms' family.
+  specialist: wizzrobe
+- level: 6
   location: '0x0a'
   exits:
     E:  # bomb wall
@@ -4510,6 +4859,12 @@ rooms:
     LikeLike: 2
   treasure: map
   trigger: kill-all-item  # attr F & 7 = 7
+- level: 6
+  location: '0x19'
+  routes: [hundred]
+  # The 100% route crosses it twice between 0x29 and 0x09, by its two key doors: two Like-Likes, two Zols, two
+  # Bubbles; its map is left.  The Like-Like rooms' family.
+  specialist: like-like
 - level: 6
   location: '0x1a'
   exits:
@@ -4846,6 +5201,12 @@ rooms:
   enemies:  # the cellar's keese (asm: not the attr C/D list)
     BlueKeese: 4
   treasure: wand
+- level: 6
+  location: '0x75'
+  in_cave: true
+  routes: [hundred]
+  # The magic rod's cellar (the 100% route's `waypoint: wand`): the item cellars' family.
+  specialist: equipment-room
 # --- Dungeon 7 (level 7) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-7.md) ---
 - level: 7
   location: '0x08'
@@ -5153,6 +5514,12 @@ rooms:
     Unknown_79: 1
   treasure: null
 - level: 7
+  location: '0x48'
+  routes: [hundred]
+  # The second more-bombs man (the route's `waypoint: bomb-upgrade`): 100 rupees for a bag of 16, filled, as 5:0x17's
+  # (walked Dec 11, #6263).  No monster: played by the family of the room it is entered from.
+  specialist: dodongo-crossing
+- level: 7
   location: '0x49'
   name: River Room*  # the owner (Nov 28): Blue Goriyas and Keese, a full row of water between the doors
   specialist: goriya  # Dungeon 7 (round 26)
@@ -5187,6 +5554,11 @@ rooms:
     Dodongo: 3
   treasure: 5-rupees
   trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x58'
+  routes: [hundred]
+  # The 100% route crosses it to the more-bombs man and back: its three Dodongos need not die (as 5:0x56, 7:0x0c).
+  specialist: dodongo-crossing
 - level: 7
   location: '0x59'
   specialist: goriya  # Dungeon 7 (round 26)
@@ -5441,6 +5813,13 @@ rooms:
   bomb_walls: [W]
   trigger: kill-all  # attr F & 7 = 1
 - level: 8
+  location: '0x1e'
+  routes: [hundred]
+  # The 100% route's way to the magic key: the Blue Gohma dies to three wood arrows in the open eye, which opens the E
+  # shutter.
+  specialist: boss-gohma
+  arrow_weapon: true
+- level: 8
   location: '0x1f'
   exits:
     W:  # open here; a shutter on 0x1e's side
@@ -5458,6 +5837,11 @@ rooms:
   trigger: kill-all  # attr F & 7 = 1
   push_block: [N, S]  # the W block of the diamond round the stairs, at ($60,$90): it moves only when the room is clear; a block clip N from ($A0,$9D) gets in without (walked Nov 13)
   stairs: [16, 10]
+- level: 8
+  location: '0x1f'
+  routes: [hundred]
+  # The magic key's room on the 100% route, emptied for its block: the Darknuts' family, as the mixed rooms 0x4e, 0x3f.
+  specialist: darknut
 - level: 8
   location: '0x2c'  # the triforce room
   specialist: stalfos-keese-gel
@@ -5497,6 +5881,11 @@ rooms:
   treasure: map
   bomb_walls: [S, W]
   trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x2e'
+  routes: [hundred]
+  # The 100% route crosses it both ways between the Blue Lagoon and the Gohma: the Manhandla need not die (as 0x6e's).
+  specialist: boss-manhandla
 - level: 8
   location: '0x3b'
   exits:
@@ -5559,6 +5948,12 @@ rooms:
   treasure: null
   bomb_walls: [N]
   trigger: kill-all  # attr F & 7 = 1
+- level: 8
+  location: '0x3e'
+  routes: [hundred]
+  # The 100% route leaves by the N wall for the magic key before it takes the E shutter, so the room needs its bomb
+  # (BOMB at the wall, on demand with an empty bag, counted as cheated).
+  requires_bombs: true
 - level: 8
   location: '0x3f'
   specialist: darknut
@@ -5757,6 +6152,11 @@ rooms:
   push_block: [N, S]  # the W block of the diamond round the stairs, as 0x1f (walked Nov 13)
   stairs: [16, 10]
 - level: 8
+  location: '0x7c'
+  routes: [hundred]
+  # The book's room on the 100% route, emptied for its block: the Darknuts' family, as the same six in 0x4e and 0x3f.
+  specialist: darknut
+- level: 8
   location: '0x7d'
   exits:
     E:
@@ -5770,6 +6170,11 @@ rooms:
     Manhandla: 1
   treasure: 5-rupees
   trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x7d'
+  routes: [hundred]
+  # The 100% route's way to the book: this Manhandla is fought (the W shutter, his 5 rupees).
+  specialist: boss-manhandla
 - level: 8
   location: '0x7e'  # the start room: S leaves to the overworld
   specialist: stalfos-keese-gel
@@ -5822,6 +6227,11 @@ rooms:
     BlueKeese: 4
   treasure: magic-key
 - level: 8
+  location: '0x0f'
+  in_cave: true
+  routes: [hundred]
+  specialist: equipment-room
+- level: 8
   location: '0x6f'
   in_cave: true  # the item cellar under 0x7c (side view)
   exits:
@@ -5831,6 +6241,11 @@ rooms:
   enemies:  # the cellar's keese (asm: not the attr C/D list)
     BlueKeese: 4
   treasure: book
+- level: 8
+  location: '0x6f'
+  in_cave: true
+  routes: [hundred]
+  specialist: equipment-room
 # --- Dungeon 9 (level 9) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-9.md) ---
 - level: 9
   location: '0x01'

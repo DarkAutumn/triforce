@@ -160,9 +160,18 @@ fn draws_match_the_game() {
                     before[0x492 + slot] == 0 && before[0x405 + slot] == 0 && before[0x34F + slot] == v.kind;
                 // Aquamentus (slot 1, updated last) spreads its type-$55 fireballs after they drew themselves
                 // (`Aquamentus_Shoot@SpreadOutFireballs`): their RAM no longer holds where they were drawn. A
-                // Like-Like on the frame it catches Link (`ObjCaptureTimer` 1) drew itself, then moved onto Link.
+                // Like-Like on the frame it catches Link (`ObjCaptureTimer` 1) drew itself, then moved onto Link. The
+                // monster whose touch hurts Link (his `ObjInvincibilityTimer` starts) drew itself, then turned round
+                // (asm:Shove_Begin, Link the defender: the attacker's ObjDir becomes the opposite one; not a Vire's).
+                let was = before[0x98 + slot];
+                let turned = before[0x4F0] == 0
+                    && ram[0x4F0] != 0
+                    && v.kind != 0x12
+                    && v.dir == was ^ if was < 4 { 3 } else { 12 }
+                    && v.x.abs_diff(ram[0x70]) < 16
+                    && v.y.abs_diff(ram[0x84]) < 16;
                 let moved_after_draw =
-                    v.kind == 0x55 && ram[0x34F + 1] == 0x3D || v.kind == 0x17 && v.substate == 1;
+                    v.kind == 0x55 && ram[0x34F + 1] == 0x3D || v.kind == 0x17 && v.substate == 1 || turned;
                 if !idle_before
                     || moved_after_draw
                     || ram[0x405 + slot] != 0
@@ -406,7 +415,7 @@ type Runs = BTreeMap<u8, BTreeMap<u16, usize>>;
 /// Each type's idle loop ([`idle_views`]) holds each image as long as the game does. For [`TIMED_FRAMES`] frames of
 /// play from every named state, every slot out of its spawn cloud (not flashing, stunned or stopped by the clock)
 /// and in its loop's pose is drawn as the loop draws it; the runs of one image (a stretch's first and last aside,
-/// cut short) last as long as the loop's runs. Lag frames (the game's update did not run) are not counted. Every
+/// cut short) last as long as the loop's runs. A lag frame (the game's update did not run) ends every stretch. Every
 /// room type not in [`NOT_TIMED`] shows at least [`MIN_RUNS`] runs; every loop frame draws something.
 #[test]
 fn idle_animation_timing_matches_the_game() {
@@ -433,7 +442,11 @@ fn idle_animation_timing_matches_the_game() {
             core.run_frame(0, false);
             let ram = core.ram();
             if ram[0x15] == before[0x15] && ram[0x12] == 5 {
-                // A lag frame: the game's update did not run (FrameCounter stands), so no object stepped.
+                // A lag frame (FrameCounter stands): the update before it ran on past the frame's end, so what was
+                // read there was half stepped, and the run it was counted in is not whole.
+                for stretch in &mut stretches {
+                    end(stretch, &mut local);
+                }
                 continue;
             }
             let (level, playing) = (ram[0x10], ram[0x12] == 5 && ram[0x66C] == 0);

@@ -338,6 +338,64 @@ fn route_cheat_items(py: Python<'_>, route: &str) -> PyResult<Vec<&'static str>>
     Ok(zelda::cheats::Counted::of(cheats).items().iter().map(|item| item.name()).collect())
 }
 
+/// What Link holds of the 100% list on entering each step of a route that enforces its items (routes.yaml `items:`,
+/// `zelda::route_items`), as dicts by `Var` name (`heart_containers` and `bomb_max` beside the inventory bytes
+/// `candle`, `letter`, `magic_boomerang`, `power_bracelet`, `magic_rod`, `book`, `magic_key`); None for a route
+/// without the key.
+#[pyfunction]
+fn route_items<'py>(py: Python<'py>, route: &str) -> PyResult<Option<Vec<Bound<'py, pyo3::types::PyDict>>>> {
+    let data = context::data(py, None)?;
+    let Some(items) = zelda::objectives::enforced_items(&known_route(&data, route)?.map, route) else {
+        return Ok(None);
+    };
+    items
+        .iter()
+        .map(|held| {
+            let d = pyo3::types::PyDict::new(py);
+            d.set_item("heart_containers", held.containers)?;
+            d.set_item("bomb_max", held.bomb_bag)?;
+            d.set_item("candle", held.candle)?;
+            d.set_item("letter", held.letter)?;
+            d.set_item("magic_boomerang", held.magic_boomerang)?;
+            d.set_item("power_bracelet", held.bracelet)?;
+            d.set_item("magic_rod", held.wand)?;
+            d.set_item("book", held.book)?;
+            d.set_item("magic_key", held.magic_key)?;
+            Ok(d)
+        })
+        .collect::<PyResult<Vec<_>>>()
+        .map(Some)
+}
+
+/// The bombs each step of a route whose bomb numbers follow its need calls for (routes.yaml `bomb_rules:
+/// {by_need: true}`, `zelda::bomb_needs::BombNeed`), as dicts: `bag`, `cost`, `spare`, `sure`, `need`, `short`,
+/// `reserve`, `floor` (None: no bombs to take there) and `fetch`; None for a route whose numbers are written.
+#[pyfunction]
+fn route_bomb_needs<'py>(py: Python<'py>, route: &str) -> PyResult<Option<Vec<Bound<'py, pyo3::types::PyDict>>>> {
+    let data = context::data(py, None)?;
+    let map = &known_route(&data, route)?.map;
+    if !map.bomb_rules.get(route).is_some_and(|rules| rules.by_need) {
+        return Ok(None);
+    }
+    zelda::bomb_needs::bomb_needs(map, route)
+        .iter()
+        .map(|need| {
+            let d = pyo3::types::PyDict::new(py);
+            d.set_item("bag", need.bag)?;
+            d.set_item("cost", need.cost)?;
+            d.set_item("spare", need.spare)?;
+            d.set_item("sure", need.sure)?;
+            d.set_item("need", need.need)?;
+            d.set_item("short", need.short)?;
+            d.set_item("reserve", need.reserve)?;
+            d.set_item("floor", need.floor)?;
+            d.set_item("fetch", need.fetch)?;
+            Ok(d)
+        })
+        .collect::<PyResult<Vec<_>>>()
+        .map(Some)
+}
+
 /// The index of the step up to which `route`'s own runs play (routes.yaml `own_models_until`, round 32), None for
 /// a route whose own runs play everywhere (`GameMap::own_models_until`).
 #[pyfunction]
@@ -405,8 +463,8 @@ mod _native {
 
     #[pymodule_export]
     use super::{
-        arrival_index, families, game_rooms, own_models_until, paths, room_entry, route_alternates, route_cheat_items,
-        route_namespace,
+        arrival_index, families, game_rooms, own_models_until, paths, room_entry, route_alternates, route_bomb_needs,
+        route_cheat_items, route_items, route_namespace,
         route_state, route_steps, route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace,
         step_policy, wall_fight_steps,
     };

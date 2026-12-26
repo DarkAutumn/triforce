@@ -7,19 +7,18 @@
 //!
 //! SETUP (RAM writes): Link is put into 0x6b as `scripts/experiments/vwrap_probe.py` does: from `d3first_0_6dn_0` (Link
 //! on 0x6d's N bound at (`$C0`, `$3D`)) `RoomId` is set to 0x7b and Up scrolls into 0x6b at (`$C0`, `$DD`); the rooms'
-//! monsters are removed by RAM writes where a test says so. The map is the bundled game.yaml with a test routes.yaml
-//! naming `hundred` (its rooms 0x6b-0x6d `hud`, the route's own entries).
+//! monsters are removed by RAM writes where a test says so. The map is the 100% route's (its rooms 0x6b-0x6d `hud`, the
+//! route's own entries) with the stretch alone for its steps.
 #![cfg(feature = "zcore")]
 
 mod common;
 
-use common::{Counted, load_named_state, open_core};
+use common::{Counted, HUNDRED, hundred_part, load_named_state, open_core};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
 use zelda::clips::{SkipKind, skip_available, skip_target};
 use zelda::executor::buttons::{A, DOWN, LEFT, RIGHT, UP};
-use zelda::game_map::{GAME_YAML, ROUTES_YAML};
 use zelda::objectives::{GameCompletion, Objective};
 use zelda::room::{Target, in_band};
 use zelda::{
@@ -34,11 +33,8 @@ const ROOM_ID: u16 = 0xEB;
 /// Link's object state (`$AC`): `$1x` while the sword is out.
 const LINK_STATE: usize = 0xAC;
 
-/// The test route: the stretch of the owner's route out of 0x6b (steps 225-227 of the draft), Level 8's first room.
-const HUNDRED: &str = "
-hundred:
-  states: hundred
-  steps:
+/// The stretch of the owner's route out of 0x6b, and Level 8's first room.
+const STRETCH: &str = "
   - {level: 0, room: '0x6b', specialist: ow-moblin, entry: S, exit: E}
   - {level: 0, room: '0x6c', specialist: ow-moblin, entry: W, exit: E}
   - {level: 0, room: '0x6d', specialist: ow-moblin, entry: W, exit: cave, clear: false}
@@ -46,8 +42,7 @@ hundred:
 ";
 
 fn hundred_map() -> Arc<GameMap> {
-    let map = GameMap::from_yaml(GAME_YAML, &format!("{ROUTES_YAML}\n{HUNDRED}")).expect("the test routes");
-    Arc::new(map).route_map("hundred")
+    hundred_part(STRETCH)
 }
 
 fn ow(room: u8) -> MapLocation {
@@ -409,7 +404,7 @@ fn the_n_wrap_from_0x6bs_top_and_a_neighbours_band() {
 fn the_routes_objective_walks_the_stretch_through_the_band() {
     let map = hundred_map();
     let Some(mut s) = in_0x6b(map.clone()) else { return };
-    let mut gc = GameCompletion::new(map.clone(), "hundred", Some(0)).unwrap();
+    let mut gc = GameCompletion::new(map.clone(), HUNDRED, Some(0)).unwrap();
     gc.set_clips(true);
     let mut prev: Option<Arc<zelda::GameView>> = None;
     let mut objective = gc.objectives(None, s.state());

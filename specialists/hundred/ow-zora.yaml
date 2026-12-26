@@ -1,0 +1,19 @@
+# ow-zora@hundred: the family's task for the 100% route: d3first's task of the family
+# (specialists/d3first/ow-zora.yaml, so a change to the family reaches both routes) on this route's own start states,
+# with the rooms only this route plays: (0, 0x2d, cave) (game.yaml's `routes: [hundred]` entries tag them). Its two
+# tables are off and say why below: nothing trains for 100% yet (the owner, Dec 25), and the launcher refuses a
+# training of it until the route's arrival table exists (inputs.check_route_tables). Written with every other family
+# the route plays by `python -m triforce.route_tasks`: change the route, then run it again.
+extends: ../d3first/ow-zora.yaml
+state_routes: [hundred]
+rooms: ['(0, 0x38)', '(0, 0x2d)', '(0, 0x59)', '(0, 0x5a)', '(0, 0x56)', '(0, 0x55)', '(0, 0x65)', '(0, 0x54)', '(0, 0x5f)', '(0, 0x4f)', '(0, 0x3f)', '(0, 0x3e)', '(0, 0x2e)', '(0, 0x6f)', '(0, 0x44)', '(0, 0x44, cave)', '(0, 0x47)', '(0, 0x47, cave)', '(0, 0x46)', '(0, 0x2d, cave)']
+start_states: ['0_38*_[0-9]', '0_2d*_[0-9]', '0_55*_[0-9]', '0_65*_[0-9]', '0_56*_[0-9]', '0_54*_[0-9]', '0_5f*_[0-9]', '0_4f*_[0-9]', '0_3f*_[0-9]', '0_47*_[0-9]', '0_46*_[0-9]', '0_3e*_[0-9]', '0_59*_[0-9]', '0_5a*_[0-9]', '0_6f*_[0-9]']
+ram_randomization:
+  chain_hp: 0
+  chain_bombs: 0
+  reasons:
+    chain_hp: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+    chain_bombs: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+reward:
+  # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
+  heart_value: {exit: false, potential: 0, min_per_heart: 0}

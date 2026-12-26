@@ -1,0 +1,19 @@
+# darknut@hundred: the family's task for the 100% route: d3first's task of the family
+# (specialists/d3first/darknut.yaml, so a change to the family reaches both routes) on this route's own start states,
+# with the rooms only this route plays: (8, 0x1f), (8, 0x7c) (game.yaml's `routes: [hundred]` entries tag them). Its
+# two tables are off and say why below: nothing trains for 100% yet (the owner, Dec 25), and the launcher refuses a
+# training of it until the route's arrival table exists (inputs.check_route_tables). Written with every other family
+# the route plays by `python -m triforce.route_tasks`: change the route, then run it again.
+extends: ../d3first/darknut.yaml
+state_routes: [hundred]
+rooms: ['(3, 0x5b)', '(3, 0x59)', '(3, 0x69)', '(3, 0x5c)', '(5, 0x64)', '(5, 0x06)', '(5, 0x05)', '(5, 0x37)', '(8, 0x5e)', '(8, 0x4e)', '(8, 0x3e)', '(8, 0x3f)', '(8, 0x1f)', '(8, 0x7c)']
+start_states: ['3_5b*_[0-9]', '3_59*_[0-9]', '3_69*_[0-9]', '3_5c*_[0-9]', '5_64*_[0-9]', '5_06*_[0-9]', '5_05*_[0-9]', '5_37*_[0-9]', '8_5e*_[0-9]', '8_4e*_[0-9]', '8_3e*_[0-9]', '8_3f*_[0-9]', '8_1f*_[0-9]', '8_7c*_[0-9]']
+ram_randomization:
+  chain_hp: 0
+  chain_bombs: 0
+  reasons:
+    chain_hp: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+    chain_bombs: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+reward:
+  # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
+  heart_value: {exit: false, potential: 0, min_per_heart: 0}

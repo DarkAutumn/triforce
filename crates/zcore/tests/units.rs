@@ -47,8 +47,12 @@ impl Draw {
 /// Machines somewhere inside a frame: committed start states (rooms of every dungeon and the overworld), each taken a
 /// few hundred to a few thousand instructions into its next frame.
 fn machines(rom: &Arc<Rom>, judge: &mut Judge) -> Vec<State> {
+    // The 100% route's states stand aside: this sample is what `units_not_reached.txt` was written from, and another
+    // route's walk would draw a new one.
     let mut paths: Vec<PathBuf> = std::fs::read_dir(repo().join("triforce/states")).unwrap()
-        .map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "state")).collect();
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "state") && !p.file_name().unwrap().to_string_lossy().starts_with("hundred_"))
+        .collect();
     paths.sort();
     let mut out = Vec::new();
     let mut draw = Draw(1);

@@ -17,6 +17,7 @@ use crate::game_map::{
     TreasureRule, Way, dock_level, is_dock_room, whirlwind_level,
 };
 use crate::room::Target;
+use crate::route_items::RouteItems;
 use crate::room_entry::ROOM_FLAGS_OW;
 use crate::room_state::{SecretTrigger, decode_room_state, room_flags};
 use rand::{Rng, RngExt};
@@ -75,6 +76,24 @@ pub const WAYPOINT_SWORD: &str = "sword";
 /// the two passes of the tunnel cellar 0x75, before and after the arrow, are told apart by it).
 pub const WAYPOINT_RING: &str = "ring";
 pub const WAYPOINT_SILVER_ARROW: &str = "silver-arrow";
+/// routes.yaml `waypoint: letter` (the 100% route, on the cave step of 0x0e's open cave): take the letter, the cave's
+/// one ware in the middle; done once Link holds it (`InvLetter`). Leaving its room without it is `missed`.
+pub const WAYPOINT_LETTER: &str = "letter";
+/// routes.yaml `waypoint: bomb-upgrade` (the 100% route, on the step of a dungeon room with the more-bombs man:
+/// 5:0x17, 7:0x48): buy his offer, 100 rupees for 4 more bombs in the bag and the bag filled. The game sells to a
+/// Link standing at X `$78` exactly, within 5 pixels of Y `$98`, holding 100 rupees or more, once the man's text is
+/// out ([`BOMB_OFFER`]; asm:Person_ComplexState2SellBombCapacity); the purchase sets the room's item flag and the man
+/// is gone for good. Done once that flag is set. The rupees are the route's own (its caves'): no cheat tops them up.
+pub const WAYPOINT_BOMB_UPGRADE: &str = "bomb-upgrade";
+/// Where Link stands to buy the more-bombs man's offer: the middle ware's place of a cave.
+pub const BOMB_OFFER: (i32, i32) = (0x78, 0x98);
+/// routes.yaml `waypoint: wand` / `book` / `magic-key` (the 100% route, on the step of the cellar whose treasure it
+/// is: Dungeon 6's 0x75, Dungeon 8's 0x6f and 0x0f): take the cellar's item, as the bow; done once the cellar's
+/// item-taken flag is set. The route's items carry it from the next step on (`crate::route_items`), so a Link without
+/// it is off the route past the cellar and the objective leads back down.
+pub const WAYPOINT_WAND: &str = "wand";
+pub const WAYPOINT_BOOK: &str = "book";
+pub const WAYPOINT_MAGIC_KEY: &str = "magic-key";
 /// A cellar's ladders at X >= $80 (tile column 16) lead to the room in its attribute B, the rest to attribute A's
 /// (asm:Warp_CheckSubroomExit): the game.yaml exits `E` and `W` of a tunnel cellar.
 const CELLAR_EAST_COLUMN: i32 = 16;
@@ -403,7 +422,11 @@ fn sword_treasure(treasure: &str) -> Option<SwordKind> {
 
 /// A value carried along the route, per step on entering it, along each way: `[clips, plain]`, None where the step
 /// isn't on that way (a stretch's other way). `step` moves the value past a step.
-fn along_ways<T: Clone>(steps: &[RouteStep], init: T, mut step: impl FnMut(&mut T, &RouteStep)) -> [Vec<Option<T>>; 2] {
+pub(crate) fn along_ways<T: Clone>(
+    steps: &[RouteStep],
+    init: T,
+    mut step: impl FnMut(&mut T, &RouteStep),
+) -> [Vec<Option<T>>; 2] {
     [true, false].map(|clips| {
         let mut value = init.clone();
         steps
@@ -421,7 +444,7 @@ fn along_ways<T: Clone>(steps: &[RouteStep], init: T, mut step: impl FnMut(&mut 
 
 /// Per step, the value along its own way (a shared step: the clip way's, which [`check_route_ways`] proves equal to
 /// the plain way's).
-fn per_step<T: Clone>(ways: [Vec<Option<T>>; 2]) -> Vec<T> {
+pub(crate) fn per_step<T: Clone>(ways: [Vec<Option<T>>; 2]) -> Vec<T> {
     let [clips, plain] = ways;
     clips.into_iter().zip(plain).map(|(c, p)| c.or(p).expect("every step is on a way")).collect()
 }
@@ -490,6 +513,19 @@ fn rupee_reserve_of(step: &RouteStep) -> Option<u8> {
 /// [`StepProgress`] on entering each of `steps`, along the step's way.
 pub fn route_progress(map: &GameMap, steps: &[RouteStep]) -> Vec<StepProgress> {
     per_step(progress_ways(map, steps))
+}
+
+/// What Link also holds on entering each step of `route` when the route enforces its items (routes.yaml `items:`,
+/// [`crate::route_items`]): the 100% list's part beyond [`StepProgress`], from the route's own rooms. None for a
+/// route without the key, whose steps are matched by the progress alone, as before the key existed.
+pub fn enforced_items(map: &GameMap, route: &str) -> Option<Vec<RouteItems>> {
+    map.item_rules.get(route)?;
+    Some(crate::route_items::route_items(map.for_route(route), map.routes.get(route)?))
+}
+
+/// Link holds what the route has on entering its step `i`: the progress, and the items where the route enforces them.
+fn holds(progress: &[StepProgress], items: Option<&[RouteItems]>, i: usize, state: &GameView) -> bool {
+    progress[i].matches(state) && items.is_none_or(|items| items[i].matches(state))
 }
 
 /// Both ways of every stretch lead to the same thing (round 22): at every shared step the progress and the bomb and
@@ -596,6 +632,7 @@ fn waypoint_done(map: &GameMap, waypoint: &Waypoint, state: &GameView) -> bool {
     match waypoint.kind.as_str() {
         WAYPOINT_RING => return state.red_ring(),
         WAYPOINT_SILVER_ARROW => return state.silver_arrow(),
+        WAYPOINT_LETTER => return state.var(crate::vars::Var::Letter) != 0,
         _ => {}
     }
     item_taken(waypoint.location, state)
@@ -663,13 +700,25 @@ pub struct GameCompletion {
     route: String,
     /// What Link holds on entering each route step (`route_progress`).
     progress: Vec<StepProgress>,
+    /// What Link also holds on entering each step of a route that enforces its items (routes.yaml `items:`,
+    /// [`enforced_items`]); None for every other route.
+    items: Option<Vec<RouteItems>>,
     /// The route step Link is playing (`route_step_at`): the episode's start step, then the step of every room he
     /// enters; None off the route.
     step: Option<usize>,
     /// The last route step Link was on (`step`, kept while he is off the route).
     last_step: Option<usize>,
-    /// The bomb reserve (routes.yaml `bomb_reserve`) in force at each route step.
+    /// The bomb reserve in force at each route step (routes.yaml `bomb_reserve`, or the step's need: `bomb_floors`).
     reserves: Vec<u8>,
+    /// The floor of the room's bombs at each route step of a route whose bomb numbers follow its need (routes.yaml
+    /// `bomb_rules: {by_need: true}`, `crate::bomb_needs`); None for every other route.
+    bomb_floors: Option<Vec<Option<u8>>>,
+    /// The step takes its room's bombs and they are taken: from then on the reserve is what the step and those after
+    /// need without them ([`GameCompletion::bomb_reserve`]).
+    room_bombs_taken: bool,
+    /// What Link holds on leaving the room of each step that takes an item lying in it, on a route that enforces its
+    /// items ([`crate::route_items::room_credits`]; empty on every other route).
+    room_credits: Vec<Option<RouteItems>>,
     /// The rupee reserve (routes.yaml `rupee_reserve`, round 26) in force at each route step.
     rupee_reserves: Vec<u8>,
     /// The bombs the route still needs from each step on, per way (`[clips, plain]`,
@@ -732,7 +781,7 @@ pub struct GameCompletion {
     /// heads for its stairs ([`GameCompletion::recorder_facings`]).
     last_kind: ObjectiveKind,
     /// Why the route can't be finished any more: a `heart` waypoint missed (its room left without the heart
-    /// container, or the other ware taken).  The objective then has no correct exit.
+    /// container, or the other ware taken), an enforced item left in its room.  The objective then has no correct exit.
     missed: Option<String>,
     /// The raft crossings were put into `opened_doors` (Link holds the raft).
     rafts_open: bool,
@@ -789,13 +838,26 @@ impl GameCompletion {
             .filter(|w| step.is_none_or(|s| w.step >= s))
             .collect();
         let start = step.map(|s| &steps[s]);
+        let by_need = map.bomb_rules.get(route).is_some_and(|rules| rules.by_need);
+        let needs = by_need.then(|| crate::bomb_needs::bomb_needs(&map, route));
         Ok(GameCompletion {
             map: map.clone(),
             route: route.to_owned(),
             progress: route_progress(&map, steps),
+            items: enforced_items(&map, route),
             step,
             last_step: step,
-            reserves: per_step(reserve_ways(steps, bomb_reserve_of)),
+            reserves: match &needs {
+                Some(needs) => needs.iter().map(|need| need.reserve).collect(),
+                None => per_step(reserve_ways(steps, bomb_reserve_of)),
+            },
+            bomb_floors: needs.map(|needs| needs.iter().map(|need| need.floor).collect()),
+            room_bombs_taken: false,
+            room_credits: if map.item_rules.contains_key(route) {
+                crate::route_items::room_credits(map.for_route(route), steps)
+            } else {
+                Vec::new()
+            },
             rupee_reserves: per_step(reserve_ways(steps, rupee_reserve_of)),
             bombs_ahead: crate::wall_fights::bombs_ahead(&map, route),
             bomb_rules: map.bomb_rules.get(route).cloned().unwrap_or_default(),
@@ -943,10 +1005,14 @@ impl GameCompletion {
         stretches.iter().find(|s| s.clips.contains(&step) || s.plain.contains(&step)).map(|s| s.name.as_str())
     }
 
-    /// Bombs Link keeps for what the route needs them for (routes.yaml `bomb_reserve`) at the route step he is on,
-    /// or was on last while off the route; 0 before any step.
+    /// Bombs Link keeps for what the route needs them for (`GameCompletion::reserves`) at the route step he is on,
+    /// or was on last while off the route; 0 before any step. Once he has a `by_need` room's bombs, the room's floor:
+    /// the need without them.
     pub fn bomb_reserve(&self) -> u8 {
-        self.step.or(self.last_step).map_or(0, |s| self.reserves[s])
+        self.step.or(self.last_step).map_or(0, |s| {
+            let floor = self.bomb_floors.as_ref().and_then(|floors| floors[s]);
+            floor.filter(|_| self.room_bombs_taken).unwrap_or(self.reserves[s])
+        })
     }
 
     /// The bombs the route still needs from the route step Link is on, or was on last while off the route, along the
@@ -994,7 +1060,7 @@ impl GameCompletion {
         }
         let pond = self.map.get(here).and_then(|r| r.secret).and_then(|s| match s {
             Secret::Recorder(tile) => Some(tile),
-            Secret::Armos(_) | Secret::Push(_) | Secret::Burn(_) => None,
+            Secret::Armos(_) | Secret::Push(_) | Secret::Burn(_) | Secret::Rock(_) => None,
         });
         match pond {
             Some(tile) if self.last_kind == ObjectiveKind::Cave && pond_full(state, tile) => ANY,
@@ -1039,6 +1105,11 @@ impl GameCompletion {
         self.macros.whirlwinds.contains(&here).then_some(Warp::Whirlwind { level })
     }
 
+    /// Link holds what the route has on entering its step `i` ([`holds`]).
+    fn holds(&self, i: usize, state: &GameView) -> bool {
+        holds(&self.progress, self.items.as_deref(), i, state)
+    }
+
     /// The step of the route on the way it follows that enters Link's room from `entry` with exactly Link's progress
     /// (`StepProgress`); of several, the first at or after the current step.  None off the route: Link entered from
     /// another side, or lacks what the route has there (0x1a from N without the white sword is a retreat from 0x0a,
@@ -1049,7 +1120,7 @@ impl GameCompletion {
             .iter()
             .enumerate()
             .filter(|(i, s)| {
-                s.on_way(self.way) && s.location() == here && s.entry == entry && self.progress[*i].matches(state)
+                s.on_way(self.way) && s.location() == here && s.entry == entry && self.holds(*i, state)
             })
             .map(|(i, _)| i);
         let first = matching.next()?;
@@ -1084,7 +1155,10 @@ impl GameCompletion {
     /// ([`GameCompletion::own_bombs`]).
     fn step_treasure(&self, location: MapLocation, state: &GameView) -> Option<TreasureRule> {
         let step = self.current_step(location)?;
-        let floor = self.bomb_rules.treasure_below_at(location);
+        let floor = match &self.bomb_floors {
+            Some(floors) => floors[self.step?],
+            None => self.bomb_rules.treasure_below_at(location),
+        };
         let judged = if self.wall_first_step(location) {
             self.own_bombs(state) + i32::from(self.wall_bomb_laid)
         } else {
@@ -1181,11 +1255,15 @@ impl GameCompletion {
 
     /// The bomb budget in force in `state`'s room (2.0.2.0, routes.yaml `bomb_rules: {bomb_budgets}`, the owner's) and
     /// the weapon bombs of Link's own laid there this visit (neither the wall's nor the 10th kill's), while he plays a
-    /// route step there. None: no budget.
+    /// route step there; the floor of a `by_need` route's is the step's reserve. None: no budget.
     pub fn bomb_budget(&self, state: &GameView) -> Option<(crate::game_map::BombBudget, u8)> {
         let here = state.full_location();
         self.current_step(here)?;
-        self.bomb_rules.bomb_budgets.get(&here).map(|&budget| (budget, self.visit_weapon_bombs))
+        let mut budget = *self.bomb_rules.bomb_budgets.get(&here)?;
+        if self.bomb_floors.is_some() {
+            budget.floor = self.bomb_reserve();
+        }
+        Some((budget, self.visit_weapon_bombs))
     }
 
     /// The owner's ordering (decisions 2026-11-24, "Dungeon 3's bombs"): on a [`GameCompletion::wall_first_step`]
@@ -1589,7 +1667,7 @@ impl GameCompletion {
             && self.step != Some(last)
             && self.entry.as_deref() != Some(RECORDER)
             && self.map.routes[&self.route][last].exit == RECORDER
-            && self.progress[last].matches(state)
+            && self.holds(last, state)
         {
             self.step = (self.map.routes[&self.route][last].location() == state.full_location()).then_some(last);
         }
@@ -1635,12 +1713,23 @@ impl GameCompletion {
                 }
             }
         }
+        if let Some(prev) = prev
+            && entered
+        {
+            self.check_room_item(prev, state);
+        }
         if entered || self.repick {
             self.pick_step(state);
         }
         if entered && self.apply_off_pending(state) && self.repick {
             self.pick_step(state);
         }
+        if entered && self.step.is_none() {
+            self.check_skipped_item(state);
+        }
+        self.room_bombs_taken = self.bomb_floors.is_some()
+            && self.takes_room_bombs(here)
+            && room_flags(state.ram(), here.value) & FLAG_ITEM_TAKEN != 0;
         // Link's own bombs that fell in the room since the last objective: the wall's (the one the step leaves
         // through: the owner's ordering, `wall_first`, ends the moment it is laid), the 10th kill's, or a weapon's
         // (what a room's bomb budget counts). An on-demand bomb is no own bomb: it never moves these.
@@ -1671,6 +1760,7 @@ impl GameCompletion {
         }
         self.open_raft_crossings(state);
         self.check_cave_waypoint(prev, state);
+        self.check_more_bombs_man(state);
         // Every finished waypoint goes, not one per call (a completion without a step keeps them all at first); the
         // heart and shop baselines with it, so the next waypoint (0x2f's cave after 0x2c's) is judged on its own.
         while let Some(i) = self.active_waypoint(state)
@@ -1847,7 +1937,7 @@ impl GameCompletion {
         }
         let last = self.last_step?;
         let step = &self.map.routes[&self.route][last];
-        (step.exit == RECORDER && self.progress[last].matches(state)).then(|| step.location())
+        (step.exit == RECORDER && self.holds(last, state)).then(|| step.location())
     }
 
     fn active_waypoint(&self, state: &GameView) -> Option<usize> {
@@ -1878,6 +1968,7 @@ impl GameCompletion {
             WAYPOINT_FOOD => "the food",
             WAYPOINT_BLUE_CANDLE => "the blue candle",
             WAYPOINT_SWORD => "the sword",
+            WAYPOINT_LETTER => "the letter",
             _ => return,
         };
         let heart = waypoint.kind == WAYPOINT_HEART;
@@ -1920,6 +2011,52 @@ impl GameCompletion {
             && here != cave
         {
             self.missed = Some(format!("left {room} without {what}"));
+        }
+    }
+
+    /// A route that enforces its items: Link leaves the room whose step takes an item lying there without it (the lead,
+    /// Dec 26: "ends the game as missed, by name"). `self.step` is still that room's.
+    fn check_room_item(&mut self, prev: &GameView, state: &GameView) {
+        let room = prev.full_location();
+        let Some(step) = self.step.filter(|&i| self.map.routes[&self.route][i].location() == room) else { return };
+        let Some(after) = self.room_credits.get(step).copied().flatten() else { return };
+        if self.missed.is_none() && !RouteItems::of(state).missing(&after).is_empty() {
+            let item = self.map.get(room).and_then(|r| r.treasure.as_deref()).unwrap_or("item").replace('-', " ");
+            self.missed = Some(format!("left {room} without the {item}"));
+        }
+    }
+
+    /// A route that enforces its items: Link enters a room he would be on the route in but for an item he went past, one
+    /// that lies in a room between his last step and that room's (the relay, Dec 26: out of 2:0x4e by N into 0x3e, past
+    /// 0x4f's magic boomerang, 359 of 596 games). No later step matches him and nothing leads back, so the route is
+    /// missed there.
+    fn check_skipped_item(&mut self, state: &GameView) {
+        let (Some(items), Some(last)) = (&self.items, self.last_step) else { return };
+        if self.missed.is_some() {
+            return;
+        }
+        let (here, held) = (state.full_location(), RouteItems::of(state));
+        let steps = &self.map.routes[&self.route];
+        let skipped = (last + 1..steps.len())
+            .filter(|&later| steps[later].location() == here && self.progress[later].matches(state))
+            .find_map(|later| {
+                (last + 1..later).find(|&i| {
+                    self.room_credits[i].is_some_and(|after| held.lacks_gain(&items[i], &after))
+                })
+            });
+        if let Some(room) = skipped.map(|i| steps[i].location()) {
+            let item = self.map.get(room).and_then(|r| r.treasure.as_deref()).unwrap_or("item").replace('-', " ");
+            self.missed = Some(format!("went past {room} without the {item}"));
+        }
+    }
+
+    /// The more-bombs man sells for 100 rupees, which no cheat tops up: a Link who stands before him with fewer has
+    /// missed the bag.
+    fn check_more_bombs_man(&mut self, state: &GameView) {
+        let price = i32::from(crate::shops::bomb_offer::PRICE);
+        if self.missed.is_none() && state.purse() < price && self.bomb_upgrade(state).is_some() {
+            let room = state.full_location();
+            self.missed = Some(format!("the more-bombs man of {room} asks {price} rupees of {}", state.purse()));
         }
     }
 
@@ -2078,6 +2215,18 @@ impl GameCompletion {
         let Some(secret) = room.and_then(|r| r.secret) else {
             return Vec::new();
         };
+        // The bracelet's rock: the spots he pushes it from until a walk reaches the stairs (they may show with the ring
+        // of rocks still closed round them); while it slides neither is there, and the stairs' spot stands in.
+        if let Secret::Rock(at) = secret {
+            let targets: Vec<(Tile, Role)> = crate::rocks::targets(state)
+                .into_iter()
+                .map(|target| match target {
+                    crate::rocks::RockTarget::Push(spot) => (spot.tile(), Role::Secret(at)),
+                    crate::rocks::RockTarget::Stairs(tile) => (tile, Role::Stairs(tile)),
+                })
+                .collect();
+            return if targets.is_empty() { vec![(at, Role::Secret(at))] } else { targets };
+        }
         let shown = state.room().stairs_tiles();
         if !shown.is_empty() {
             return stairs(shown);
@@ -2100,6 +2249,7 @@ impl GameCompletion {
                     .collect();
                 (tiles, (c, r))
             }
+            Secret::Rock(_) => unreachable!("returned above"),
         };
         tiles.into_iter().map(|t| (t, Role::Secret(at))).collect()
     }
@@ -2214,6 +2364,9 @@ impl GameCompletion {
     /// default take, as in a dungeon): 0x5f's heart container, the only one the game makes
     /// (asm:Room_SetUpItemAndPushBlock), taken on both ways of the leg. The room's item flag says it is gone; the item
     /// appears a few frames into play (mode 5's entry tasks), so until then the game.yaml `treasure_tile` stands in.
+    /// An item under the room's secret Armos (0x24's power bracelet, the 100% route's: [`Secret::Armos`] on a room
+    /// with a treasure) is not there until Link wakes the statue: until then the tiles he wakes it from, beside it W
+    /// and E, as for an Armos over a cave's stairs ([`GameCompletion::cave_tiles`]).
     fn overworld_treasure(&self, state: &GameView) -> Option<Vec<Aim>> {
         let loc = state.full_location();
         let room = self.map.get(loc)?;
@@ -2225,9 +2378,17 @@ impl GameCompletion {
             return None;
         }
         let role = Role::Treasure { item: treasure_index(room.treasure.as_deref()) };
-        match state.treasure() {
-            Some(item) => Some(aims(item.take_tiles(state.link_bounds()), role).collect()),
-            None => room.treasure_tile.map(|tile| vec![(Target::Tile(tile), role)]),
+        if let Some(item) = state.treasure() {
+            return Some(aims(item.take_tiles(state.link_bounds()), role).collect());
+        }
+        if let Some(tile) = room.treasure_tile {
+            return Some(vec![(Target::Tile(tile), role)]);
+        }
+        match room.secret {
+            Some(Secret::Armos((c, r))) => {
+                Some([(c - 2, r), (c + 2, r)].map(|side| (Target::Tile(side), Role::Secret((c, r)))).to_vec())
+            }
+            _ => None,
         }
     }
 
@@ -2290,9 +2451,18 @@ impl GameCompletion {
     /// The way out of a sub-room: a cave's S edge to its overworld room, a cellar's ladder (N, the top row) to the
     /// room its game.yaml exit names.  A tunnel cellar has two ladders, game.yaml exits `W` (Link's X < $80: the room
     /// in attribute A) and `E` (attribute B; asm:Warp_CheckSubroomExit): on a route step only the step's own ladder
-    /// is the way out (Dungeon 5's 0x07, between 0x64 and 0x06); off the route either.
+    /// is the way out (Dungeon 5's 0x07, between 0x64 and 0x06); off the route either.  The shortcut cave on a step
+    /// that takes one of its three stairs: those stairs (`crate::rocks::SHORTCUT_EXITS`).
     fn subroom_exit(&self, state: &GameView) -> MapObjective {
         let loc = state.full_location();
+        if let Some(step) = self.current_step(loc)
+            && loc.level == 0
+            && state.mode() == crate::rocks::MODE_SHORTCUT
+            && let Some(stairs) = crate::rocks::shortcut_exit_tile(&step.exit)
+            && let Some(next) = self.step_exit(loc, &step.exit)
+        {
+            return (vec![(Target::Tile(stairs), Role::Stairs(stairs))], [next].into_iter().collect());
+        }
         if !state.in_cellar() {
             let rooms = [MapLocation::new(loc.level, loc.value, false)].into_iter().collect();
             let exits = state.room().exits.get(Direction::S).unwrap_or_default();
@@ -2317,6 +2487,20 @@ impl GameCompletion {
     /// front of Zelda ([`zelda_tiles`]), where the game ends; no next room. None on any other step.
     fn end_objective(&self, state: &GameView) -> Option<(ObjectiveKind, Vec<Aim>, Vec<MapLocation>)> {
         self.ends_game(state).then(|| (ObjectiveKind::Move, aims(zelda_tiles(state), Role::Zelda).collect(), Vec::new()))
+    }
+
+    /// The more-bombs man's offer while the step Link plays here buys it (`waypoint: bomb-upgrade`) and the room's
+    /// item flag says it is not bought yet: the tiles the game sells from ([`BOMB_OFFER`], taken as a cave's ware).
+    fn bomb_upgrade(&self, state: &GameView) -> Option<Vec<Aim>> {
+        let loc = state.full_location();
+        let step = self.current_step(loc)?;
+        let bought = room_flags(state.ram(), loc.value) & FLAG_ITEM_TAKEN != 0;
+        if step.waypoint.as_deref() != Some(WAYPOINT_BOMB_UPGRADE) || bought {
+            return None;
+        }
+        let offer = Position::new(BOMB_OFFER.0, BOMB_OFFER.1);
+        let tiles = crate::game::take_tiles(offer, crate::game::Take::Ware, state.link_bounds());
+        Some(aims(tiles, Role::Treasure { item: treasure_index(None) }).collect())
     }
 
     fn dungeon_room_objective(&mut self, state: &GameView) -> (ObjectiveKind, Vec<Aim>, Vec<MapLocation>) {
@@ -2352,6 +2536,11 @@ impl GameCompletion {
         if self.wall_before_fight(state) {
             self.rooms.insert(loc, item);
             return (kind, tiles, Vec::new());
+        }
+        // The more-bombs man of a `waypoint: bomb-upgrade` step: his offer is the objective until it is bought.
+        if let Some(offer) = self.bomb_upgrade(state) {
+            self.rooms.insert(loc, item);
+            return (ObjectiveKind::Treasure, offer, Vec::new());
         }
         // A treasure lying in the room is the target when the step takes it.  One the step leaves (`treasure: skip`
         // on a key in the open, a map, a compass) is no reason not to fight: the room's other reasons stand (9:0x61
@@ -2583,7 +2772,7 @@ impl GameCompletion {
         self.map.stretches[&self.route][stretch].plain.clone().find(|&i| {
             let step = &steps[i];
             step.location() == here
-                && self.progress[i].matches(state)
+                && self.holds(i, state)
                 && self
                     .step_exit(here, &step.exit)
                     .is_some_and(|next| Self::walkable(state, &tiles_of(&self.exit_targets(state, next, walls))))
@@ -3228,10 +3417,11 @@ fn start_candidates<'a>(
             continue;
         }
         let progress = route_progress(map, steps);
+        let items = enforced_items(map, name);
         for (i, step) in steps.iter().enumerate() {
             if step.location() == location && step.entry == entry {
                 let named = visit.is_none_or(|v| map.visits[name][i] == v);
-                candidates.push((name, i, named, progress[i].matches(state)));
+                candidates.push((name, i, named, holds(&progress, items.as_deref(), i, state)));
             }
         }
     }
@@ -3383,10 +3573,11 @@ pub fn start_on_route(
         return false;
     };
     let progress = route_progress(map, steps);
+    let items = enforced_items(map, route);
     let here: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].location() == location).collect();
     let named: Vec<usize> = here.iter().copied().filter(|&i| steps[i].entry == entry && visits[i] == visit).collect();
     let steps_held = if named.is_empty() { &here } else { &named };
-    steps_held.iter().any(|&i| progress[i].matches(state))
+    steps_held.iter().any(|&i| holds(&progress, items.as_deref(), i, state))
 }
 
 #[cfg(test)]

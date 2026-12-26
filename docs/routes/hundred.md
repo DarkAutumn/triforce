@@ -44,24 +44,19 @@ verbatim:
 "oxd4 buy meat" is 0x4d (the owner, Dec 11: "There's a shop in ox4d, under the bottom right burned tree (trees not
 lining the walls)").
 
-## The draft
+## The route
 
-`triforce/draft_routes.yaml` `hundred`, read only by `zelda-map.py`; nothing is trained on it. (Since Dec 22 its
-first part is also a `routes.yaml` route, `hundred-a`: "The route as data" below. The draft stays whole.) It is
-d3first's steps wherever his line says nothing (d3first's skeleton), his lines where he gives them
-(the leg from Level 4 to Level 2 is d2first's: the wrap inside 0x55, 0x51's and 0x60's wrap exits, 0x5f, the raft to
-0x2f, 0x3e's wrap exit into 0x3d, with d2first's plain ways as `stretch:` blocks), and inside the dungeons the item
-rooms: the magic boomerang (2:0x4f, his 4e → 4f → 3f → 3e), the bomb upgrades (5:0x17 by 0x06 S and 0x16's E wall;
-7:0x48 by 0x59 W and 0x58 N), the rod (6:0x75 under 0x09), the book (8:0x6f under 0x7c) and the magic key (8:0x0f
-under 0x1f), the red ring (9:0x00 under 0x07) and the silver arrow (d3first's), Level 1 without the boomerang. 338
-steps, 317 on the clip way (d3first: 275).
+`triforce/routes.yaml` `hundred` ("The route as data" below), 362 steps; `python zelda-map.py --route hundred` draws
+it. It is d3first's steps wherever his line says nothing, his lines where he gives them (the leg from Level 4 to Level
+2 is d2first's: the wrap inside 0x55, 0x51's and 0x60's wrap exits, 0x5f, the raft to 0x2f, 0x3e's wrap exit into
+0x3d), and inside the dungeons the item rooms: the magic boomerang (2:0x4f, his 4e → 4f → 3f → 3e), the bomb upgrades
+(5:0x17 by 0x06 S and 0x16's E wall; 7:0x48 by 0x59 W and 0x58 N), the rod (6:0x75 under 0x09), the book (8:0x6f
+under 0x7c) and the magic key (8:0x0f under 0x1f), the red ring (9:0x00 under 0x07) and the silver arrow (d3first's),
+Level 1 without the boomerang.
 
-    .venv/bin/python zelda-map.py --route hundred                          # the window; Route and Labels on the bars
-    QT_QPA_PLATFORM=offscreen .venv/bin/python zelda-map.py --route hundred --level 0 --overlay labels --screenshot ow.png
-
-**Every claim about the game below is unchecked unless it says walked** ("Walked",
-`scripts/experiments/hundred_walks.py`) or cites a document that walked it (`first-quest.md`, `d3first*.md`, the level
-documents' `(trace)` lines). Ledgers are arithmetic over the route.
+The step numbers of the sections from here to "The route as data" are the old draft's (338 steps, in
+`draft_routes.yaml` until Dec 25). Their claims about the game are `scripts/experiments/hundred_walks.py`'s walks
+("walked") or arithmetic; the walk of the route itself is under "The route to the end".
 
 | Leg (steps) | His line | Rooms |
 |---|---|---|
@@ -196,22 +191,17 @@ and others of cave `$16`), resetting the console when it does not pay.
 
 **3:0x4b's key is left on this route** (the owner, Dec 15: "For the extra key, the extra key is 3x4b. [...] We go the
 north route to grab bombs in 3x4a. This leaves an extra key. [...] in the 100% route we should skip the 4b key.
-[...] The any% route is still using that key, the 100% route isn't."). The draft's own 3:0x4b step says `treasure:
-skip` (a draft step may now carry routes.yaml's `treasure: skip|refuse`, `triforce/draft_routes.py`); d3first's
-steps, its shared Dungeon 3 block and its ledger are unchanged (d3first's 3:0x4b step was never in a block: each route
-writes its own way into Dungeon 3). 3:0x4b's W key door stays on the way (0x4b W → 0x4a for its four bombs): **0x7b's
+[...] The any% route is still using that key, the 100% route isn't."). The route's own 3:0x4b step says `treasure:
+skip`; d3first's steps, its shared Dungeon 3 block and its ledger are unchanged (d3first's 3:0x4b step was never in a
+block: each route writes its own way into Dungeon 3). 3:0x4b's W key door stays on the way (0x4b W → 0x4a for its four
+bombs): **0x7b's
 key pays it**, so Link enters 0x4a with none and leaves Dungeon 3 one key lower than before all the way to the magic
 key. 9:0x56 is crossed, not fought: its step says `treasure: skip` too (after the magic key, no count changes).
 
-`scripts/experiments/r40_route.py draft-ledger hundred` (Dec 15; the `key_events` logic of d3first's ledger): the
-draft's clip way on d3first's map (`game_rooms('d3first')`); a step's own `treasure:` decides, a step without one
-follows d3first's step with the same room, entry and exit (3:0x6b's key left), a step d3first does not have takes its
-key (2:0x4e, 5:0x16, 6:0x29 N...). A key door costs one the first time it is passed from either side; 1:0x73 N opens
-free by the door trick; from the magic key (step 242) no door costs one. Arithmetic over the route data, not walked.
-`tests/test_game_map.py::test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_draft` pins it: d3first's 3:0x4b
-takes its key (step 10, "its key, W key door"), hundred's leaves it (step 10, "W key door", −1), the lowest counts
-below. d3first's `r40_route.py ledger` and `steps` print byte for byte what they printed before (7,183 and 18,158
-bytes, against the `hundred` branch's script).
+`scripts/experiments/r40_route.py hundred-ledger` (the `key_events` logic of d3first's ledger) counts the keys over
+the route's own steps and map; `tests/test_game_map.py` pins it. A key door costs one the first time it is passed from
+either side; 1:0x73 N opens free by the door trick; from the magic key (step 257) no door costs one. The lowest count
+in each level: 2 in Level 1, 2 in Level 5, 1 in Level 6, 0 in the others; none runs short.
 
 | Step | Room | Event | Keys after |
 |---:|---|---|---:|
@@ -358,12 +348,10 @@ above: about 5-7 minutes more, **a golden run near 38 minutes, a median near 41*
 
 ## The route as data (Dec 22)
 
-**The first part is a `routes.yaml` route, `hundred-a`** (Dec 22, branch `hundred2`): the game start to Level 2's
-triforce, the draft's steps 0-78 (81 steps on the clip way, the lake's Armos cave being three; 98 with the coast's
-plain way), in today's step grammar with no
-new key. Its start states are its own (`states: hundred`), from `python -m triforce.entry_states walk --route
-hundred-a`. The draft `hundred` stays whole in `draft_routes.yaml` (the map draws it); as each part below is built its
-steps move to `hundred-a`, which takes the name `hundred` when the draft is empty. What the first part needed:
+**The route is `hundred` in `routes.yaml`**: 362 steps with its stretches' plain ways, from the game start to Zelda.
+(Until Dec 25 its first part was `hundred-a` beside a draft in `draft_routes.yaml`; both names are gone.) Its start
+states are its own (`states: hundred`), from `python -m triforce.entry_states walk --route hundred`. What the first
+part needed:
 
 - **3:0x4b's key left** was refused by the loader (a step leaving a key room by its locked door with the key
   skipped: the key cheat would have waited for the room's key for ever at 0 keys). The cheat now waits only for a
@@ -371,47 +359,257 @@ steps move to `hundred-a`, which takes the name `hundred` when the draft is empt
   are byte for byte what they were.
 - Level 4's block was split so that the three routes share what they play alike: `dungeon-4` (to the island),
   `dungeon-4-key` (0x11 N for 0x01's key: `d2first`, `d3first`), `dungeon-4-gleeok` (every route).
-- game.yaml: `hundred-a` joins `d3first`'s own entries of 0x76 (the wrap), 3:0x4a, 3:0x69 (the line) and 0x3d (the
-  Armos cave); its own entries tag 2:0x4f (goriya) and 2:0x3f (trap-room), and its own tasks list them:
-  `specialists/hundred-a/goriya.yaml` and `trap-room.yaml`, each the family's task with the family's rooms and that
-  one (Dec 24; the loader's cross-check lets a route's own task list the rooms only that route tags). The families'
-  own files, which every `d3first` task reads, do not name them: no any% task changes for a 100% room. Neither room
-  has a start state yet. Both tags are the lead's or the owner's to change.
-- No plain way for the lake (0x3e's wrap exit into 0x3d only): none is built any more (the owner, Nov 18). The bomb
-  reserves are d3first's numbers at the same doors, carried over and decided by no one for this route; it has no
-  `bomb_rules:`.
+- game.yaml: `hundred` joins `d3first`'s own entries of 0x76 (the wrap), 3:0x4a, 3:0x69 (the line) and 0x3d (the
+  Armos cave); its own entries tag the rooms only it plays (2:0x4f goriya and 2:0x3f trap-room first), and its own
+  tasks list them (`specialists/hundred/`, "The states' home" below; the loader's cross-check lets a route's own
+  task list the rooms only that route tags). The families' own files, which every `d3first` task reads, do not name
+  them: no any% task changes for a 100% room. Each tag is the lead's or the owner's to change.
+- No plain way for the lake (0x3e's wrap exit into 0x3d only): none is built any more (the owner, Nov 18). Its
+  `bomb_rules:` are d3first's (the lead, Dec 25, as the default until the owner says otherwise) but for the numbers
+  ("The bomb numbers" below): the general rules,
+  and the room exceptions of the rooms it plays for d3first's purpose (3:0x5b, 3:0x59, 4:0x31, 4:0x32); a later
+  room's exception joins with its step, only where its purpose here is d3first's (9:0x56's wall fight is not: the
+  magic key leaves its key).
 - **2:0x4f's N wall is a route wall** (Dec 25): `requires_bombs: true` on the route's own game.yaml entry, as every
   room whose wall a route leaves through has it. Without it the path search had no way N (a bomb wall is passed only
   in a `requires_bombs` room) and the walk's task offered no BOMB, so the walk failed there; with it the wall is
   opened by Link's own bomb where he holds one and by a granted, counted one where he doesn't.
-- **Walked whole** (Dec 22-25, `python -m triforce.entry_states walk --route hundred-a`): every step that can be
-  crossed, 95 doors, from power on to Level 2's last room, none by a script. Two fights were ended by the game's
-  own deaths (the sparkle): 3:0x59's Darknuts from N and 2:0x4f's Blue Goriyas. The states are **not installed**: the audit
-  finds no problem in any of the 95 and two directory problems, `ORPHAN hundred_2_4fw_0` and `hundred_2_3fs_0`,
-  the doors into the route's two own rooms, which no family's `start_states` names (they could only be named in a
-  family's file, which every other route reads, or by the route's own tasks, which the audit does not read yet).
-  Installing them also makes every task that names no `state_routes` draw them. Both are the 100% route's next work.
 
-**The rest cannot be route data yet.** The loader (`crates/zelda/src/game_map.rs`, `parse_step`, `assemble`)
-refuses it at these points, in the order the route meets them:
+### The route to the end (Dec 25, branch `hundred4`)
 
-- **Cave rooms** (first at step 90, 0x0e's letter): game.yaml has no `in_cave` room for 0x0c, 0x0e, 0x25, 0x2d, 0x48,
-  0x28, 0x4d, 0x62, 0x6b, 0x7b, so the buys, the letter, the rupees and 0x7b's heart have no cave step to put a
-  `waypoint` on.
-- **Waypoints**: none for the letter, the bomb upgrades, the bracelet, the magic boomerang, the rod (`wand`), the
-  book or the magic key (`WAYPOINTS`); the objective leaves a room without them unnoticed. (The magic boomerang of
-  2:0x4f is taken on `hundred-a` as the room's treasure, with no waypoint.)
-- **0x26 W**: game.yaml's 0x26 has no W exit ("exit W is not an exit of the room"); 0x27's W exit exists but the
-  objective would walk to it (it is cut off); both need the wrap keys of "Walked".
-- **0x23 → 0x79 by the shortcut cave**: `shortcut` is no step entry or exit (`STEP_ENTRIES`, `STEP_EXITS`), and
-  game.yaml's 0x23 and 0x79 have no `cave` exit into the shortcut cave.
-- The draft's `takes:`, `wrap:` and `leg:` are not routes.yaml keys (a purchase is `waypoint:` on the cave step, a
-  wrap comes from game.yaml).
+The owner (Dec 25, "The two networks"): the 100% code is built now, nothing trains for it yet. The legs, and what each
+needed beyond d3first's data:
 
-Everything else has a routes.yaml form today: **0x6b → 0x6c → 0x6d over the status bar** (game.yaml's `hud`
-entries, which name the route `hundred` and wait for it), the recorder steps and the whirlwinds (`macros: hundred:
-{whirlwinds: [0x0b, 0x4d, 0x52]}`), the blue candle's cheat (`cheats: {hundred: {blue_candle: true}}`), 0x0c's wrap
-exit, the magic key (engine-wired, `locks`), `treasure: skip` on 9:0x56.
+| Leg | Steps | What it needed |
+|---|---|---|
+| Level 2 out, 0x2c's heart, 0x2d's rupees | 98-109 | 0x2d's rock wall, its bomb need and its cave, as the route's own entries |
+| the letter, 0x0f's rupees, the blue candle | 110-125 | `waypoint: letter`; the caves of 0x0e and 0x0c; d3first's line through 0x1e and 0x1f |
+| Level 5: the recorder, the first bomb upgrade | 126-153 | `waypoint: bomb-upgrade`; the block `dungeon-5` in three; 5:0x16 and 5:0x17 |
+| 0x47's heart, 0x48's rupees, Level 1 (the bow) | 154-184 | the whirlwind out of 0x0b; 0x48's cave; the cheated blue candle on for the route |
+| 0x28's tree, the wraps of 0x27 and 0x26, the arrows, the bracelet, the magic sword | 185-205 | 0x27's `wrap_in` and 0x26's wrap exit; the caves of 0x28 and 0x25; the item under 0x24's Armos as an objective |
+| Level 6 with the rod | 206-227 | `waypoint: wand` on cellar 6:0x75; the block `dungeon-6` in three; 6:0x19 and 6:0x09 |
+| the shortcut from 0x23 to 0x79, 0x7b's heart, 0x6b's rupees, 0x6c along the status bar | 228-242 | the shortcut cave's three stairs (`zelda::rocks`) and the rock's push; the caves of 0x7b and 0x6b |
+| Level 8 with the book and the magic key | 243-266 | `waypoint: book`, `magic-key`; the block `dungeon-8` in four; 8:0x7d, 0x7c, 0x2e, 0x1e, 0x1f |
+| the food at 0x4d, the whistle to Level 3, 0x62's rupees | 267-279 | the shop of 0x4d and its whirlwind; 0x62's cave |
+| Level 7 with the second bomb upgrade and the red candle | 280-303 | 7:0x58 and 7:0x48; the block `dungeon-7` in three |
+| 0x42 S to 0x52, the whistle to Level 1, the way to Level 9 | 304-313 | 0x52's whirlwind |
+| Level 9: the red ring, the silver arrow, Ganon, Zelda | 314-361 | d2first's ring detour, d3first's way to Ganon |
+
+**Walked from power on to Zelda's room** (Dec 22-25, `python -m triforce.entry_states walk --route hundred`): every
+door of the clip way and of the plain ways, each entered from the machine the walk itself carried there. At all of
+them Link held exactly what the route's data gives the step. What the explorer did not play by itself:
+
+| Where | How |
+|---|---|
+| 3:0x59 from N (its Darknuts), 2:0x4f's Goriyas, 5:0x05 (d3first's walk too), 5:0x66 (d3first's too) | the fight ended by the game's own deaths (the sparkle), then crossed by the explorer |
+| 0x46 (step 158), 9:0x61 from the cave (step 349) | the explorer once more with Link's hearts filled |
+| 9:0x61 to its stairs (step 338) | the block clip by `scripts/experiments/r44_clip61.py --route hundred`, unhurt |
+| 9:0x42, Ganon (step 360) | a scripted fighter, unhurt from the one heart the walk had left; its actions are in the walk's record |
+
+What the walk found wrong and what was fixed: 0x24's Armos hid the bracelet from the objective (the side it may be
+touched from was asked only of an entrance); the families of 0x48 and 0x28 never held the candle, so their trees could
+not be burned (`triforce.route_tasks` turns it on in the tasks of the families whose trees the route burns).
+
+**The route enforces its items** (the owner, answer 6: "it should be impossible to get that far and not have all of
+the items"). `items: all` on the route (`zelda::route_items`): on entering each step Link must hold exactly
+what the steps before it give of the 100% list beyond the progress every route keeps (triforce pieces, sword, bow,
+raft, ladder, recorder, red ring, silver arrow): the heart containers, the bomb bag's size, the candle, the letter,
+the magic boomerang, the power bracelet, the rod, the book, the magic key. They come from the route's data alone: a
+cave's or a cellar's treasure on its step, a room's treasure on the first step there that takes it, four bombs of
+bag on a `waypoint: bomb-upgrade` step. A room entered holding anything else is off the route. An item with a waypoint
+(the caves' and cellars', the more-bombs men's) stays the objective, or is missed where it can't be had any more; one
+that lies in a room of the route (the eight bosses' heart containers, 0x5f's, 2:0x4f's magic boomerang, 0x24's
+bracelet) is missed the moment Link leaves the room without it, and the game ends there: `left (1, 0x35) without the
+heart container` (the lead, Dec 26). So it does when he goes past such a room and enters one the route reaches after it:
+`went past (2, 0x4f) without the magic boomerang` (359 of the relay's 596 games at 2:0x4e left it by N, any%'s way, and
+played on off the route to the end). It ends the same way for a Link who comes to a more-bombs man with fewer than his
+100 rupees. The loader refuses
+the route if its steps end short of the list, and a chain that reaches the end without the whole list ends as an error
+(`missing_at_the_end`). (`items: enforced` is the same without the two checks at the end, for a route still being
+built.) No other route has the key, and their matching is what it was.
+
+**New in the step grammar:** the shortcut cave as a step's entry and exit; `waypoint: letter` (the cave step of the
+cave whose treasure is the letter; done once Link holds it), `waypoint: bomb-upgrade` (a dungeon room's step: the
+objective is the spot the more-bombs man sells from, (X `$78`, Y `$98`), until the room's item flag says it is
+bought; 100 rupees of the route's own, no cheat tops them up there), and an overworld room's treasure under a secret
+Armos (`entrance: {how: armos, tile}` on a room with a `treasure`: the statue's sides are the objective until the item
+shows).
+
+**The rupees**, as his rule has it, come from the route's caves. On the walk: 0x3d's 30, 0x2d's 30 and 0x0f's 100 paid
+the candle (60) and the first bomb upgrade (100, from 122 held); 0x48's 30 and 0x28's 30 with 22 in hand paid the
+arrows (80), 2 left; 0x6b's 100 the food (100), 0x62's 100 the second upgrade (100), 12 left; 20 at Ganon. No purse was
+topped up. The shops would top a short one up by a counted cheat (`requires_rupees`, as every route's shops); the
+more-bombs man does not. So that the arrows of 8:0x1e never eat the food's or the second man's 100, the route keeps
+rupee reserves: 103 from 0x22, 0 at 8:0x1e, 100 from 8:0x1f, 1 after 7:0x48.
+
+**Chosen for the route, the lead's or the owner's to change:** the bomb rules are d3first's but for 9:0x56's wall
+fight and the numbers (next); the families of the rooms only this route plays are pinned in `tests/test_inputs.py`.
+
+### The bomb numbers (Dec 25)
+
+The owner, on bags of 12 and 16: "Tell me if the changed route needs more bombs reserved, that should change the
+numbers automatically [...] do something sensible without my input and we'll see how it plays out." So no number is
+written for this route: `bomb_rules: {by_need: true}` counts them from its steps (`zelda::bomb_needs`), and a change to
+the route changes them. A starting point: how it plays is not measured yet. Any%'s numbers are untouched.
+
+Counted backwards from Zelda, along each way of a stretch:
+
+- **What a step uses:** 1 bomb for a wall it opens (once; an open wall stays open), 2 for a Dodongo or a Manhandla it
+  fights (docs/decisions.md: "2 before Dodongo are enough", "2 for Manhandla"), and 1 to spare for each dungeon that
+  uses any, charged at the last step there that does.
+- **What pays it back:** a room whose four bombs the step takes, where they lie in the open or the plan kills the room
+  anyway, and the two more-bombs men, who fill the bag. Never counted on: monsters' drops, and Patra 1 (9:0x16), fought
+  only when Link is short.
+- **The need** is what Link must come in with so that every later bomb is there when it is due; the bag caps it. Once
+  the route needs more than the bag holds: 9 with a bag of 8 at Dodongo, so the spare there hangs on a drop.
+- **The reserve** is the need: no bomb is a weapon at or below it; once a room's own four are taken, the need without
+  them. Where the step fights the Dodongo or the Manhandla
+  the bombs were kept for, it is what the steps after need. A room's budget keeps the owner's cap ("at most 2"); its
+  floor is the reserve.
+- **The floor** of a room's four bombs is the need without them: he fights for them with fewer.
+- **A drop within reach** is always fetched with fewer than 6 in hand (the owner: "Less than 6 I'm ALWAYS headed back to
+  pick it up"), or with fewer than the need where that is more. The objective already goes for every drop it can reach
+  while the bag has room, so nothing plays by this number yet; it is for a task that ends or pays by a drop left behind.
+
+His other rules stand: a bomb is a weapon only where the room is fought, a room's bombs are fought for with none but the
+wall's, the 10th kill's bomb is always allowed.
+
+`scripts/experiments/r40_route.py hundred-bombs` prints the table ("was": the numbers carried over from any% until Dec
+25):
+
+| Step | Room | Bag | Uses | Need | Reserve | Fights for its bombs below | Fetches a drop below |
+|---:|---|---:|---|---:|---:|---:|---:|
+| 11 | 3:0x4a E → W | 8 | its four counted on | 1 | 1 (was 6) | 5 (was 8) | 6 |
+| 13, 17 | 3:0x59 | 8 | at most 2 as weapons | 5 | 5 (was 2) | | 6 |
+| 19 | 3:0x5b W → E | 8 | 1; its four counted on | 5 | 5 (was 0) | 8 (was 7) | 8 |
+| 21 | 3:0x4c S → E | 8 | 1 | 8 | 8 (was 6) | | 8 |
+| 22 | 3:0x4d, Manhandla | 8 | 2 + 1 to spare | 7 | 4 (was 0) | | 7 |
+| 38, 40 | 4:0x32 | 8 | at most 2 as weapons | 4 | 4 (was 3) | | 6 |
+| 42, 46 | 4:0x21 → N | 8 | 1 | 4 | 4 (was 2) | | 6 |
+| 47 | 4:0x11 S → E | 8 | 1 + 1 to spare | 3 | 3 (was 2) | | 6 |
+| 91 | 2:0x4f W → N | 8 | 1 | 1 | 1 (was 8) | | 6 |
+| 92 | 2:0x3f S → W | 8 | its four counted on | 0 | 0 (was 8) | 4 (was 8) | 6 |
+| 95 | 2:0x1e S → N | 8 | its four counted on | 4 | 4 (was 8) | 8 (was 8) | 8 |
+| 96 | 2:0x0e, Dodongo | 8 | 2 + 1 to spare | 8 (1 more than the bag holds) | 6 (was 8) | | 8 |
+| 103 | 0:0x2c E → cave | 8 | 1 | 6 | 6 (was 8) | | 6 |
+| 106 | 0:0x2d W → cave | 8 | 1 | 5 | 5 (was 8) | | 6 |
+| 128 | 5:0x66 S → W | 8 | 1; at most 1 as a weapon | 4 | 4 (was 3) | | 6 |
+| 129 | 5:0x65 E → W | 8 | 1 | 3 | 3 (was 8) | | 6 |
+| 133 | 5:0x16 N → E | 8 | 1 + 1 to spare | 2 | 2 (was 8) | | 6 |
+| 134 | 5:0x17, the first man | 8 → 12 | he fills the bag | 0 | 0 (was 8) | | 6 |
+| 143 | 5:0x65 W → E | 12 | its four counted on | 5 | 5 (was 8) | 9 (was 8) | 9 |
+| 144 | 5:0x66 W → N | 12 | at most 1 as a weapon | 9 | 9 (was 3) | | 9 |
+| 171 | 1:0x53 S → N | 12 | 1 + 1 to spare | 9 | 9 (was 0) | | 9 |
+| 183 | 1:0x35, Aquamentus | 12 | at most 1 as a weapon | 7 | 7 (was 3) | | 7 |
+| 212 | 6:0x28 S → E | 12 | 1 + 1 to spare | 7 | 7 (was 0) | | 7 |
+| 235 | 0:0x7b W → cave | 12 | 1 | 5 | 5 (was 4) | | 6 |
+| 244 | 8:0x7d, Manhandla | 12 | 2 | 4 | 2 (was 3) | | 6 |
+| 250 | 8:0x6e S → N | 12 | 1 | 2 | 2 (was 3) | | 6 |
+| 251 | 8:0x5e S → N | 12 | at most 2 as weapons | 1 | 1 (was 2) | | 6 |
+| 253 | 8:0x3e S → N | 12 | 1; at most 2 as weapons | 1 | 1 (was 2) | | 6 |
+| 261 | 8:0x3e N → E | 12 | at most 2 as weapons | 0 | 0 (was 2) | | 6 |
+| 262 | 8:0x3f W → cave | 12 | its four counted on | 0 | 0 (was 1) | 3 (was 8) | 6 |
+| 264 | 8:0x4c cave → N | 12 | 1 + 1 to spare | 3 | 3 (was 1) | | 6 |
+| 281 | 7:0x69 S → N | 12 | 1 | 1 | 1 (was 8) | | 6 |
+| 284 | 7:0x48, the second man | 12 → 16 | he fills the bag | 0 | 0 (was 8) | | 6 |
+| 292 | 7:0x19 W → E | 16 | 1 | 11 | 11 (was 8) | | 11 |
+| 295 | 7:0x1a cave → E | 16 | 1 | 10 | 10 (was 8) | | 10 |
+| 296 | 7:0x1b W → E | 16 | its four counted on | 9 | 9 (was 2) | 13 (was 6) | 13 |
+| 298 | 7:0x0c S → E | 16 | 1 | 13 | 13 (was 2) | | 13 |
+| 301 | 7:0x29 cave → E | 16 | 1 + 1 to spare | 12 | 12 (was 2) | | 12 |
+| 302 | 7:0x2a, Aquamentus | 16 | at most 1 as a weapon | 10 | 10 (was 3) | | 10 |
+| 313 | 0:0x05 E → cave | 16 | 1 | 10 | 10 (was 9) | | 10 |
+| 316 | 9:0x56 S → W | 16 | 1 | 9 | 9 (was 8) | | 9 |
+| 322 | 9:0x26 N → E | 16 | 1 | 8 | 8 (was 7) | | 8 |
+| 323 | 9:0x27 W → N | 16 | 1 | 7 | 7 (was 6) | | 7 |
+| 324 | 9:0x17 S → N | 16 | 1 | 6 | 6 (was 5) | | 6 |
+| 332 | 9:0x16 S → N, Patra 1 | 16 | not counted on | 5 | 5 (was 4) | 5 (was 4) | 6 |
+| 333 | 9:0x06 S → W | 16 | 1 | 5 | 5 (was 4) | | 6 |
+| 341, 342 | 9:0x20 cave → N | 16 | 1 | 4 | 4 (was 3) | | 6 |
+| 353 | 9:0x31 S → W | 16 | 1 | 3 | 3 (was 2) | | 6 |
+| 356 | 9:0x04 cave → W | 16 | 1 + 1 to spare | 2 | 2 (was 1) | | 6 |
+
+The walk (one run, by a planner, not a network) held 14 before 7:0x1b and 13 before Level 9, never less than the need
+from Level 4's end on; before that it came one short (4 of 5 at 3:0x59, 7 of 8 at 3:0x5c). The tightest place is
+3:0x59's five Darknuts with the wood sword: any%'s floor lets him throw bombs down to 2, this one down to 5.
+
+### The states' home (Dec 25)
+
+The route's start states are `hundred_*` files in the one states folder, and only its own tasks draw them:
+
+- **The rule** (routes.yaml `default_states`): a task that names no `state_routes` draws the bare names and the
+  states of the routes marked `default_states: true`, which is `d3first` alone (the families' base tasks were built
+  for those two). A route with its own states and no mark, this one, is drawn only by a task that names it. So
+  installing the walk changes no other task's list of start states, file for file, and brings none to need a
+  `hundred` table (`tests/test_inputs.py::test_no_other_routes_task_draws_the_hundred_routes_states`: every base
+  task and every `d3first` task, with `hundred_*` states present and absent, in the states folder, the harvested
+  folders and the curriculum's tracks).
+- **The tasks** are `specialists/hundred/<family>.yaml`, one for every family the route's steps name, written by
+  `python -m triforce.route_tasks` (run it after any change to the route's steps or own rooms; a test holds the
+  folder to it). Each extends `d3first`'s task of the family, so a change to a family reaches both routes and a
+  chain of the route reads the switches `d3first`'s teachers trained with; names `state_routes: [hundred]`; lists
+  the rooms the route's map tags with the family, its own among them with their start-state globs; and turns its
+  two fitted tables off with the reason: the arrivals (`chain_hp`, `chain_bombs`) and the heart price. No whole
+  game of the route exists to fit either from.
+- **No arrival table, no training**: `inputs.check_route_tables`, one of the checks every training makes before it
+  starts, refuses a task that draws a namespace without `triforce/chain_hp.<namespace>.json`, whatever shares the
+  task draws. The tasks above load, are played in a chain and are walked; none can be trained until a table fitted
+  from the route's own games exists.
+- **The audit** (`python -m triforce.entry_states audit [--route hundred]`) reads each route's own tasks for
+  the states they configure, so a `hundred_*` state is no orphan.
+
+## Which steps any%'s teachers may play (`triforce sharing`, Dec 25)
+
+The owner (Dec 25, docs/decisions.md "The two networks", answer 1): a teacher is shared at a route step only where
+"the items in Link's hands at the door, ignoring how many bombs/keys/hearts" are the same, and "the room has the
+same entrance from link and exit target". `python -m triforce.sharing [--route hundred] [--teachers d3first]`
+(`triforce/sharing.py`; `--walk DIR` reads a walk not installed yet; `--json`) pairs each step of the route with a
+step of the teachers' route in the same room, and with that step's team slot (`family@d3first`,
+`family@d3first:late`), **only where all of these are the same**, and names each one that is not with both values:
+
+| Compared | From |
+|---|---|
+| `family` | the two steps' `specialist:` |
+| `entry`, `exit`, `treasure` (the treasure rule), `clear` | the steps (`clear: 1` is not `clear: true`) |
+| `objective` | `waypoint:`, what the step expects of a visit (`zelda::goals::step_goals`: `no-hit`, `carriers`, `wrap`), `carriers: fight`, `drops: first`, `retreat:` |
+| `rules` | the step's own `bombs:`, `sword:`, `arrows:`, `carriers:`, `banked_kills:` |
+| `route rules` | the two routes' `bomb_rules:` for the room (its lists, a budget's cap, `min_enemies`, the general switches) and the `macros:` and `cheats:` that reach the step |
+| `room data` | the two routes' own game.yaml entries of the room |
+| `kit` | the 18 inventory bytes that say what Link can do (`sharing.KIT`: the sword's grade, bow, arrows, candle, recorder, food, potion, rod, book, raft, ladder, magic key, bracelet, letter, ring, both boomerangs, magic shield), read from each route's **walked state** of that door; a step no walk reached has no known kit and is paired with nothing |
+| `room` | the room as the walk finds it (the walk record's door facts; a cave's or cellar's flags from the state): a dungeon room's doors opened, item taken, kill state and banked kills; an overworld room's secret found and item taken |
+
+Never read, and listed beside each pairing where they differ: heart containers, keys, bombs, rupees, and the bomb and
+rupee reserves in force. A room's bomb floors count as numbers too, though one can turn a crossing into a fight
+(3:0x4a: below 5 here, below 8 on any%). The two ways of a stretch part at one door, so one walked door serves both
+first steps.
+`rules` and `room` are more than the owner's words name; they are there because a step with ARROW masked, or a room
+whose door is already open, is not the task the teacher learned (`sharing.STEP_KEYS` and `differences` are the
+places to drop them).
+
+**`hundred` against `d3first`** (the whole walk): **50 of 362 steps are shared**, all of them before step 61: the
+start, Level 3, the way to Level 4, Level 4 but for 0x11 and 0x12, and 0x55 from N on the plain way. After that no
+door has Link holding any%'s kit: at 0x54 any% holds the bow, the arrows, the recorder and the food and this route
+none of them, and later this route holds the magic boomerang and the letter, then the bracelet, the rod, the book and
+the magic key, which any% never does.
+
+| Kept apart by | Steps |
+|---|---:|
+| the room any% never enters | 75 |
+| `kit` | 232 |
+| `exit` | 30 |
+| `entry` | 30 |
+| `room data` | 21 |
+| `room` | 14 |
+| `route rules` | 11 |
+| `treasure` | 3 |
+| `objective` | 3 |
+| `clear` | 2 |
+
+A step is counted under each thing that keeps it apart.
+
+Tested (`tests/test_sharing.py`): each compared key is a named difference; counts never are; an unknown kit pairs
+with nothing; `d3first` against itself shares all 275 steps, each with its own family's slot; the numbers above are
+the installed walk's; every pairing the tool makes holds the rule key by key.
 
 ## Open for the owner
 

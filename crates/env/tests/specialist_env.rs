@@ -1055,7 +1055,7 @@ fn no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs() {
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
     let switch = "    treasure_wall_only: true\n";
     let routes = read("routes.yaml");
-    assert_eq!(routes.matches(switch).count(), 1, "d3first's switch");
+    assert_eq!(routes.matches(switch).count(), 2, "d3first's switch and the 100% route's");
     let mut without = (**data()).clone();
     without.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes.replace(switch, "")).unwrap());
     bomb_cases_on(nes, &Arc::new(without), &[
@@ -3838,8 +3838,8 @@ fn a_budgets_cap_counts_the_weapon_bombs_not_the_walls() {
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
     let entry = "    - {level: 3, room: '0x59', cap: 2, floor: 2}\n";
     let routes = read("routes.yaml");
-    assert_eq!(routes.matches(entry).count(), 1, "d3first's Second Factor budget");
-    let routes = routes.replace(entry, &format!("{entry}    - {{level: 3, room: '0x5b', cap: 2, floor: 2}}\n"));
+    assert_eq!(routes.matches(entry).count(), 1, "d3first's Second Factor budget (the 100% route's names no floor)");
+    let routes = routes.replacen(entry, &format!("{entry}    - {{level: 3, room: '0x5b', cap: 2, floor: 2}}\n"), 1);
     let mut budgeted = (**data()).clone();
     budgeted.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
     let budgeted = Arc::new(budgeted);
@@ -4127,7 +4127,11 @@ fn only_the_burn_unit_has_a_carried_key_among_the_budget_rooms() {
     let map = &data().map;
     let budgets: BTreeSet<MapLocation> = map.bomb_rules["d3first"].bomb_budgets.keys().copied().collect();
     assert_eq!(budgets, rooms(&[(3, 0x59), (4, 0x32), (1, 0x35), (7, 0x2a), (8, 0x5e), (8, 0x3e), (5, 0x66)]));
-    assert!(map.bomb_rules.iter().all(|(route, r)| route == "d3first" || r.bomb_budgets.is_empty()), "no other route's");
+    // The 100% route's budgets are d3first's (docs/routes/hundred.md): no other route has any.
+    let budgeted = ["d3first", "hundred"];
+    let others = map.bomb_rules.iter().filter(|(route, _)| !budgeted.contains(&route.as_str()));
+    assert!(others.map(|(_, rules)| rules).all(|rules| rules.bomb_budgets.is_empty()), "no other route's");
+    assert!(map.bomb_rules["hundred"].bomb_budgets.keys().all(|room| budgets.contains(room)), "the 100% route's");
     let keys: BTreeSet<MapLocation> =
         budgets.iter().copied().filter(|&l| map.get(l).unwrap().treasure.as_deref() == Some("key")).collect();
     assert_eq!(keys, rooms(&[(5, 0x66), (8, 0x5e)]));

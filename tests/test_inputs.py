@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from triforce import _native, arrivals, build, chain_hp, inputs, job, paths, registry, train
+from triforce import _native, arrivals, build, chain_hp, inputs, job, paths, registry, route_tasks, train
 from triforce.inputs import (MissingInput, check_arrival_table, check_curriculum, check_harvested,
                              check_start_states, check_task, declaration, track_starts, untracked,
                              unwatched_track_points, watch_note)
@@ -275,9 +275,15 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
     refit = 'doors' in table and (table.get('provenance') or {}).get('model') == GENERATION_MODEL
-    refused, awaited = [], []
+    refused, awaited, untrainable = [], [], []
     for path in task_files():
         config = load_specialist(str(path))
+        if path.parent.name == 'hundred':
+            # The 100% route's tasks: no arrival table, no training (check_route_tables), states installed or not.
+            with pytest.raises(MissingInput, match='no arrival table, no training'):
+                check_task(config, REPO_STATES_DIR, None)
+            untrainable.append(path.name)
+            continue
         if config.arrivals_from == GENERATION_MODEL:
             # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this
             # checkout's snapshot: its share and draw are tests/test_starts.py's, its checks check_harvested's tests'.
@@ -306,6 +312,7 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     generation = {f'd3first/{p.name}' for p in task_files(ROOT / 'specialists' / 'd3first')}
     assert refit or (generation <= set(refused) and all(p.startswith(('d3first/', 'experiments/')) for p in refused))
     assert set(awaited) <= {'d3first/ow-zora.yaml'}, awaited
+    assert sorted(untrainable) == sorted(p.name for p in (ROOT / 'specialists' / 'hundred').glob('*.yaml'))
 
 
 # Round 40 (Tracks40): the seed states whose stale tracks left the generation's curricula and that the explorer did
@@ -404,8 +411,8 @@ GENERATION = ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 
 # declares `d3first_7_49s_[0-9]` untracked again (its one track was the staged-kill `~k4`, left out of 261204-gen8).
 # 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"): 0x27 and 0x28 left ow-zora's rooms and start states
 # for ow-peahat's, in the bare tasks too (configs, game.yaml tags and routes.yaml families agree). The 100% route's
-# first part (`hundred-a`, Dec 22) changes none: its own rooms (2:0x4f, 2:0x3f) are listed by its own tasks
-# (`specialists/hundred-a/`), never by a family's file.
+# (`hundred`, Dec 22) changes none: its own rooms (2:0x4f, 2:0x3f) are listed by its own tasks
+# (`specialists/hundred/`), never by a family's file.
 BARE_EFFECTIVE = {
     'boss-aquamentus': 'fc0871eef588a1a3', 'boss-digdogger': '1080e2a4705028d8', 'boss-dodongo': '71b0f10996d83d79',
     'boss-gleeok': '6710d97a270ece75', 'boss-gohma': 'bf485a1bd2ae839f', 'boss-manhandla': '400d80c8b3c24f87',
@@ -579,9 +586,12 @@ def test_the_generations_tasks_change_no_bare_task_and_no_d2first_chain():
 
 def test_no_other_routes_data_changes_an_any_percent_task():
     """Every `d3first` task, as trained and as chained, is the landed version's (D3FIRST_EFFECTIVE, D3FIRST_CHAIN):
-    another route's rooms live in that route's own tasks. `hundred-a`'s two (2:0x4f for goriya, 2:0x3f for trap-room)
-    are listed by `specialists/hundred-a/`, each the family's task with the family's rooms and its own, nothing else
-    changed (its namespace's states are not installed yet: the files say what they gain with them)."""
+    another route's rooms and states live in that route's own tasks. `hundred`'s are `specialists/hundred/`, one
+    for every family its steps name and no other file, each what `triforce.route_tasks` writes: `d3first`'s task of
+    the family on the route's own states, with the rooms the route's map tags (its own among them, each with a
+    start-state glob), the two fitted tables off for a stated reason and the candle on in the families whose trees it
+    burns; nothing else differs. So a chain of the route plays every family with the switches a `d3first` chain does,
+    but for the heart price it has no table for and those candles."""
     require_rom()
     assert sorted(D3FIRST_EFFECTIVE) == sorted(D3FIRST_CHAIN) == sorted(GENERATION)
     trained = {family: _effective(load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml')))
@@ -590,28 +600,93 @@ def test_no_other_routes_data_changes_an_any_percent_task():
     chained = {family: (_effective(SpecialistConfig.for_chain(family, 'd3first')),
                         _effective(SpecialistConfig.for_chain(family, 'd3first', True))) for family in GENERATION}
     assert chained == D3FIRST_CHAIN
-    for family, room in (('goriya', '(2, 0x4f)'), ('trap-room', '(2, 0x3f)')):
-        own = load_specialist(str(ROOT / 'specialists' / 'hundred-a' / f'{family}.yaml')).to_dict()
-        bare = load_specialist(family).to_dict()
-        assert room not in bare['rooms'] and sorted(own['rooms']) == sorted([*bare['rooms'], room]), family
-        assert {key for key in own.keys() | bare.keys() if own.get(key) != bare.get(key)} == {'rooms'}, family
+    assert route_tasks.stale() == [], "run `python -m triforce.route_tasks`"
+    steps = _native.route_steps('hundred')
+    paths = sorted((ROOT / 'specialists' / 'hundred').glob('*.yaml'))
+    assert [path.stem for path in paths] == sorted({step['specialist'] for step in steps})
+    own_rooms, trees = {}, route_tasks.burned_trees('hundred')
+    assert sorted(trees) == [(0, 0x28), (0, 0x47), (0, 0x48), (0, 0x4d), (0, 0x62), (0, 0x6b), (0, 0x6d)]
+    assert set(trees.values()) == {'ow-peahat', 'ow-zora', 'ow-leever', 'ow-moblin'}
+    for path in paths:
+        family = path.stem
+        own = load_specialist(str(path)).to_dict()
+        theirs = load_specialist(str(ROOT / 'specialists' / 'd3first' / path.name)).to_dict()
+        differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
+        assert {'state_routes', 'ram_randomization'} <= differing, family
+        assert differing <= {'state_routes', 'ram_randomization', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
+        assert own['items'] == ({**theirs['items'], 'candle': True} if family in trees.values() else theirs['items']), family
+        assert (own['state_routes'], theirs['state_routes']) == (['hundred'], ['d3first']), family
+        # The draws: the two table shares off, each with its reason; every other draw is d3first's.
+        draws, their_draws = own['ram_randomization'], theirs['ram_randomization']
+        assert not draws.get('chain_hp') and not draws.get('chain_bombs'), family
+        assert all('100% game' in draws['reasons'][key] for key in ('chain_hp', 'chain_bombs')), family
+        assert {key for key in draws.keys() | their_draws.keys() if draws.get(key) != their_draws.get(key)} \
+            <= {'chain_hp', 'chain_bombs', 'reasons'}, family
+        # The reward: the heart price off (it reads a table), every other term d3first's.
+        price = own['reward']['heart_value']
+        assert (price.get('exit', False), price.get('potential', 0), price.get('min_per_heart', 0)) == (False, 0, 0)
+        assert {key: value for key, value in own['reward'].items() if key != 'heart_value'} \
+            == {key: value for key, value in theirs['reward'].items() if key != 'heart_value'}, family
+        # The rooms: each tagged with the family on the route's own map, every room of the route's steps of the
+        # family among them, and a start-state glob for each room added.
+        assert all(_native.specialist_for(room, 'hundred') == family for room in own['rooms']), family
+        played = {route_tasks.room_text((step['level'], step['room'], step['in_cave']))
+                  for step in steps if step['specialist'] == family}
+        assert played <= set(own['rooms']), (family, sorted(played - set(own['rooms'])))
+        added = sorted(set(own['rooms']) - set(theirs['rooms']))
+        if added:
+            own_rooms[family] = added
+        # A room of the route's steps of the family has a start-state glob, so its doors are some task's states (a walk
+        # enters every room, a stretch's plain way as a branch); d3first's globs of rooms this route never enters are
+        # left out.
+        for step in steps:
+            if step['specialist'] == family:
+                door = f"{step['level']}_{step['room']:02x}x_0"
+                assert any(fnmatch.fnmatch(door, glob) for glob in own['start_states']), (family, door)
+        # As chained: every slot as a d3first chain's, a trained slot too but for the heart price.
+        if family in D3FIRST_CHAIN:
+            assert _effective(SpecialistConfig.for_chain(family, 'hundred')) == D3FIRST_CHAIN[family][0], family
+            slot, theirs_slot = (SpecialistConfig.for_chain(family, route, True).to_dict()
+                                 for route in ('hundred', 'd3first'))
+            assert {key for key in slot.keys() | theirs_slot.keys() if slot.get(key) != theirs_slot.get(key)} \
+                <= {'reward', 'items'}, family
+    assert own_rooms == {
+        'goriya': ['(2, 0x4f)'], 'trap-room': ['(2, 0x3f)'], 'ow-zora': ['(0, 0x2d, cave)'],
+        'ow-start': ['(0, 0x0e)', '(0, 0x0e, cave)'], 'stalfos-keese-gel': ['(5, 0x16)', '(5, 0x17)'],
+        'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)'],
+        'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
+        'ow-lynel': ['(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
+        'ow-moblin': ['(0, 0x4d, cave)', '(0, 0x6b)', '(0, 0x6b, cave)', '(0, 0x6c)'],
+        'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
+        'like-like': ['(6, 0x19)'], 'wizzrobe': ['(6, 0x09)'],
+        'equipment-room': ['(6, 0x75, cave)', '(8, 0x0f, cave)', '(8, 0x6f, cave)'],
+        'boss-gohma': ['(8, 0x1e)'], 'boss-manhandla': ['(8, 0x2e)', '(8, 0x7d)'], 'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
+        'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)']}
 
 
-def test_no_d3first_task_draws_another_routes_states(tmp_path):
-    """With another route's states installed (here a `hundred_*` state beside every `d3first` door, in the states
-    dir, in each family's harvested folder and as a curriculum track), every `d3first` task still draws its own
-    route's alone: its seed states, its harvested states and the tracks its training keeps. It holds by each task's
-    `state_routes: [d3first]`; a task that names no `state_routes` (the families' own files, which the old `d2first`
-    team reads) draws every namespace's, `hundred`'s too, as it already draws `d3first`'s. So installing the 100%
-    route's walk changes nothing any% trains from, and this test is what says so before the first is installed."""
+def test_no_other_routes_task_draws_the_hundred_routes_states(tmp_path):
+    """A route's start states are drawn by the tasks that name the route in `state_routes`, and by a task naming none
+    only where the route says `default_states` (routes.yaml: `d3first`, which the families' base tasks were built for
+    beside the bare names). So with the 100% route's states present (here a `hundred_*` state beside every `d3first`
+    door, in the states dir, in each family's harvested folder and as a curriculum track) and absent, every `d3first`
+    task and every base task (the families' own files, which the old `d2first` team reads) draws the same list of
+    start states, file for file; a task that names `hundred` draws them. Installing the 100% route's walk changes
+    nothing another route trains from, and no other task comes to need its tables."""
     require_rom()
-    states = tmp_path / 'states'
+    states, absent = tmp_path / 'states', tmp_path / 'absent'
     states.mkdir()
+    absent.mkdir()
     for path in REPO_STATES_DIR.glob('*.state'):
         os.symlink(path, states / path.name)
-        if path.name.startswith('d3first_'):
-            os.symlink(path, states / f"hundred_{path.name[len('d3first_'):]}")
-    assert _native.state_namespace('hundred_3_7cs_0') == 'hundred' and _native.route_namespace('hundred-a') == 'hundred'
+        if path.name.startswith('hundred_'):
+            continue        # the 100% route's own installed states: present only
+        os.symlink(path, absent / path.name)
+    for path in REPO_STATES_DIR.glob('d3first_*.state'):
+        beside = states / f"hundred_{path.name[len('d3first_'):]}"
+        if not beside.exists():
+            os.symlink(path, beside)
+    assert any(states.glob('hundred_*.state')) and not any(absent.glob('hundred_*.state'))
+    assert _native.state_namespace('hundred_3_7cs_0') == 'hundred' and _native.route_namespace('hundred') == 'hundred'
     for family in GENERATION:
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
         assert list(config.state_routes) == ['d3first'], family
@@ -641,9 +716,66 @@ def test_no_d3first_task_draws_another_routes_states(tmp_path):
         assert all(start.startswith('d3first_') for start in kept.values()), (family, kept)
         declared = any(fnmatch.fnmatchcase(f'd3first_{door}_0', glob) for glob in inputs.untracked(config))
         assert (f'd3first_{door}_0' in kept.values()) == (not declared), (family, kept)
-    # The families' own files name no route: they draw every namespace's states of their rooms.
-    bare = [Path(p).name for p in load_specialist('darknut').resolve_start_states(str(states))]
-    assert any(name.startswith('hundred_') for name in bare) and any(name.startswith('d3first_') for name in bare)
+    # File for file: every d3first task and every base task, with the hundred states present and absent.
+    assert _native.routes() == ['d2first', 'd3first', 'hundred', 'clips-gauntlet']
+
+    def names(config, folder):
+        return [Path(p).name for p in config.resolve_start_states(str(folder))]
+
+    route_tasks = [load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml')) for family in GENERATION]
+    base_tasks = [load_specialist(name) for name in SpecialistConfig.names()]
+    assert len(base_tasks) >= len(GENERATION)
+    for config in route_tasks + base_tasks:
+        with_them, without = names(config, states), names(config, absent)
+        assert with_them == without and not any(name.startswith('hundred_') for name in with_them), config.name
+    # The base tasks draw the bare names and d3first's, as they did before the 100% route had states.
+    bare = names(load_specialist('darknut'), states)
+    assert any(name.startswith('d3first_') for name in bare) and any(name[0].isdigit() for name in bare)
+    # A task that names the 100% route draws its states, and only its.
+    own = names(load_specialist('darknut').replace(state_routes=['hundred']), states)
+    assert own and all(name.startswith('hundred_') for name in own)
+
+
+def test_no_arrival_table_no_training(tmp_path, monkeypatch):
+    """A task that draws a route's own states trains only once that namespace's arrival table exists
+    (`inputs.check_route_tables`, the first table check of `check_task`): the 100% route's `hundred` has none, so a
+    task naming `hundred` is refused whatever shares it draws; the bare names' and `d3first`'s tables exist, and
+    no task of theirs is stopped there."""
+    require_rom()
+    states = tmp_path / 'states'
+    states.mkdir()
+    for path in REPO_STATES_DIR.glob('d3first_5_*.state'):
+        os.symlink(path, states / f"hundred_{path.name[len('d3first_'):]}")
+    assert not Path(chain_hp.table_path('hundred')).exists(), "the 100% route has a table: rewrite this test"
+    named = load_specialist('darknut').replace(state_routes=['hundred'])
+    assert named.resolve_start_states(str(states))
+    refusal = r"namespace 'hundred' and .*chain_hp\.hundred\.json is not there: no arrival table, no training"
+    with pytest.raises(MissingInput, match=refusal):
+        inputs.check_route_tables(named, str(states))
+    for config in (load_specialist('darknut'), load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))):
+        assert inputs.check_route_tables(config, str(REPO_STATES_DIR)) is None
+    # Pinned to one start, too, by the state's name or the task's.
+    d3first = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    for config, start in ((d3first, 'hundred_3_59n_0'), (d3first, str(states / 'hundred_3_59n_0.state')), (named, 'start')):
+        with pytest.raises(MissingInput, match=refusal):
+            inputs.check_route_tables(config, str(states), start)
+    assert inputs.check_route_tables(d3first, str(states), 'd3first_3_59n_0') is None
+    with pytest.raises(MissingInput, match=refusal):
+        train.main(['--specialist', str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'), '--iterations', '1',
+                    '--parallel', '1', '--no-curriculum', '--no-task-demos', '--models-dir', str(tmp_path), '--device', 'cpu',
+                    '--start-state', 'hundred_3_59n_0'])
+    # The lab's launchers: the route's own task, and any%'s sent to the route's states.
+    from triforce.lab.collect import parse_families    # pylint: disable=import-outside-toplevel
+    for state_route in (None, 'hundred'):
+        with pytest.raises(SystemExit, match=refusal):
+            parse_families(['darknut@hundred'], 1, state_route=state_route, curriculum=False, states_dir=REPO_STATES_DIR)
+    # It is one of the checks every training makes before it starts.
+    order = []
+    for name in ('check_start_states', 'check_pending_walk', 'check_harvested', 'check_route_tables',
+                 'check_arrival_table', 'check_pending_refit', 'check_unfitted_hearts'):
+        monkeypatch.setattr(inputs, name, lambda *args, _name=name, **kwargs: order.append(_name) or {})
+    inputs.check_task(named, str(states))
+    assert order.index('check_route_tables') < order.index('check_arrival_table')
 
 
 def test_a_d3first_chain_takes_the_route_tasks_observation_switches_and_nothing_else():

@@ -601,8 +601,9 @@ impl GameView {
         self.byte(Var::Mode)
     }
 
+    /// In an overworld cave: a person's, a shop's or, under the bracelet's rocks, the shortcut cave (mode `$C`).
     pub fn in_cave(&self) -> bool {
-        self.mode() == MODE_CAVE
+        matches!(self.mode(), MODE_CAVE | crate::rocks::MODE_SHORTCUT)
     }
 
     /// In an underworld item cellar (mode 9, side view: walkways and ladders; up the left ladder leads out).
@@ -840,18 +841,19 @@ impl GameView {
     }
 
     /// Whether a MOVE in `direction` presses into the room's secret Armos statue from a side (round 26; game.yaml
-    /// `entrance: {how: armos}` in a room whose `cave` exit a route can take: 0x34): the statue still stands (tiles
+    /// `entrance: {how: armos}` in a room whose `cave` exit a route can take, 0x34, or whose treasure lies under it,
+    /// the 100% route's 0x24): the statue still stands (tiles
     /// `$C0`-`$C3`; asm:Spawn_CheckTouchedArmosOrGravestone wakes it when Link, blocked by it on a grid point, holds a
     /// direction) and Link presses E or W into it (from below the Armos touches him as it wakes: a heart; Walks26:
     /// from (`$30`, `$7D`) Right and (`$50`, `$7D`) Left). The statue is a wall to [`GameView::can_link_move`], so the
-    /// mask offers this MOVE only through here; the secrets of rooms without a game.yaml `cave` exit (0x1c's hint, a
-    /// d2first room) stay walls.
+    /// mask offers this MOVE only through here; the secrets of rooms with neither (0x1c's hint, a d2first room) stay
+    /// walls.
     pub fn is_secret_armos_direction(&self, direction: Direction) -> bool {
         if !matches!(direction, Direction::E | Direction::W) || self.level() != 0 || self.in_cave() {
             return false;
         }
         let room = self.map.get(self.full_location());
-        let secret = room.filter(|r| r.exits.contains_key("cave")).and_then(|r| r.secret);
+        let secret = room.filter(|r| r.exits.contains_key("cave") || r.treasure.is_some()).and_then(|r| r.secret);
         let Some(crate::game_map::Secret::Armos((c, r))) = secret else {
             return false;
         };

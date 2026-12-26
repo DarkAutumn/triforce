@@ -500,8 +500,8 @@ pub struct Executor<S> {
     /// [`crate::objectives::ganon_opening_lead_in`] holds (GanonOpening, Dec 17: the scene's one free frame and the
     /// frame after control, 2 and 1 pixels up the line before its walk starts).
     pub ganon_lead_in: bool,
-    /// The power bracelet's rocks (kept by `Session`: `crate::Session::set_rock_pushes`; off by default, no route sets
-    /// it yet): a MOVE that pushes the room's rock or follows its slide (`crate::rocks::move_pushes`) holds its press
+    /// The power bracelet's rocks (kept by `Session`: `crate::Session::set_rock_pushes`; on where the route's map pushes
+    /// one): a MOVE that pushes the room's rock or follows its slide (`crate::rocks::move_pushes`) holds its press
     /// behind the sliding rock and ends on the frame the slide does.
     pub rock_pushes: bool,
     /// The latched buttons (A, B, Select, Start) the game read as held when this action began
@@ -1488,7 +1488,7 @@ impl<S> Executor<S> {
             let status = m.read(ADDR_LINK_STATUS);
             // The shortcut cave (mode `$C`, the rocks' stairs): its init lays it out and walks Link in, as a cave's
             // (asm:ModeCShortcut_Init_JumpTable), before play resumes (`IsUpdatingMode`). Only with the rocks' switch
-            // (`rock_pushes`, a route's; no route enters the cave yet): without it this loop is what it was.
+            // (`rock_pushes`, a route's own): without it this loop is what it was.
             let shortcut_entry =
                 self.rock_pushes && mode == crate::rocks::MODE_SHORTCUT && m.read(ADDR_IS_UPDATING_MODE) == 0;
             let other = held_out(m.ram(), start_location) || shortcut_entry || (halted && halts_next_frame(m));

@@ -1412,6 +1412,15 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             return Ok(ChainStatus::Done(result.clone()));
         }
         if self.route.final_end && zelda::objectives::game_ended(&state) {
+            let missing = zelda::route_items::missing_at_the_end(self.session.game_map(), &self.route.name, &state);
+            if !missing.is_empty() {
+                self.finish_record(&state);
+                return Ok(self.error(format!(
+                    "the game ended on route '{}' without {} (routes.yaml `items: all`)",
+                    self.route.name,
+                    missing.join(", ")
+                )));
+            }
             self.result.as_mut().unwrap().rooms.last_mut().unwrap().outcome = "exit-correct".into();
             self.finish_record(&state);
             let keys = self.carried(&state);

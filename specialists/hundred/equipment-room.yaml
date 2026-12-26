@@ -1,0 +1,20 @@
+# equipment-room@hundred: the family's task for the 100% route: d3first's task of the family
+# (specialists/d3first/equipment-room.yaml, so a change to the family reaches both routes) on this route's own start
+# states, with the rooms only this route plays: (6, 0x75, cave), (8, 0x0f, cave), (8, 0x6f, cave) (game.yaml's
+# `routes: [hundred]` entries tag them). Its two tables are off and say why below: nothing trains for 100% yet (the
+# owner, Dec 25), and the launcher refuses a training of it until the route's arrival table exists
+# (inputs.check_route_tables). Written with every other family the route plays by `python -m triforce.route_tasks`:
+# change the route, then run it again.
+extends: ../d3first/equipment-room.yaml
+state_routes: [hundred]
+rooms: ['(1, 0x7f, cave)', '(3, 0x0f, cave)', '(4, 0x60, cave)', '(5, 0x04, cave)', '(5, 0x07, cave)', '(7, 0x4a, cave)', '(7, 0x7b, cave)', '(6, 0x08, cave)', '(8, 0x2f, cave)', '(9, 0x60, cave)', '(9, 0x70, cave)', '(9, 0x75, cave)', '(9, 0x67, cave)', '(9, 0x77, cave)', '(9, 0x00, cave)', '(9, 0x4f, cave)', '(6, 0x75, cave)', '(8, 0x0f, cave)', '(8, 0x6f, cave)']
+start_states: ['1_7f*_[0-9]', '3_0f*_[0-9]', '4_60*_[0-9]', '5_04*_[0-9]', '5_07*_[0-9]', '7_4a*_[0-9]', '7_7b*_[0-9]', '6_08*_[0-9]', '8_2f*_[0-9]', '9_60*_[0-9]', '9_70*_[0-9]', '9_75*_[0-9]', '9_4f*_[0-9]', '9_67*_[0-9]', '9_77*_[0-9]', '6_75*_[0-9]', '8_0f*_[0-9]', '8_6f*_[0-9]', '9_00*_[0-9]']
+ram_randomization:
+  chain_hp: 0
+  chain_bombs: 0
+  reasons:
+    chain_hp: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+    chain_bombs: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+reward:
+  # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
+  heart_value: {exit: false, potential: 0, min_per_heart: 0}

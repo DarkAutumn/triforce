@@ -3,8 +3,8 @@
 
 The refusals (``Refused``, each naming what to change):
 
-- ``check_routes``: a task without ``state_routes`` and no ``--state-route`` draws every route's states, ``d2first``'s
-  included (the generation plays ``d3first`` alone); ``--all-routes`` lets it.
+- ``check_routes``: a task without ``state_routes`` and no ``--state-route`` draws the bare names' (``d2first``'s) and
+  every ``default_states`` route's states (the generation plays ``d3first`` alone); ``--all-routes`` lets it.
 - ``check_warm_start``: a task's ``warm_start`` is never loaded by the lab (one network for every task; ``--load`` names
   its start), and the generation trains from scratch; ``--allow-warm-start`` lets the run start without it.
 - ``check_clips_off``: a task plays a share of its episodes with ``CLIP`` masked (``clips.off_share`` above 0; a bare
@@ -68,14 +68,15 @@ def _obs(family) -> dict:
 # ------------------------------------------------------------------------------------------------- refusals
 
 def check_routes(families, state_route: Optional[str], all_routes: bool):
-    """A task with no ``state_routes`` and no ``--state-route`` draws every route's states (``d2first``'s too)."""
+    """A task with no ``state_routes`` and no ``--state-route`` draws the bare names' states (``d2first``'s) beside
+    those of the routes marked ``default_states`` (routes.yaml)."""
     if state_route or all_routes:
         return
     bare = [f.key for f in families if not f.config.state_routes]
     if bare:
         raise Refused(f"{', '.join(bare)}: the task names no state_routes and the run no --state-route, so it would "
-                      f"draw every route's states, d2first's included; pass --state-route d3first (--group sets it), "
-                      f"give the task state_routes, or pass --all-routes to train on every route's states")
+                      f"draw d2first's states beside d3first's; pass --state-route d3first (--group sets it), "
+                      f"give the task state_routes, or pass --all-routes to train on both")
 
 
 def check_warm_start(families, allow: bool):

@@ -417,7 +417,7 @@ fn a_running_door_command_passes_link_shut_and_the_magic_key_then_opens_the_door
 
 /// A key the step leaves is not waited for (the 100% route's 3:0x4b: `treasure: skip`, out by its W key door, which
 /// an earlier room's key opens; the owner, Dec 15). In the room with no key in hand and the room's own key still to
-/// come, `d3first`, which takes that key, needs none yet (the ledger waits for it); `hundred-a`, which leaves it,
+/// come, `d3first`, which takes that key, needs none yet (the ledger waits for it); `hundred`, which leaves it,
 /// needs one now, so a Link who wasted his key on the way is given one and counted, not left at the door.
 #[test]
 fn a_key_the_step_leaves_is_not_waited_for() {
@@ -434,5 +434,5 @@ fn a_key_the_step_leaves_is_not_waited_for() {
     };
     let Some(waits) = need("d3first") else { return };
     assert_eq!(waits, 0, "d3first takes the room's key: the need waits for it");
-    assert_eq!(need("hundred-a"), Some(1), "hundred-a leaves it: a key is needed now");
+    assert_eq!(need("hundred"), Some(1), "hundred leaves it: a key is needed now");
 }

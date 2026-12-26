@@ -29,7 +29,7 @@ The generation's teachers (docs/lab.md "Groups of families", "The recipe on reco
 ``--group NAME`` trains a teacher of ``triforce/groups.yaml`` (its members, its route's states); ``run.json`` holds the
 run's manifest (``lab.recipe.build``: ``triforce manifest diff`` reads it) and ``--same-recipe-as RUN --except KEY,...``
 refuses a run that differs from RUN in more; the run refuses tasks that disagree on the observation, a network that
-reads a block its tasks leave at zero (or does not read one they fill), a task drawing every route's states, a task's
+reads a block its tasks leave at zero (or does not read one they fill), a task drawing two routes' states, a task's
 ``warm_start``, and demonstrations recorded without a key the network reads (``lab.recipe``); an interrupted run
 (SIGTERM, the queue's stop, a crash) is continued with ``--resume NAME/RUN`` and the same command line.
 
@@ -103,8 +103,8 @@ def parse_args(argv=None):
     parser.add_argument('--task', nargs='*', default=[], metavar='KEY=YAML',
                         help="with --group: a member's task file instead of its own (an experiment arm extending it)")
     parser.add_argument('--all-routes', action='store_true',
-                        help="let a task without state_routes draw every route's states (refused otherwise without "
-                             "--state-route)")
+                        help="let a task without state_routes draw d2first's states beside d3first's (refused otherwise "
+                             "without --state-route)")
     parser.add_argument('--allow-warm-start', action='store_true',
                         help="train although a task names a warm_start (the lab never loads it)")
     parser.add_argument('--allow-clips-off', action='store_true',

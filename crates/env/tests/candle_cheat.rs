@@ -52,13 +52,18 @@ const AWAY: (u8, u8) = (0xD8, 0x5D);
 const BLUE: u8 = 1;
 const RED: u8 = 2;
 
-/// The game data with `route`'s cheated blue candle switched on, or as shipped (None: off on every route).
+/// The game data with `route`'s cheated blue candle switched on, or as shipped (None: on for the 100% route's
+/// `hundred` alone, off on every route this file plays).
 fn data(route: Option<&str>) -> Arc<GameData> {
     let data = common::game_data();
-    assert!(data.map.cheats.is_empty(), "shipped: no route cheats the blue candle");
+    let shipped: Vec<&String> = data.map.cheats.keys().collect();
+    assert_eq!(shipped, ["hundred"], "shipped: only the 100% route cheats the blue candle");
     let Some(route) = route else { return data };
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let routes = format!("{}\ncheats:\n  {route}: {{blue_candle: true}}\n", read("routes.yaml"));
+    let block = "cheats:\n  hundred:\n    blue_candle: true\n";
+    let routes = read("routes.yaml");
+    assert_eq!(routes.matches(block).count(), 1, "routes.yaml's cheats block");
+    let routes = routes.replacen(block, &format!("{block}  {route}: {{blue_candle: true}}\n"), 1);
     let mut with = (*data).clone();
     with.map = Arc::new(GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
     assert!(with.map.cheats[route].blue_candle);

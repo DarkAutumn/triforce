@@ -1,7 +1,7 @@
 //! Any% (`d3first`) never reaches the game states the 100% route's engine rules act on (the owner, Dec 22: "We aren't
 //! \"polluting\" any% with 100%'s items, code, network shape"). The engine is one: the rules for the items a 100% run
 //! holds are built into it and tested, and each is inert on any% either by a route switch (`GameMap::plays_band`,
-//! `Executor::rock_pushes`, routes.yaml `cheats:`, game.yaml `hud`) or because it reads something only a 100% item
+//! `GameMap::pushes_rocks`, routes.yaml `cheats:`, game.yaml `hud`) or because it reads something only a 100% item
 //! or step makes. This file is the proof of the second kind, from the route's own data: every walked door state of
 //! `d3first` (one per door of the route, `triforce/states/d3first_*.state`, the machines a whole game passes through)
 //! and every step of its list.
@@ -77,10 +77,11 @@ fn any_percent_holds_no_hundred_item_and_stands_in_no_band_at_any_door() {
 #[test]
 fn no_any_percent_route_has_a_switch_of_the_hundred_route_on() {
     let shared = Arc::new(GameMap::builtin());
-    assert!(!shared.plays_band, "the shared map");
+    assert!(!shared.plays_band && !shared.pushes_rocks, "the shared map");
     for route in [ROUTE, "d2first", "clips-gauntlet"] {
         let map = shared.route_map(route);
         assert!(!map.plays_band, "{route}: plays a band");
+        assert!(!map.pushes_rocks, "{route}: pushes a rock");
         assert!(map.rooms().values().all(|room| !room.hud && room.exits.values().all(|exit| !exit.hud)), "{route}: hud");
         let cheats = map.cheats.get(route).copied().unwrap_or_default();
         assert!(!cheats.blue_candle, "{route}: the cheated blue candle");
@@ -109,8 +110,8 @@ fn no_any_percent_step_takes_a_hundred_treasure_or_leaves_a_key_at_its_locked_do
         }
     }
     // The step the rule was written for is the 100% route's own.
-    let own = shared.route_map("hundred-a");
-    let leaves: Vec<_> = own.routes["hundred-a"]
+    let own = shared.route_map("hundred");
+    let leaves: Vec<_> = own.routes["hundred"]
         .iter()
         .filter(|step| {
             let room = own.get(step.location()).unwrap();

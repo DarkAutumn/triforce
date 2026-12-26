@@ -1,0 +1,19 @@
+# like-like@hundred: the family's task for the 100% route: d3first's task of the family
+# (specialists/d3first/like-like.yaml, so a change to the family reaches both routes) on this route's own start
+# states, with the rooms only this route plays: (6, 0x19) (game.yaml's `routes: [hundred]` entries tag them). Its two
+# tables are off and say why below: nothing trains for 100% yet (the owner, Dec 25), and the launcher refuses a
+# training of it until the route's arrival table exists (inputs.check_route_tables). Written with every other family
+# the route plays by `python -m triforce.route_tasks`: change the route, then run it again.
+extends: ../d3first/like-like.yaml
+state_routes: [hundred]
+rooms: ['(4, 0x32)', '(6, 0x1d)', '(9, 0x14)', '(9, 0x51)', '(9, 0x41)', '(9, 0x03)', '(9, 0x56)', '(6, 0x19)']
+start_states: ['4_32*_[0-9]', '6_1d*_[0-9]', '9_14*_[0-9]', '9_51*_[0-9]', '9_41*_[0-9]', '9_03*_[0-9]', '9_56*_[0-9]', '6_19*_[0-9]']
+ram_randomization:
+  chain_hp: 0
+  chain_bombs: 0
+  reasons:
+    chain_hp: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+    chain_bombs: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+reward:
+  # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
+  heart_value: {exit: false, potential: 0, min_per_heart: 0}

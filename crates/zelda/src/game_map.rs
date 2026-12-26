@@ -4,6 +4,7 @@
 //! tables used to break ties toward the route.  Iteration orders follow the YAML files, as the Python dicts do.
 
 use crate::enums::{Direction, MapLocation, Tile};
+use crate::route_items::ItemRule;
 use indexmap::IndexMap;
 use serde_yaml_ng::Value;
 use std::cmp::Reverse;
@@ -93,12 +94,15 @@ pub enum Secret {
     /// (X within 8 pixels of it) one or two squares above it (walked, docs/routes/d9-walks.md §1.3: X `$A8`-`$B8` on
     /// Y `$8D` and `$9D`; [`crate::GameView::burn_facings`]). The room flag keeps the stairs on later visits.
     Burn(Tile),
+    /// A rock Link pushes with the power bracelet (`crate::rocks`; one of the four shortcut rooms, the 100% route's
+    /// 0x23): `Tile` is where the shortcut cave's stairs show once it has slid, not the rock's own square.
+    Rock(Tile),
 }
 
 impl Secret {
     pub fn tile(self) -> Tile {
         match self {
-            Secret::Armos(t) | Secret::Recorder(t) | Secret::Push(t) | Secret::Burn(t) => t,
+            Secret::Armos(t) | Secret::Recorder(t) | Secret::Push(t) | Secret::Burn(t) | Secret::Rock(t) => t,
         }
     }
 }
@@ -448,9 +452,9 @@ const STEP_ENTRIES: [&str; 7] = ["start", "N", "S", "E", "W", "cave", RECORDER];
 /// `maze` ([`MAZE_EXIT`]): a maze room left by its sequence, into the maze's destination; `recorder` ([`RECORDER`]):
 /// carried off by the whirlwind; `end` ([`END_EXIT`]): the game ends in this room.
 const STEP_EXITS: [&str; 10] = ["N", "S", "E", "W", "cave", "triforce", "terminal", MAZE_EXIT, RECORDER, END_EXIT];
-const WAYPOINTS: [&str; 13] = [
+const WAYPOINTS: [&str; 18] = [
     "heart", "rupees", "bow", "raft", "ladder", "recorder", "arrows", "food", "blue-candle", "candle", "sword", "ring",
-    "silver-arrow",
+    "silver-arrow", "letter", "bomb-upgrade", "wand", "book", "magic-key",
 ];
 /// The ware a purchase waypoint (`waypoint: arrows` / `food` / `blue-candle`) buys: the game.yaml treasure of its
 /// shop's cave room.
@@ -714,6 +718,15 @@ pub struct GameMap {
     /// (`promoted.<route>`), from it on its default run ([`GameMap::step_policy`]). A route without one plays its
     /// route runs on every step.
     pub own_models_until: HashMap<String, usize>,
+    /// The routes that enforce their items (routes.yaml `items: enforced | all` on the route, [`ItemRule`]; inherited
+    /// through `extends:`): a step of such a route is matched only by a Link who holds what its earlier steps give of
+    /// the 100% list (`crate::route_items`). A route without the key is matched as it always was.
+    pub item_rules: HashMap<String, ItemRule>,
+    /// The routes with their own start states that a task naming no `state_routes` draws too (routes.yaml
+    /// `default_states: true` on the route; inherited through `extends:` with the namespace): `d3first`, which the
+    /// families' base tasks were built for beside `d2first`'s bare names. Every other route with a namespace keeps its
+    /// states to the tasks that name it ([`GameMap::default_state_routes`]).
+    pub default_states: BTreeSet<String>,
     /// Each route's bomb rules (round 37, [`BombRules`]: routes.yaml's top-level `bomb_rules:`). A route it doesn't
     /// name plays none.
     pub bomb_rules: HashMap<String, BombRules>,
@@ -727,6 +740,10 @@ pub struct GameMap {
     /// entries). The switch of the band's MOVE rule (`crate::game::GameView::can_link_move`): off in every map
     /// without such a room (`d3first`'s, the shared one), where MOVE's rule is the screen's alone.
     pub plays_band: bool,
+    /// The route this map is for goes through a shortcut cave: one of its rooms has a [`Secret::Rock`] (game.yaml, a
+    /// route's own entry). The switch of the bracelet's rocks (`crate::Session::set_rock_pushes`), which every session
+    /// takes from the map it plays; off in every map without such a room.
+    pub pushes_rocks: bool,
     /// The maps of the routes that play some rooms otherwise (game.yaml entries with `routes:`, phase X): this map's
     /// rooms with theirs over them ([`GameMap::route_map`]). Empty in a route's own map.
     route_maps: BTreeMap<String, Arc<GameMap>>,
@@ -1101,6 +1118,7 @@ fn check_stretch(route: &str, steps: &[RouteStep], claim: &StretchClaim) -> Resu
 /// namespace (phase X; [`GameMap::namespaces`]); a route extending another takes its namespace unless it names one.
 /// `own_models_until: {waypoint: NAME}` (round 32; [`GameMap::own_models_until`]) marks the step up to which the
 /// route's own runs play: the one step of the route (on no stretch) with that waypoint; inherited as `states:`.
+/// `items: enforced | all` ([`route_item_rule`]) makes the route enforce its items.
 fn parse_route(name: &str, value: &Value, routes: &Routes, tables: &RouteTables, blocks: &Blocks)
     -> Result<(Vec<RouteStep>, Option<String>, Option<usize>), MapError> {
     let parse = |mut steps: Vec<RouteStep>, list: &[Value]| -> Result<Vec<RouteStep>, MapError> {
@@ -1120,7 +1138,7 @@ fn parse_route(name: &str, value: &Value, routes: &Routes, tables: &RouteTables,
     if !value.is_mapping() {
         return err(format!("{what} is not a list of steps (or `extends:`, `states:` and `steps:`)"));
     }
-    check_keys(value, &["extends", "steps", "states", "own_models_until"], &what)?;
+    check_keys(value, &["extends", "steps", "states", "own_models_until", "items", "default_states"], &what)?;
     let base = opt_string(value, "extends", &what)?;
     let states = opt_string(value, "states", &what)?;
     if base.is_none() && states.is_none() {
@@ -1150,6 +1168,48 @@ fn parse_route(name: &str, value: &Value, routes: &Routes, tables: &RouteTables,
     Ok((steps, ns, own))
 }
 
+/// A route's `items: enforced | all` ([`ItemRule`], [`GameMap::item_rules`]): the route's steps are matched by the
+/// items its earlier steps give too (`crate::route_items`). Inherited as `states:`; a route without it has none.
+fn route_item_rule(name: &str, value: &Value, tables: &RouteTables) -> Result<Option<ItemRule>, MapError> {
+    if !value.is_mapping() {
+        return Ok(None);
+    }
+    let what = format!("routes.yaml: route {name:?}");
+    match opt_string(value, "items", &what)? {
+        Some(text) => ItemRule::parse(&text)
+            .map(Some)
+            .ok_or_else(|| MapError(format!("{what}: items must be one of {:?}, got {text:?}", ItemRule::NAMES))),
+        None => Ok(opt_string(value, "extends", &what)?.and_then(|base| tables.items.get(&base).copied())),
+    }
+}
+
+/// A route's `default_states: true` ([`GameMap::default_state_routes`]): its start states are among those a task
+/// that names no `state_routes` draws. Only a route with its own states (`states:`) can say it; inherited as
+/// `states:`. A route without it keeps its states to the tasks that name it.
+fn route_default_states(name: &str, value: &Value, tables: &RouteTables) -> Result<bool, MapError> {
+    if !value.is_mapping() {
+        return Ok(false);
+    }
+    let what = format!("routes.yaml: route {name:?}");
+    match get(value, "default_states") {
+        None => {
+            let inherits = opt_string(value, "states", &what)?.is_none();
+            let base = opt_string(value, "extends", &what)?;
+            Ok(inherits && base.is_some_and(|base| tables.default_states.contains(&base)))
+        }
+        Some(Value::Bool(yes)) => {
+            if *yes && !tables.namespaces.contains_key(name) {
+                return err(format!(
+                    "{what}: default_states is for a route with its own start states (`states:`): bare names are \
+                     every task's already"
+                ));
+            }
+            Ok(*yes)
+        }
+        Some(other) => err(format!("{what}: default_states must be true or false, got {other:?}")),
+    }
+}
+
 /// A route's bomb rules (round 37: the owner's, Nov 22; docs/routes/d3first.md "Bombs"): the routes.yaml top-level
 /// `bomb_rules:` maps a route's name to them. A route it doesn't name (`d2first`, until its own work: the owner) has
 /// none: every room plays the family's `items: {bombs:}` mode and the step's.
@@ -1168,6 +1228,13 @@ pub struct BombRules {
     /// arms a forced drop of four (the owner: always allowed). 3:0x5b: its Darknuts are fought by the sword for the
     /// room's bombs, its E wall bombed on the last pass. `zelda::objectives::GameCompletion::weapon_bombs_off`.
     pub wall_only: BTreeSet<MapLocation>,
+    /// `by_need: true` (the owner, Dec 25, the 100% route's bigger bags: "if the changed route needs more bombs
+    /// reserved, that should change the numbers automatically"): the reserve of every step, the floor of every room
+    /// whose bombs a step may take and the floor of every bomb budget are what the route still needs there
+    /// ([`crate::bomb_needs::bomb_needs`]), not written numbers: `treasure_below`, `treasure_below_rooms` and a
+    /// budget's `floor` are refused beside it, and the `bomb_reserve` of a step (one of a block other routes share) is
+    /// not read.
+    pub by_need: bool,
     /// `treasure_below: N` (the owner's third rule, "a blanket rule": the floor under which a room's bombs are fought
     /// for): on every step whose room's game.yaml treasure is bombs and which takes it (no `treasure:`, or
     /// `{if_bombs_below: M}`: the step's own M gives way), the decision is made on entering and holds for the visit:
@@ -1249,7 +1316,8 @@ pub struct BombRules {
 }
 
 impl BombRules {
-    /// The floor under which the route fights for the bombs of `room` ([`BombRules::treasure_below`]), if any.
+    /// The floor under which the route fights for the bombs of `room` ([`BombRules::treasure_below`]), if any; a
+    /// `by_need` route's are per step ([`crate::bomb_needs::BombNeed::floor`]).
     pub fn treasure_below_at(&self, room: MapLocation) -> Option<u8> {
         self.treasure_below_rooms.get(&room).copied().or(self.treasure_below)
     }
@@ -1259,7 +1327,7 @@ impl BombRules {
     /// fight they are the targets, not the exit, while Link can reach them (`Objective::bag_drops`, `env::objective`;
     /// the owner, Nov 22: "make sure reward shaping pushes him towards bombs unless he's literally at max (8)").
     pub fn fills_the_bag(&self) -> bool {
-        self.treasure_below.is_some() || !self.treasure_below_rooms.is_empty()
+        self.by_need || self.treasure_below.is_some() || !self.treasure_below_rooms.is_empty()
     }
 
     /// The `bomb_rules:` entry `v` of the route `route`, whose rooms must be dungeon rooms of its `steps`.
@@ -1270,6 +1338,7 @@ impl BombRules {
             &[
                 "fights_only",
                 "wall_only",
+                "by_need",
                 "treasure_below",
                 "treasure_below_rooms",
                 "treasure_wall_only",
@@ -1310,11 +1379,18 @@ impl BombRules {
                 None => err(format!("{what}: treasure_below_rooms {loc} needs `below: N`")),
             })
             .collect::<Result<_, _>>()?;
+        let by_need = flag(v, "by_need", &what)?;
+        if by_need && (treasure_below.is_some() || get(v, "treasure_below_rooms").is_some()) {
+            return err(format!("{what}: by_need sets every room's floor: no treasure_below, no treasure_below_rooms"));
+        }
         let budgets = rooms("bomb_budgets", &["level", "room", "in_cave", "cap", "floor"])?
             .into_iter()
             .map(|(loc, room)| {
                 match (below(get(room, "cap"), "bomb_budgets: cap")?, below(get(room, "floor"), "bomb_budgets: floor")?) {
-                    (Some(cap), Some(floor)) => Ok((loc, BombBudget { cap, floor })),
+                    (Some(cap), Some(floor)) if !by_need => Ok((loc, BombBudget { cap, floor })),
+                    // The step's need stands in for the floor (`GameCompletion::bomb_budget`).
+                    (Some(cap), None) if by_need => Ok((loc, BombBudget { cap, floor: 0 })),
+                    _ if by_need => err(format!("{what}: bomb_budgets {loc} needs `cap: N` and, by_need, no `floor`")),
                     _ => err(format!("{what}: bomb_budgets {loc} needs `cap: N` and `floor: M`")),
                 }
             })
@@ -1330,6 +1406,7 @@ impl BombRules {
         Ok(BombRules {
             fights_only: flag(v, "fights_only", &what)?,
             wall_only,
+            by_need,
             treasure_below,
             treasure_below_rooms,
             treasure_wall_only: flag(v, "treasure_wall_only", &what)?,
@@ -1495,12 +1572,14 @@ pub fn visit_at(steps: &[RouteStep], stretches: &[Stretch], index: usize, step: 
 }
 
 /// Per route: its start-state namespace ([`GameMap::namespaces`]), its own runs' cutoff
-/// ([`GameMap::own_models_until`]), its bomb rules ([`GameMap::bomb_rules`]), its macros ([`GameMap::macros`]) and its
-/// cheats ([`GameMap::cheats`]).
+/// ([`GameMap::own_models_until`]), its item rule ([`GameMap::item_rules`]), its bomb rules
+/// ([`GameMap::bomb_rules`]), its macros ([`GameMap::macros`]) and its cheats ([`GameMap::cheats`]).
 #[derive(Clone, Default)]
 struct RouteTables {
     namespaces: HashMap<String, String>,
     own_models: HashMap<String, usize>,
+    items: HashMap<String, ItemRule>,
+    default_states: BTreeSet<String>,
     bomb_rules: HashMap<String, BombRules>,
     macros: HashMap<String, Macros>,
     cheats: HashMap<String, Cheats>,
@@ -1540,6 +1619,12 @@ fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), Map
         }
         if let Some(own) = own {
             tables.own_models.insert(name.to_owned(), own);
+        }
+        if let Some(rule) = route_item_rule(name, value, &tables)? {
+            tables.items.insert(name.to_owned(), rule);
+        }
+        if route_default_states(name, value, &tables)? {
+            tables.default_states.insert(name.to_owned());
         }
     }
     if let Some(rules) = get(&data, "bomb_rules") {
@@ -1712,6 +1797,15 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                     hex(&dest["location"], &format!("{exit_what}: location"))?,
                     flag(dest, "in_cave", &exit_what)?,
                 );
+                // The shortcut cave's exits are its three stairs (`crate::rocks::SHORTCUT_EXITS`), each to the room the
+                // game's list gives.
+                if loc.level == 0
+                    && loc.in_cave
+                    && let Some(room) = crate::rocks::shortcut_exit_room(loc.value, &dir)
+                    && destination != MapLocation::new(0, room, false)
+                {
+                    return err(format!("{exit_what}: the shortcut cave's stairs lead to 0:{room:#04x}, not {destination}"));
+                }
                 let span = get(dest, "span").map(|s| pair(s, &format!("{exit_what}: span"))).transpose()?;
                 let locked = flag(dest, "locked", &exit_what)?;
                 let wrap = flag(dest, "wrap", &exit_what)?;
@@ -1935,9 +2029,9 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
 }
 
 /// The [`Secret`] of a game.yaml room's `entrance:` block (`how: armos`, `how: recorder` or, in a room with a `cave`
-/// exit, `how: push` (0x21's gravestone, round 27) or `how: burn` (0x6d's tree, round 28); with its `tile`); None
-/// for the other ways in (open, bomb: `bomb_secret`, the pushed rocks and burned trees of rooms no route enters) and
-/// for rooms without the block.
+/// exit, `how: push` (0x21's gravestone, round 27; the bracelet's rock in a shortcut room) or `how: burn` (0x6d's tree,
+/// round 28); with its `tile`); None for the other ways in (open, bomb: `bomb_secret`, the pushed rocks and burned
+/// trees of rooms no route enters) and for rooms without the block.
 fn secret(entry: &Value, loc: MapLocation, what: &str) -> Result<Option<Secret>, MapError> {
     let Some(entrance) = get(entry, "entrance") else {
         return Ok(None);
@@ -1946,7 +2040,9 @@ fn secret(entry: &Value, loc: MapLocation, what: &str) -> Result<Option<Secret>,
     let make: fn(Tile) -> Secret = match how.as_deref() {
         Some("armos") => Secret::Armos,
         Some("recorder") => Secret::Recorder,
-        Some("push") if get(entry, "exits").is_some_and(|e| get(e, "cave").is_some()) => Secret::Push,
+        Some("push") if get(entry, "exits").is_some_and(|e| get(e, "cave").is_some()) => {
+            if crate::rocks::Q1_ROCK_ROOMS.contains(&loc.value) { Secret::Rock } else { Secret::Push }
+        }
         Some("burn") if get(entry, "exits").is_some_and(|e| get(e, "cave").is_some()) => Secret::Burn,
         _ => return Ok(None),
     };
@@ -2090,13 +2186,28 @@ impl GameMap {
                 if kind == "candle" && !room.treasure.as_deref().is_some_and(|t| t.ends_with("candle")) {
                     return err(format!("{at}: waypoint candle, but the room's treasure is {:?}", room.treasure));
                 }
-                for (name, treasure) in [("ring", "red-ring"), ("silver-arrow", "silver-arrow")] {
+                for (name, treasure) in [
+                    ("ring", "red-ring"),
+                    ("silver-arrow", "silver-arrow"),
+                    ("wand", "wand"),
+                    ("book", "book"),
+                    ("magic-key", "magic-key"),
+                ] {
                     if kind == name && (!step.in_cave || room.treasure.as_deref() != Some(treasure)) {
                         return err(format!(
                             "{at}: waypoint {name} takes {treasure} in the cellar whose treasure it is (game.yaml has {:?})",
                             room.treasure
                         ));
                     }
+                }
+                if kind == "letter" && (step.level != 0 || !step.in_cave || room.treasure.as_deref() != Some("letter")) {
+                    return err(format!(
+                        "{at}: waypoint letter takes the letter in the overworld cave whose treasure it is (game.yaml has {:?})",
+                        room.treasure
+                    ));
+                }
+                if kind == "bomb-upgrade" && (step.level == 0 || step.in_cave) {
+                    return err(format!("{at}: waypoint bomb-upgrade is a dungeon room's (the more-bombs man's)"));
                 }
             }
             if step.banked_kills.is_some() && (step.level == 0 || step.in_cave) {
@@ -2163,9 +2274,11 @@ impl GameMap {
         }
         let visits = routes.iter().map(|(name, steps)| (name.clone(), route_visits(steps))).collect();
         let plays_band = rooms.values().any(|room| room.hud);
+        let pushes_rocks = rooms.values().any(|room| matches!(room.secret, Some(Secret::Rock(_))));
         let mut map = GameMap {
             rooms,
             plays_band,
+            pushes_rocks,
             routes,
             stretches,
             visits,
@@ -2173,6 +2286,8 @@ impl GameMap {
             route_ranks: HashMap::new(),
             namespaces: tables.namespaces,
             own_models_until: tables.own_models,
+            item_rules: tables.items,
+            default_states: tables.default_states,
             bomb_rules: tables.bomb_rules,
             macros: tables.macros,
             cheats: tables.cheats,
@@ -2185,6 +2300,9 @@ impl GameMap {
             .collect();
         for (route, steps) in map.routes.iter().filter(|(name, _)| checked(name)) {
             crate::objectives::check_route_ways(&map, route, steps).map_err(MapError)?;
+            if let Some(&rule) = map.item_rules.get(route) {
+                crate::route_items::check_route_items(&map, route, steps, rule).map_err(MapError)?;
+            }
         }
         Ok(map)
     }
@@ -2207,6 +2325,17 @@ impl GameMap {
     /// The start-state namespace of `route` (routes.yaml `states:`), None for bare names.
     pub fn namespace(&self, route: &str) -> Option<&str> {
         self.namespaces.get(route).map(String::as_str)
+    }
+
+    /// The routes whose start states a task that names no `state_routes` draws, in routes.yaml order: every route
+    /// with bare state names (no `states:` namespace) and every route marked `default_states: true`. A route with
+    /// its own states and no mark (the 100% route's `hundred`) is drawn only by a task that names it.
+    pub fn default_state_routes(&self) -> Vec<&str> {
+        self.routes
+            .keys()
+            .map(String::as_str)
+            .filter(|route| self.namespace(route).is_none() || self.default_states.contains(*route))
+            .collect()
     }
 
     /// The policy key of route step `step` played by `family` (round 32): `family@route` ([`route_policy`]) before
@@ -2892,7 +3021,7 @@ mod tests {
         let room = map.get(loc(1, 0x33)).unwrap();
         assert!(room.treasure.as_deref() == Some("key") && room.exits["N"].locked);
         // The route's own: 3:0x4b, entered from S, its key left, out by the W key door.
-        let own = map.routes["hundred-a"].iter().find(|s| s.location() == loc(3, 0x4b)).unwrap();
+        let own = map.routes["hundred"].iter().find(|s| s.location() == loc(3, 0x4b)).unwrap();
         assert_eq!((own.entry.as_str(), own.exit.as_str(), own.treasure), ("S", "W", TreasureRule::Skip));
         assert!(map.get(loc(3, 0x4b)).unwrap().exits["W"].locked);
         let taken = map.routes["d3first"].iter().find(|s| s.location() == loc(3, 0x4b)).unwrap();
@@ -3280,7 +3409,7 @@ mod tests {
     #[test]
     fn only_route_rooms_are_tagged() {
         let map = GameMap::builtin();
-        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "d3first", "hundred-a", "clips-gauntlet"]);
+        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "d3first", "hundred", "clips-gauntlet"]);
         let played = map.routes.values().flatten().filter(|s| s.exit != "terminal");
         let mut route: BTreeSet<L> = played.map(RouteStep::location).collect();
         route.extend(map.alternates.iter().flat_map(|a| a.with.iter().map(RouteStep::location)));
@@ -3299,7 +3428,11 @@ mod tests {
         // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22),
         // d3first's own rooms (phase X: Dungeon 3's way in, the Level 4 -> 1 leg's 0x46, row 2 E of 0x28, the
         // Armos cave; round 36 dropped the candle shop and the dead woods, round 38 0x2d's cave) and the 100% route's
-        // first part's two (`hundred-a`: Level 2's 0x4f and 0x3f, tagged in its own game.yaml entries).
+        // (`hundred`, tagged in its own game.yaml entries: Level 2's 0x4f and 0x3f, 0x2d's rupee cave, the letter's
+        // 0x0e with its cave, 0x0c's candle shop, Level 5's 0x16 and the more-bombs man's 0x17, 0x48's and 0x28's
+        // rupee caves, 0x26, 0x25 with its arrow shop, the bracelet's 0x24, 0x23 and 0x33, Level 6's 0x19, 0x09 and
+        // the rod's cellar 0x75; the shortcut cave under 0x23, 0x79, 0x7a, 0x7b and 0x6b with their caves, 0x6c, 0x4d's
+        // food shop, 0x62 with its cave; Level 8's book and magic key ways, Level 7's 0x58 and the second man's 0x48).
         let default: BTreeSet<L> = map.routes[DEFAULT_ROUTE].iter().map(RouteStep::location).collect();
         let beyond: BTreeSet<L> = route.difference(&default).copied().collect();
         let cave = |room: u8| L::new(0, room, true);
@@ -3315,7 +3448,44 @@ mod tests {
                 loc(0, 0x2b),
                 cave(0x3d),
                 loc(2, 0x3f),
-                loc(2, 0x4f)
+                loc(2, 0x4f),
+                cave(0x2d),
+                loc(0, 0x0e),
+                cave(0x0e),
+                cave(0x0c),
+                loc(5, 0x16),
+                loc(5, 0x17),
+                cave(0x48),
+                cave(0x28),
+                loc(0, 0x26),
+                loc(0, 0x25),
+                cave(0x25),
+                loc(0, 0x24),
+                loc(0, 0x23),
+                loc(0, 0x33),
+                loc(6, 0x19),
+                loc(6, 0x09),
+                cave(0x23),
+                loc(0, 0x79),
+                loc(0, 0x7a),
+                loc(0, 0x7b),
+                cave(0x7b),
+                loc(0, 0x6b),
+                cave(0x6b),
+                loc(0, 0x6c),
+                cave(0x4d),
+                loc(0, 0x62),
+                cave(0x62),
+                loc(8, 0x7d),
+                loc(8, 0x7c),
+                L::new(8, 0x6f, true),
+                loc(8, 0x2e),
+                loc(8, 0x1e),
+                loc(8, 0x1f),
+                L::new(8, 0x0f, true),
+                loc(7, 0x58),
+                loc(7, 0x48),
+                L::new(6, 0x75, true)
             ]
             .into()
         );
@@ -3394,7 +3564,7 @@ mod tests {
         // d3first's steps are checked against its own map: without its 0x3d entry (a route name routes.yaml lacks is
         // a test's, its rooms unused) the Armos stairs are no exit of 0x3d.
         let unknown = GAME_YAML.replacen(
-            "  location: '0x3d'\n  routes: [d3first, hundred-a]",
+            "  location: '0x3d'\n  routes: [d3first, hundred]",
             "  location: '0x3d'\n  routes: [d4first]",
             1,
         );
@@ -4048,6 +4218,25 @@ mod tests {
         assert!(load(GAME_YAML, &cellar).unwrap_err().contains("waypoint sword takes a sword"));
     }
 
+    /// The 100% route's shortcut (`crate::rocks`): 0x23's rock is a secret over its `cave` exit on that route alone, the
+    /// shortcut cave's exit N is its middle stairs, to 0x79, and an exit that leads elsewhere is refused.
+    #[test]
+    fn the_shortcut_cave_is_the_100_percent_routes() {
+        let map = GameMap::builtin();
+        let own = map.for_route("hundred");
+        assert!(own.pushes_rocks && !map.pushes_rocks && !map.for_route("d3first").pushes_rocks);
+        assert_eq!(own.get(loc(0, 0x23)).unwrap().secret, Some(Secret::Rock((8, 10))));
+        assert_eq!(map.get(loc(0, 0x23)).unwrap().secret, None, "no other route enters it");
+        let cave = own.get(L::new(0, 0x23, true)).unwrap();
+        assert_eq!(cave.exits["N"].destination, loc(0, 0x79));
+        let rooms = ["W", "N", "E", "S"].map(|e| crate::rocks::shortcut_exit_room(0x23, e));
+        assert_eq!(rooms, [Some(0x49), Some(0x79), Some(0x1D), None]);
+        let to = "    N:\n      level: 0\n      location: '0x79'\n";
+        assert_eq!(GAME_YAML.matches(to).count(), 1);
+        let e = GameMap::from_yaml(&GAME_YAML.replacen(to, &to.replace("0x79", "0x49"), 1), ROUTES_YAML).unwrap_err().0;
+        assert!(e.contains("the shortcut cave's stairs lead to 0:0x79"), "{e}");
+    }
+
     /// Round 28's steps 277-292 of `d2first` since round 31 (scouted as the route `d8`, merged; one way: no stretch):
     /// the two recorder plays out of 0x22, the burned tree (`Secret::Burn`, only in a room with a `cave` exit), a
     /// step's own bomb mode (`bombs:`), 0x3f's bombs by the owner's rule, the reserves; the loader refuses an unknown
@@ -4304,22 +4493,53 @@ mod tests {
         assert!(e.contains("grant: unknown key"), "the blue candle's flame comes on demand only: {e}");
     }
 
-    /// The cheated blue candle's switch (routes.yaml `cheats:`, the owner, Dec 11): off on every route today; a
-    /// route named turns it on; an unknown route or key, or a value that isn't true or false, is refused.
+    /// The cheated blue candle's switch (routes.yaml `cheats:`, the owner, Dec 11): on for the 100% route alone
+    /// (`hundred`, from its first tree), off on every other; a route named turns it on; an unknown route or key, or
+    /// a value that isn't true or false, is refused.
     #[test]
     fn the_cheats_switch_is_off_unless_a_route_names_it() {
         let map = GameMap::builtin();
-        assert!(map.cheats.values().all(|c| *c == Cheats::default()), "{:?}", map.cheats);
-        let with = |text: &str| GameMap::from_yaml(GAME_YAML, &format!("{ROUTES_YAML}\ncheats:\n{text}\n"));
+        assert_eq!(map.cheats.iter().collect::<Vec<_>>(), [(&"hundred".to_owned(), &Cheats { blue_candle: true })]);
+        let shipped = "cheats:\n  hundred:\n    blue_candle: true\n";
+        assert_eq!(ROUTES_YAML.matches(shipped).count(), 1);
+        let with = |text: &str| GameMap::from_yaml(GAME_YAML, &ROUTES_YAML.replacen(shipped, &format!("cheats:\n{text}\n"), 1));
         let on = with("  d3first: {blue_candle: true}").unwrap();
         assert_eq!(on.cheats.get("d3first"), Some(&Cheats { blue_candle: true }));
-        assert_eq!(on.cheats.get("d2first"), None);
+        assert_eq!((on.cheats.get("d2first"), on.cheats.get("hundred")), (None, None));
         let e = with("  d4first: {blue_candle: true}").unwrap_err().0;
         assert!(e.contains("cheats:") && e.contains("is no route"), "{e}");
         let e = with("  d3first: {red_candle: true}").unwrap_err().0;
         assert!(e.contains("cheats: d3first") && e.contains("unknown key"), "{e}");
         let e = with("  d3first: {blue_candle: 1}").unwrap_err().0;
         assert!(e.contains("blue_candle must be true or false"), "{e}");
+    }
+
+    /// `default_states: true` (routes.yaml, on a route with its own start states): a task that names no
+    /// `state_routes` draws the route's states too. `d3first` says so; the 100% route's part does not, so its states
+    /// are its own tasks' alone. The key is true or false.
+    #[test]
+    fn a_routes_states_are_every_tasks_only_where_it_says_so() {
+        let map = GameMap::builtin();
+        assert_eq!(map.default_state_routes(), [DEFAULT_ROUTE, "d3first", "clips-gauntlet"]);
+        assert_eq!(map.default_states.iter().collect::<Vec<_>>(), ["d3first"]);
+        assert!(map.namespace("hundred").is_some() && !map.default_states.contains("hundred"));
+        let key = "  default_states: true\n";
+        assert_eq!(ROUTES_YAML.matches(key).count(), 1);
+        let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
+        let without = load(&ROUTES_YAML.replacen(key, "", 1)).unwrap();
+        assert_eq!(without.default_state_routes(), [DEFAULT_ROUTE, "clips-gauntlet"]);
+        let off = load(&ROUTES_YAML.replacen(key, "  default_states: false\n", 1)).unwrap();
+        assert!(off.default_states.is_empty());
+        let e = load(&ROUTES_YAML.replacen(key, "  default_states: 1\n", 1)).unwrap_err();
+        assert!(e.contains("default_states must be true or false"), "{e}");
+        // A route that continues a marked one in the same states is as marked; one with its own states is not.
+        let step = "- {level: 0, room: '0x59', entry: W, exit: E}";
+        let marked = format!("{ROUTES_YAML}\nmarked:\n  states: marked\n  default_states: true\n  steps:\n  {step}\n");
+        let map = load(&format!(
+            "{marked}same:\n  extends: marked\n  steps: []\nown:\n  extends: marked\n  states: own\n  steps: []\n"
+        ));
+        let marks = map.unwrap().default_states;
+        assert!(marks.contains("marked") && marks.contains("same") && !marks.contains("own"), "{marks:?}");
     }
 
     /// The loader refuses whirlwind steps that don't pair up, a whirlwind into a room it never lands in, and a
@@ -4600,8 +4820,26 @@ mod tests {
             let swapped = ROUTES_YAML.replacen(least, &format!("    min_enemies: {bad}\n"), 1);
             assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
         }
+        // `hundred` plays by d3first's rules (the lead, Dec 25), room exceptions and all, but for 9:0x56's wall fight
+        // (it crosses that room) and the numbers, which follow its need (the owner, Dec 25).
+        let ours = BombRules {
+            wall_fight_rooms: [loc(1, 0x53)].into(),
+            by_need: true,
+            treasure_below: None,
+            treasure_below_rooms: BTreeMap::new(),
+            bomb_budgets: d3first.bomb_budgets.iter().map(|(&room, b)| (room, BombBudget { floor: 0, ..*b })).collect(),
+            ..d3first.clone()
+        };
+        assert_eq!(map.bomb_rules["hundred"], ours);
+        for (with, error) in [
+            ("    by_need: true\n    treasure_below: 8\n", "no treasure_below"),
+            ("    by_need: false\n", "needs `cap: N` and `floor: M`"),
+        ] {
+            let bad = load(&ROUTES_YAML.replacen("    by_need: true\n", with, 1)).unwrap_err();
+            assert!(bad.contains(error), "{bad}");
+        }
         let flag = "    treasure_wall_only: true\n";
-        assert_eq!(ROUTES_YAML.matches(flag).count(), 1);
+        assert_eq!(ROUTES_YAML.matches(flag).count(), 2, "d3first's and hundred's");
         let bad = load(&ROUTES_YAML.replacen(flag, "    treasure_wall_only: 1\n", 1)).unwrap_err();
         assert!(bad.contains("treasure_wall_only must be true or false"), "{bad}");
         let unknown = ROUTES_YAML.replacen("bomb_rules:\n  d3first:\n", "bomb_rules:\n  d4first:\n", 1);
@@ -4727,7 +4965,9 @@ mod tests {
         let map = GameMap::builtin();
         assert_eq!(map.bomb_rules["d3first"].wall_fight_rooms, [loc(1, 0x53), loc(9, 0x56)].into_iter().collect());
         let shipped = "    wall_fight_rooms: [{level: 1, room: '0x53'}, {level: 9, room: '0x56'}]\n";
-        assert_eq!(ROUTES_YAML.lines().filter(|l| l.trim_start().starts_with("wall_fight_rooms:")).count(), 1);
+        // d3first's line and hundred's (1:0x53, the room both play the same way; 9:0x56 is not the 100% route's).
+        assert_eq!(ROUTES_YAML.lines().filter(|l| l.trim_start().starts_with("wall_fight_rooms:")).count(), 2);
+        assert_eq!(map.bomb_rules["hundred"].wall_fight_rooms, [loc(1, 0x53)].into_iter().collect());
         assert_eq!(ROUTES_YAML.matches(shipped).count(), 1);
         let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
         assert!(load(&ROUTES_YAML.replacen(shipped, "", 1)).unwrap().bomb_rules["d3first"].wall_fight_rooms.is_empty());

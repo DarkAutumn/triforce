@@ -1,6 +1,6 @@
 """Round 44: 9x61's block clip, scripted from the walked state (the owner, Nov 25: "Yes you clip through there").
 
-    python scripts/experiments/r44_clip61.py [--state PATH] [--waits 0-9] [--out FILE]
+    python scripts/experiments/r44_clip61.py [--state PATH] [--route hundred] [--waits 0-9] [--out FILE]
 
 The walked 9_61e (by default the walk's carried machine, Link's hearts as he arrives) loaded exactly (no draw, no
 write), clips on, then MOVE only to Link's spot below the diamond's E block, ($A0, $9D), one CLIP N into it and MOVE W
@@ -23,8 +23,8 @@ ROOM_KILLS = 0x34F
 CARRY = ROOT / 'target/r44/seg229/carry/d3first_9_61e_0.state'
 
 
-def take(state: str, wait: int) -> dict:
-    game = Game(seed=0, states_dir=str(STATES_DIR), route='d3first')
+def take(state: str, wait: int, route: str) -> dict:
+    game = Game(seed=0, states_dir=str(STATES_DIR), route=route)
     now = game.load(state, randomize_rng=False, fresh_room=False)
     game.set_clips_allowed(True)
     start, health, actions, kills = now.full_location, now.health, [], 0
@@ -62,11 +62,12 @@ def main(argv=None):
     parser.add_argument('--state', default=str(CARRY))
     parser.add_argument('--waits', default='0-9')
     parser.add_argument('--out', default=None)
+    parser.add_argument('--route', default='d3first')
     args = parser.parse_args(argv)
     first, last = (int(v) for v in args.waits.split('-'))
     chosen = None
     for wait in range(first, last + 1):
-        result = take(args.state, wait)
+        result = take(args.state, wait, args.route)
         print(wait, json.dumps(result), flush=True)
         if chosen is None and result['stairs'] and result['kills'] == 0 and result['hearts lost'] == 0:
             chosen = result['actions']

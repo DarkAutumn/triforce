@@ -4,11 +4,11 @@
 //! from every decision, and the potential (PBRS) the reward reads is Link's distance on the band.
 //!
 //! SETUP (RAM writes): Link is put into 0x6b from `d3first_0_6dn_0` by `RoomId` (as the zelda test), the monsters
-//! removed every decision. The map is the bundled game.yaml with a test routes.yaml naming `hundred`.
+//! removed every decision. The map is the 100% route's with the stretch alone for its steps.
 
 mod common;
 
-use common::{ZCore, assert_obs_valid, load_named_state, open_core};
+use common::{HUNDRED, ZCore, assert_obs_valid, hundred_part, load_named_state, open_core};
 use env::config::RewardConfig;
 use env::critic::potential;
 use env::objective::target_wavefront;
@@ -16,15 +16,11 @@ use env::observation::ObservationBuilder;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
-use zelda::game_map::{GAME_YAML, ROUTES_YAML};
 use zelda::objectives::GameCompletion;
 use zelda::room::in_band;
-use zelda::{Action, ActionKind, Direction, GameMap, LoadOptions, MapLocation, Session};
+use zelda::{Action, ActionKind, Direction, LoadOptions, MapLocation, Session};
 
-const HUNDRED: &str = "
-hundred:
-  states: hundred
-  steps:
+const STRETCH: &str = "
   - {level: 0, room: '0x6b', specialist: ow-moblin, entry: S, exit: E}
   - {level: 0, room: '0x6c', specialist: ow-moblin, entry: W, exit: E}
   - {level: 0, room: '0x6d', specialist: ow-moblin, entry: W, exit: cave, clear: false}
@@ -61,7 +57,7 @@ fn until(s: &mut Session<ZCore>, buttons: u8, done: impl Fn(&Session<ZCore>) -> 
 #[test]
 fn the_target_block_leads_link_through_the_band() {
     let Some(core) = open_core() else { return };
-    let map = Arc::new(GameMap::from_yaml(GAME_YAML, &format!("{ROUTES_YAML}\n{HUNDRED}")).unwrap()).route_map("hundred");
+    let map = hundred_part(STRETCH);
     let mut s = Session::new(core, map.clone());
     s.set_clips(true);
     s.load(&load_named_state("d3first_0_6dn_0").unwrap(), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0))
@@ -72,7 +68,7 @@ fn the_target_block_leads_link_through_the_band() {
     until(&mut s, zelda::executor::buttons::UP, |s| s.state().mode() != 5);
     until(&mut s, 0, |s| s.state().mode() == 5);
     assert_eq!(s.state().full_location(), ow(0x6b));
-    let mut gc = GameCompletion::new(map.clone(), "hundred", Some(0)).unwrap();
+    let mut gc = GameCompletion::new(map.clone(), HUNDRED, Some(0)).unwrap();
     gc.set_clips(true);
     let reward = RewardConfig::default();
     let mut builder = ObservationBuilder::new(true, true);

@@ -9,6 +9,22 @@ use std::sync::{Arc, LazyLock};
 use zcore::Rom;
 pub use zcore::{MachineState, ZCore};
 use zelda::ActionMask;
+use zelda::game_map::{GAME_YAML, GameMap, ROUTES_YAML};
+
+/// The 100% route's name.
+pub const HUNDRED: &str = "hundred";
+
+/// The map the 100% route plays with `steps` for its steps (`crates/zelda/tests/common`'s).
+pub fn hundred_part(steps: &str) -> Arc<GameMap> {
+    use serde_yaml_ng::Value;
+    let mut routes: Value = serde_yaml_ng::from_str(ROUTES_YAML).unwrap();
+    for table in ["bomb_rules", "macros", "cheats"] {
+        routes[table].as_mapping_mut().unwrap().remove(HUNDRED);
+    }
+    routes[HUNDRED] = serde_yaml_ng::from_str(&format!("states: hundred\nsteps:\n{steps}")).unwrap();
+    let map = GameMap::from_yaml(GAME_YAML, &serde_yaml_ng::to_string(&routes).unwrap()).expect("the test route");
+    Arc::new(map).route_map(HUNDRED)
+}
 
 pub fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

@@ -1,0 +1,21 @@
+# ow-leever@hundred: the family's task for the 100% route: d3first's task of the family
+# (specialists/d3first/ow-leever.yaml, so a change to the family reaches both routes) on this route's own start
+# states, with the rooms only this route plays: (0, 0x48, cave), (0, 0x7b), (0, 0x7b, cave) (game.yaml's `routes:
+# [hundred]` entries tag them). Its two tables are off and say why below: nothing trains for 100% yet (the owner, Dec
+# 25), and the launcher refuses a training of it until the route's arrival table exists (inputs.check_route_tables).
+# Written with every other family the route plays by `python -m triforce.route_tasks`: change the route, then run it
+# again.
+extends: ../d3first/ow-leever.yaml
+state_routes: [hundred]
+rooms: ['(0, 0x48)', '(0, 0x75)', '(0, 0x0b)', '(0, 0x34)', '(0, 0x34, cave)', '(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)']
+start_states: ['0_48*_[0-9]', '0_75*_[0-9]', '0_0b*_[0-9]', '0_7b*_[0-9]']
+items: {candle: true}   # the trees this route burns are this family's rooms
+ram_randomization:
+  chain_hp: 0
+  chain_bombs: 0
+  reasons:
+    chain_hp: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+    chain_bombs: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+reward:
+  # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
+  heart_value: {exit: false, potential: 0, min_per_heart: 0}

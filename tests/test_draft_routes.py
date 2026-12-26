@@ -22,10 +22,10 @@ def problems_of(tmp_path, steps: str) -> list[str]:
 
 
 def test_the_shipped_drafts_hold_against_game_yaml():
-    """Every draft step's exit is one of its room's and leads into the next step's room from the side it says.  Since
-    1.9.0.0 the first quest is all `d2first`; Dec 11 `hundred`, the 100% draft, is shipped."""
+    """Every draft step's exit is one of its room's and leads into the next step's room from the side it says.  None
+    is shipped today: the first quest is all `d2first` since 1.9.0.0 and the 100% route all `hundred` since Dec 25."""
     from triforce import draft_routes
-    assert 'hundred' in draft_routes.names()
+    assert draft_routes.names() == []
     for name in draft_routes.names():
         assert draft_routes.problems(draft_routes.steps(name)) == [], name
 

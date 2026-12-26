@@ -128,7 +128,7 @@ from .jobs import progress as job_progress
 from .metrics import MetricsLogger, format_summary
 from .model import ModelConfig, ZeldaPolicy, obs_spec_from_space
 from .observation import observation_space
-from .inputs import MissingInput, check_task, task_demos, watch_note
+from .inputs import MissingInput, check_route_tables, check_task, task_demos, watch_note
 from .ppo import PPO, IterationResult, PPOConfig, check_discount
 from .run_stats import TRAIN_NAME as TRAIN_STATS
 from .run_stats import write_train as write_train_stats
@@ -769,7 +769,7 @@ def main(argv=None) -> Path:
     config = with_data(task, probe)
     specialist = config.name
     # Every input the task declares is checked before the job waits its turn (round 40: missing is an error, never
-    # "none"); a pinned --start-state draws none of them.
+    # "none"); a pinned --start-state draws none of them, but a route without its arrival table trains from no start.
     warm_start = args.load or config.warm_start
     source = resolve_warm_start(warm_start, registry.models_root(args.models_dir)) if warm_start else None
     if args.start_state is None:
@@ -781,6 +781,8 @@ def main(argv=None) -> Path:
         # 2.0.3.0: a start inside a room without the watch is reported, not refused (an owner question).
         if (note := watch_note(config, trajectories)) is not None:
             print(f"note: {note}", file=sys.stderr, flush=True)
+    else:
+        check_route_tables(config, args.states_dir, args.start_state)
     missing = [path for path in args.demos or () if not Path(path).is_file()]
     if missing:
         raise MissingInput(f"--demos {', '.join(missing)}: no such file")

@@ -554,7 +554,7 @@ def test_a_drafts_moves_tunnels_and_cellars(monkeypatch):
     assert ' · 4 ♥, magic sword, food' in zelda_map.step_text(plan[4]) and ' · none' not in zelda_map.step_text(plan[4])
 
 
-def test_the_hundred_draft_counts_every_item_and_draws_the_shortcut():
+def test_the_100_percent_route_counts_every_item_and_draws_the_shortcut():
     """The owner's 100% route (docs/routes/hundred.md): the bracelet (0:0x24's treasure) and the magic boomerang
     (2:0x4f's) count from the step after their rooms; 12 heart containers at the magic sword's cave, all 16 by Level
     9; the shortcut cave is a tunnel curve from 0x23 to 0x79."""

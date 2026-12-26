@@ -75,7 +75,8 @@ their monsters in later from the screen edges (RNG-driven), so they show one lay
 the owner's start-state rules: a name that isn't ``<level>_<room><entry>[_v<visit>]_<chain>`` with chain 0-2 (NAME), the
 wrong room (MISNAMED) or entry side (ENTRY, Link's position and facing at the first controllable frame), saved after
 entry (POST-ENTRY), fewer monsters than the room's full count (SHORT), max hearts not the route's at that step (counted
-along the stretch way the step is on) or 16 (HEARTS), less than full health (HP), no route step and no manifest entry
+along the stretch way the step is on) or 16 on a route whose own containers do not come to it (HEARTS: the 100%
+route's do, from Level 7's heart on), less than full health (HP), no route step and no manifest entry
 (OFFROUTE), a boss room entered other than by the route's fight entry (BOSS-ENTRY), and (round 44) a state of a route
 with its own start states that its walk record does not list with these very bytes (UNWALKED: chain 1 or 2, a
 rebuilt or edited file).  A walked state loads with its room memory as saved, as its route's tasks load it, and is held
@@ -122,6 +123,7 @@ from ._native import routes as native_routes
 from ._native import specialist_for, state_namespace
 from .events import write_json_atomic
 from .paths import BASE_MOVIE, STATES_DIR, scratch
+from .route_tasks import burn_entrances
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import Direction, MapLocation
 
@@ -329,9 +331,10 @@ def step_config(step: RouteStep, source: str, route: str = DEFAULT_ROUTE,
     (Dodongo, Manhandla) as a weapon (``free``), a wall's (0x2c's and 0x67's rock walls, the dungeon bomb walls) only
     where the bomb opens it (``required``, round 22).  The grid-point skips (CLIP) follow the step's family's
     ``clips:`` switch, as in a chain: 4:0x21 entered from S is left only by the ladder clip.  The run-time switch is
-    no draw: on, off on a step of a stretch's plain way (round 22).  The recorder, food and candle follow the family
-    (round 24), and the arrows (round 27: Gohma dies to nothing else).  ``fresh_rooms=False``: the walk's (round 44),
-    whose starts load as saved."""
+    no draw: on, off on a step of a stretch's plain way (round 22).  The recorder and food follow the family
+    (round 24), and the arrows (round 27: Gohma dies to nothing else); the candle too, and it is offered where the step
+    burns the tree over its cave (``route_tasks.burn_entrances``: the 100% route's 0x48, whose family never held one).
+    ``fresh_rooms=False``: the walk's (round 44), whose starts load as saved."""
     rooms = route_rooms(route) if rooms is None else rooms
     bombs = 'never'
     if rooms.get(step.location.as_tuple(), {}).get('requires_bombs'):
@@ -341,6 +344,8 @@ def step_config(step: RouteStep, source: str, route: str = DEFAULT_ROUTE,
     # The recorder, food, candle and arrows as the family has them (round 24: Digdogger needs the recorder).
     items = {'bombs': bombs,
              **{kind: getattr(family.items, kind) for kind in ('recorder', 'food', 'candle', 'arrows')}}
+    burns = step.exit == 'cave' and not step.in_cave and (step.level, step.room) in burn_entrances()
+    items['candle'] = items['candle'] or burns
     # Phase X: the source is the route's (a bare name is not also looked for in another route's namespace).
     return SpecialistConfig(name=f'entry-step-{step.index}', rooms=[step.location], start_states=[source],
                             success=['exit-correct', 'triforce-collected'], max_steps=3000,
@@ -1199,7 +1204,7 @@ def _install_walk(staged: str, states_dir: str, partial: bool):
 # --- audit ---
 
 STATE_NAME = re.compile(r'^(?:[a-z][a-z0-9-]*_)?(\d)_([0-9a-f]{2})(n|s|e|w|c|r|cave)(?:_v([2-9]|[1-9]\d+))?_([0-2])$')
-HEARTS_NEVER = 16                    # a 16-heart state is never a route state (the owner)
+HEARTS_NEVER = 16                    # no route state (the owner), but where the route's own containers come to 16
 
 
 def route_rooms(route: Optional[str]) -> dict:
@@ -1507,7 +1512,7 @@ def audit_problems(row: dict) -> List[str]:
     if row.get('pending'):
         return ['PENDING-WALK' if row['pending'] == 'rebuild' else 'RETIRED']
     hearts, expected = row['hearts'], row.get('expected_hearts')
-    bad_hearts = (hearts >= HEARTS_NEVER or hearts > row.get('max_route_hearts', HEARTS_NEVER)
+    bad_hearts = ((hearts >= HEARTS_NEVER and hearts != expected) or hearts > row.get('max_route_hearts', HEARTS_NEVER)
                   or (expected is not None and hearts != expected))
     return [p for p, bad in (('NAME', not row.get('name_ok', True)),
                              ('MISNAMED', not row['named_room_matches']),
@@ -1521,11 +1526,26 @@ def audit_problems(row: dict) -> List[str]:
                              ('UNWALKED', row.get('walked') is False)) if bad]
 
 
+def configured_states(states_dir: str) -> set:
+    """The state files some task draws: the families' base tasks' (the bare names and the states of the routes marked
+    ``default_states``, routes.yaml) and those of each route's own tasks (``specialists/<route>/<family>.yaml``),
+    which alone draw the states of a route that keeps them to the tasks naming it (the 100% route's ``hundred_*``:
+    the doors into the rooms only it plays are named by no family's file)."""
+    from pathlib import Path                    # pylint: disable=import-outside-toplevel
+    from .paths import SPECIALISTS_DIR          # pylint: disable=import-outside-toplevel
+    tasks = [load_specialist(name) for name in list_specialists()]
+    for route in native_routes():
+        own = sorted(path for path in (Path(SPECIALISTS_DIR) / route).glob('*.yaml') if not path.name.startswith('_'))
+        tasks += [load_specialist(str(path)) for path in own]
+    return {os.path.basename(p) for task in tasks for p in task.resolve_start_states(str(states_dir))}
+
+
 def directory_problems(states_dir: str, route=DEFAULT_ROUTE) -> List[str]:
     """Whole-directory problems: ``MISSING <file>`` for a step of ``route`` (a name or a list of them; or an
     alternate) without a state for one of its chains (``route_chains``: 0-2, one on a walked route), ``ORPHAN <file>``
-    for a state no specialist's ``start_states`` matches, ``WALK-RECORD <ns>`` for a route with its own start states
-    without its walk record or one naming no commit or power-on."""
+    for a state no task's ``start_states`` matches (``configured_states``: the families' and each route's own tasks),
+    ``WALK-RECORD <ns>`` for a route with its own start states without its walk record or one naming no commit or
+    power-on."""
     routes = [route] if isinstance(route, str) else list(route)
     present = {os.path.basename(p) for p in glob.glob(os.path.join(states_dir, '*.state'))}
     wanted, records = [], []
@@ -1541,8 +1561,7 @@ def directory_problems(states_dir: str, route=DEFAULT_ROUTE) -> List[str]:
                                 for w in walks.values()):
                 records.append(f"WALK-RECORD {namespace}: {walk_record_path(namespace, states_dir)} is missing or "
                                "names a walk with no commit or no start (power-on or segment)")
-    configured = {os.path.basename(p) for name in list_specialists()
-                  for p in load_specialist(name).resolve_start_states(str(states_dir))}
+    configured = configured_states(states_dir)
     return (records + [f"MISSING {name}" for name in wanted if name not in present]
             + [f"ORPHAN {name}" for name in sorted(present - configured)])
 

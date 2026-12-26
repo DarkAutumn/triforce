@@ -174,7 +174,8 @@ STEP_SIDE = {-GRID_COLS: 'N', GRID_COLS: 'S', 1: 'E', -1: 'W'}       # the room 
 SIDE_UNITS = {'N': (0, -1), 'S': (0, 1), 'E': (1, 0), 'W': (-1, 0)}  # the way a side faces, on the screen
 # What a route step's room gives Link beside hearts and swords (route_plan): a treasure of game.yaml he keeps.
 ROUTE_ITEMS = ('boomerang', 'magic-boomerang', 'bombs', 'bow', 'wood-arrow', 'raft', 'ladder', 'recorder', 'food',
-               'wand', 'red-candle', 'magic-key', 'book', 'silver-arrow', 'red-ring', 'power-bracelet')
+               'wand', 'blue-candle', 'red-candle', 'magic-key', 'book', 'silver-arrow', 'red-ring', 'power-bracelet',
+               'letter')
 BOSSES = ('Aquamentus', 'Dodongo', 'Manhandla', 'Gleeok', 'Digdogger', 'Gohma', 'Ganon')    # in an enemy's name
 # Door marks: an exit's kind by its game_rooms() flag (none: an open door), and the kind's name in the sidebar.
 DOOR_FLAGS = (('locked', 'key'), ('bomb_wall', 'bomb'), ('shutter', 'shutter'), ('raft', 'raft'), ('wrap', 'wrap'))
@@ -543,11 +544,12 @@ def route_plan(route: str, rooms: Optional[dict] = None) -> list[dict]:
     """The route's steps (``route_steps`` dicts; a draft's from ``draft_routes.steps``, with its ``note``, ``leg``,
     ``wrap``, ``takes`` and ``draft``) each with what Link carries on entering it: ``hearts`` (heart containers),
     ``sword``, ``items`` and ``triforce`` (levels).  Progress follows what each step gains: the treasure of its room
-    (``game.yaml``) when that is a heart container, a sword or an item he keeps (``ROUTE_ITEMS``), and all a draft
-    step ``takes`` in the room's overworld cave; a ``triforce`` exit adds its piece.  A stretch's plain way starts
+    (``game.yaml``'s on the route's own map; a draft's in ``rooms``) when that is a heart container, a sword or an item
+    he keeps (``ROUTE_ITEMS``), and all a draft step ``takes`` in the room's overworld cave; a ``triforce`` exit adds its
+    piece.  A stretch's plain way starts
     from what Link carried where the stretch parts, not from the end of its clip way (the coast stretch's 0x5f, a
     heart container on both ways, counts once)."""
-    rooms = game_rooms() if rooms is None else rooms
+    rooms = game_rooms(route) if route in routes() else game_rooms() if rooms is None else rooms
     hearts, sword, items, triforce = 3, 'none', [], []
     plan, parted, way = [], None, None
     for step in native_route_steps(route) if route in routes() else draft_routes.steps(route):

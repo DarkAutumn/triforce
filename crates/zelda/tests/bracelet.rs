@@ -11,14 +11,15 @@
 
 mod common;
 
-use common::{Counted, load_named_state, open_core};
+use common::{Counted, HUNDRED, hundred_part, load_named_state, open_core};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
 use zelda::executor::direction_buttons;
+use zelda::objectives::{GameCompletion, ObjectiveKind};
 use zelda::rocks::{self, RockTarget};
 use zelda::room::Target;
-use zelda::{Action, ActionKind, Direction, GameMap, GameView, Interrupt, LoadOptions, Session, Var};
+use zelda::{Action, ActionKind, Direction, GameMap, GameView, Interrupt, LoadOptions, MapLocation, Session, Var};
 
 type S = Session<Counted>;
 
@@ -95,7 +96,11 @@ fn entry_x(room: u8) -> u8 {
 /// Link playing in overworld room `room` (quest 1, from `start.state`), scrolled in from its S neighbour (from its W
 /// one in the bottom row) on the rock's side ([`entry_x`]), the monsters removed, the bracelet held or not.
 fn enter(room: u8, bracelet: bool) -> Option<S> {
-    let mut s = session()?;
+    Some(enter_in(session()?, room, bracelet))
+}
+
+/// [`enter`] in the session `s`, whose map may be a route's.
+fn enter_in(mut s: S, room: u8, bracelet: bool) -> S {
     s.load(&load_named_state("start"), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
     let (source, x, y, way) = if room + 0x10 < 0x80 {
         (room + 0x10, entry_x(room), 0x3D, Direction::N)
@@ -107,7 +112,7 @@ fn enter(room: u8, bracelet: bool) -> Option<S> {
     assert_eq!((s.state().level(), s.state().location()), (0, room), "{}", describe(&s));
     clear_monsters(&mut s);
     s.apply_ram(&[(Var::PowerBracelet, u8::from(bracelet))]);
-    Some(s)
+    s
 }
 
 /// Leaves the room by its S edge (W in the bottom row) and comes back in.
@@ -572,6 +577,80 @@ fn the_rocks_stairs_lead_through_the_shortcut_cave() {
             // And on again: the rock's targets (in a ringed room the push first) lead back into the shortcut cave.
             follow_targets_into_cave(&mut s);
             assert!(rocks::in_shortcut_cave(s.state()), "{room:#04x} stairs {n}: back in: {}", describe(&s));
+        }
+    }
+}
+
+/// The 100% route's shortcut out of 0x23 by its objective alone (`GameCompletion`): from the W part it leads to a push
+/// spot, the rock pushed (the session's switch is its map's), onto the stairs, in the shortcut cave to the middle ones
+/// (the step's exit N) and out into 0x79 and E to 0x7a, every room change the objective's.
+#[test]
+fn the_routes_objective_takes_the_shortcut_from_0x23_to_0x79() {
+    let map = hundred_part(
+        "
+  - {level: 0, room: '0x23', specialist: ow-lynel, entry: S, exit: cave}
+  - {level: 0, room: '0x23', in_cave: true, specialist: ow-lynel, entry: S, exit: N}
+  - {level: 0, room: '0x79', specialist: ow-tektite, entry: cave, exit: E}
+  - {level: 0, room: '0x7a', specialist: ow-tektite, entry: W, exit: terminal}
+",
+    );
+    assert!(map.pushes_rocks);
+    let Some(core) = open_core() else { return };
+    let mut s = enter_in(Session::new(Counted(core, 0), map.clone()), 0x23, true);
+    let mut gc = GameCompletion::new(map.clone(), HUNDRED, Some(0)).unwrap();
+    let mut objective = gc.objectives(None, s.state());
+    let mut rooms = vec![s.state().full_location()];
+    let mut prev = s.state().clone();
+    let mut pushed = 0;
+    for _ in 0..200 {
+        // The shortcut cave's old man stays: he holds Link until his text is out, and lets him go.
+        if !s.state().in_cave() {
+            clear_monsters(&mut s);
+        }
+        let state = s.state().clone();
+        let before = std::mem::replace(&mut objective, gc.objectives(Some(&prev), &state));
+        if state.full_location() != prev.full_location() {
+            assert!(
+                zelda::objectives::exit_is_correct(&map, &prev, &before, state.full_location()),
+                "{} -> {}",
+                prev.full_location(),
+                state.full_location()
+            );
+            rooms.push(state.full_location());
+        }
+        prev = state.clone();
+        if state.location() == 0x7A {
+            break;
+        }
+        let push = rocks::push_way(&state)
+            .or_else(|| rocks::rock(&state).and_then(|r| r.sliding).filter(|&way| rocks::follows_slide(&state, way)));
+        let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
+        let action = match push.filter(|_| objective.kind == ObjectiveKind::Cave) {
+            Some(way) => {
+                pushed += 1;
+                moving(way, 16)
+            }
+            None => step_toward(&s, &targets, &[]).unwrap_or(moving(state.link.direction, 4)),
+        };
+        assert!(s.mask().is_allowed(&action), "{action:?} masked: {}", describe(&s));
+        s.act(action).unwrap();
+    }
+    let at = |room: u8, in_cave: bool| MapLocation::new(0, room, in_cave);
+    assert_eq!(rooms, [at(0x23, false), at(0x23, true), at(0x79, false), at(0x7A, false)], "{}", describe(&s));
+    assert!(pushed > 0, "the rock was pushed");
+}
+
+/// The mask offers the MOVE into 0x24's statue from either side on the 100% route alone, whose own game.yaml entry says
+/// the room's treasure lies under it: on every other route the statue is the wall it was.
+#[test]
+fn the_mask_offers_the_bracelets_armos_on_its_own_route() {
+    let shared = Arc::new(GameMap::builtin());
+    for (map, offered) in [(shared.route_map(HUNDRED), true), (shared.route_map("d3first"), false)] {
+        let Some(core) = open_core() else { return };
+        let mut s = enter_in(Session::new(Counted(core, 0), map), 0x24, false);
+        for (x, way) in [(0xD0, Direction::E), (0xF0, Direction::W)] {
+            place(&mut s, x, 0x7D, way);
+            assert_eq!(s.mask().is_allowed(&moving(way, 8)), offered, "from X {x:#04x}: {}", describe(&s));
         }
     }
 }

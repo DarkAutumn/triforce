@@ -6,6 +6,24 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use zcore::{MachineState, Rom, ZCore};
 use zelda::Nes;
+use zelda::game_map::{GAME_YAML, GameMap, ROUTES_YAML};
+
+/// The 100% route's name.
+pub const HUNDRED: &str = "hundred";
+
+/// The map the 100% route plays (its own game.yaml rooms) with `steps` (routes.yaml step lines) for its steps: a part
+/// of it, played from its first step by a Link who holds nothing. Its tables that name rooms of the whole route, and
+/// `items:`, are left out.
+pub fn hundred_part(steps: &str) -> Arc<GameMap> {
+    use serde_yaml_ng::Value;
+    let mut routes: Value = serde_yaml_ng::from_str(ROUTES_YAML).unwrap();
+    for table in ["bomb_rules", "macros", "cheats"] {
+        routes[table].as_mapping_mut().unwrap().remove(HUNDRED);
+    }
+    routes[HUNDRED] = serde_yaml_ng::from_str(&format!("states: hundred\nsteps:\n{steps}")).unwrap();
+    let map = GameMap::from_yaml(GAME_YAML, &serde_yaml_ng::to_string(&routes).unwrap()).expect("the test route");
+    Arc::new(map).route_map(HUNDRED)
+}
 
 /// zcore with `.1` counting every frame run (look-ahead frames included; restores don't rewind it).
 pub struct Counted(pub ZCore, pub u64);

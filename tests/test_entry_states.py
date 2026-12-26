@@ -119,8 +119,15 @@ def test_every_shipped_state_but_start_has_a_manifest_entry():
 
 
 def test_every_start_state_pattern_matches_a_shipped_state():
-    """F033: a glob that matches nothing silently trains on fewer states than the yaml says."""
-    dead = [(os.path.basename(path), pattern) for path in map(str, task_files(SPECIALISTS_DIR))
+    """F033: a glob that matches nothing silently trains on fewer states than the yaml says.  A route's own tasks
+    (``specialists/<route>/``) are asked once the route's walk is installed: until then they match nothing, and
+    ``inputs.check_route_tables`` lets nothing train on them."""
+    def waiting(path):
+        route = os.path.basename(os.path.dirname(path))
+        namespace = native.route_namespace(route) if route in native.routes() else None
+        return namespace is not None and entry_states.read_walk_record(namespace, str(REPO_STATES_DIR)) is None
+
+    dead = [(os.path.basename(path), pattern) for path in map(str, task_files(SPECIALISTS_DIR)) if not waiting(path)
             for pattern in SpecialistConfig.load(path).start_states
             if not SpecialistConfig.load(path).replace(start_states=[pattern])
             .resolve_start_states(str(REPO_STATES_DIR))]
@@ -243,6 +250,7 @@ def test_audit_problems_flag_each_defect():
     assert audit_problems(_row(entry_matches=False)) == ['ENTRY']
     assert audit_problems(_row(hearts=16, health=16.0)) == ['HEARTS']                     # never a route state
     assert audit_problems(_row(hearts=16, health=16.0, expected_hearts=None)) == ['HEARTS']
+    assert not audit_problems(_row(hearts=16, health=16.0, expected_hearts=16, max_route_hearts=16))   # the 100% route's
     assert audit_problems(_row(hearts=6, health=6.0)) == ['HEARTS']                       # not the route's 5 here
     assert audit_problems(_row(health=0.5)) == ['HP']
     assert audit_problems(_row(route_step=None, expected_hearts=None)) == ['OFFROUTE']

@@ -21,8 +21,8 @@ import torch
 
 from .. import _native, lineage, paths, registry, store
 from ..actions import JOINT_SIZE
-from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration,
-                      harvested_gaps, phase_share, phase_tracks, seed_phase_tracks, seed_tracks,
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_route_tables, check_start_states,
+                      declaration, harvested_gaps, phase_share, phase_tracks, seed_phase_tracks, seed_tracks,
                       small_harvested_entries, track_starts, untracked)
 from ..lean import GRID_ROW, GRID_TABLE, once_each, take_rows, with_grids
 from ..paths import SPECIALISTS_DIR
@@ -275,6 +275,8 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
         config = with_data(load_specialist(path or task_yaml(key)), data or {})
         try:
             check_start_states(config, states_dir)
+            # First: `route_only` asks for the route's tracks, which a route without its table has none of either.
+            check_route_tables(config.replace(state_routes=[state_route]) if state_route else config, states_dir)
             if state_route:
                 config = route_only(config, state_route, states_dir, tracks_dir)
             config = room_task(config, key, beside, states_dir)

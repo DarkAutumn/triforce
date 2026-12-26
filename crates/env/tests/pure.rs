@@ -563,7 +563,8 @@ fn config_rooms_match_game_yaml_tags_and_routes() {
         assert_eq!(&config.name, name);
         let rooms: HashSet<MapLocation> = config.rooms.iter().copied().collect();
         // Tagged on any route's map (phase X: d3first's own game.yaml rooms are its map's only), but the rooms a
-        // route's own task lists beyond the family's (`hundred-a`'s 2:0x4f and 2:0x3f): those are that task's.
+        // route's own task lists beyond the family's (`hundred`'s 2:0x4f, 2:0x3f and 0x2d's cave): those are that
+        // task's.
         let own: HashSet<MapLocation> = data
             .chain_specialists
             .values()
@@ -578,10 +579,22 @@ fn config_rooms_match_game_yaml_tags_and_routes() {
             .filter(|room| !own.contains(room))
             .collect();
         assert_eq!(rooms, tagged, "{name}: rooms must be tagged in game.yaml");
-        if matches!(name.as_str(), "goriya" | "trap-room") {
-            let room = MapLocation::new(2, if name == "goriya" { 0x4f } else { 0x3f }, false);
-            assert!(own.contains(&room) && data.map.for_route("hundred-a").rooms_for_specialist(name).contains(&room));
+        // Each of those that `hundred`'s own task lists is a room its own game.yaml entries tag with the family
+        // (a `d3first` task is not held to its rooms, as it never was: ow-moblin's lists 0x62 and its cave, which no
+        // map tags), and the three known today are among them.
+        if let Some(task) = data.chain_specialists.get("hundred").and_then(|tasks| tasks.get(name)) {
+            let on_route: HashSet<MapLocation> =
+                data.map.for_route("hundred").rooms_for_specialist(name).into_iter().collect();
+            let beyond: HashSet<MapLocation> = task.rooms.iter().copied().filter(|room| !rooms.contains(room)).collect();
+            assert!(beyond.is_subset(&on_route), "hundred {name}: {beyond:?}");
         }
+        let known = match name.as_str() {
+            "goriya" => Some(MapLocation::new(2, 0x4f, false)),
+            "trap-room" => Some(MapLocation::new(2, 0x3f, false)),
+            "ow-zora" => Some(MapLocation::new(0, 0x2d, true)),
+            _ => None,
+        };
+        assert!(known.is_none_or(|room| own.contains(&room)), "{name}: {own:?}");
         let formatted: HashSet<String> = config.rooms.iter().map(|r| format_room(*r)).collect();
         let family: HashSet<String> = families[name.as_str()]
             .as_sequence()

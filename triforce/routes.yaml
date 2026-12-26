@@ -342,6 +342,8 @@ d2first:
 # 0x25 W), 2 taken (0x66, 0x27): 5 out.  Its entrance step is each route's own.
 - {level: 5, room: '0x76', specialist: gibdo, entry: S, exit: N, bomb_reserve: 8}
 - include: dungeon-5
+- include: dungeon-5-door
+- include: dungeon-5-recorder
 # The leg to Dungeon 7 and Dungeon 7 (round 26, steps 209-247; docs/routes/d7.md; scouted as the route `d7`, merged
 # here Nov 16).  Out of Dungeon 5 at 0x0b the recorder calls the whirlwind (`exit: recorder`: the
 # plays and Link's facing come from the game's index $523, the mask offers RECORDER only so), which sets Link down
@@ -363,6 +365,8 @@ d2first:
 - include: pond-42
 - {level: 7, room: '0x79', specialist: goriya, entry: S, exit: N, bomb_reserve: 3}
 - include: dungeon-7
+- include: dungeon-7-goriyas
+- include: dungeon-7-river
 - {level: 7, room: '0x1b', specialist: goriya, entry: W, exit: E, treasure: {if_bombs_below: 5}, bomb_reserve: 2}
 - include: dungeon-7-east
 # Round 27 (docs/routes/d6.md §14, d6-walks.md; scouted as the route d6, merged into d2first): from Dungeon 7's
@@ -386,6 +390,8 @@ d2first:
 - include: to-level-6
 - include: graveyard
 - include: dungeon-6
+- include: dungeon-6-ring
+- include: dungeon-6-gohma
 # Round 28 (docs/routes/d8.md §15, d8-walks.md; scouted as the route d8, merged into d2first): from Dungeon 6's
 # triforce (the game sets Link down at its entrance, 0x22) to Dungeon 8's.  The leg: the recorder twice out of 0x22
 # (facing down from the index $FB with seven pieces: Dungeon 2's entrance 0x3c), 0x3c S, 0x4c E, 0x4d S, 0x5d S by its
@@ -404,7 +410,10 @@ d2first:
 # Bomb reserve 1 to 0x6e's wall, 2 from 0x5e (0x4c's wall and 0:0x05's rock wall on the way to Dungeon 9), 1 after
 # 0x4c's.
 - include: to-level-8
+- include: dungeon-8-door
 - include: dungeon-8
+- include: dungeon-8-shutter
+- include: dungeon-8-tunnel
 # Round 29 (docs/routes/d9.md "as built", d9-walks.md, d9-fights-walks.md; scouted as the route d9, merged into
 # d2first): from Dungeon 8's triforce (the game sets Link down at its entrance, 0x6d) to the end of the game.  The
 # leg: the recorder once out of 0x6d (facing down from the index $F9 with eight pieces: Dungeon 1's entrance 0x37),
@@ -489,6 +498,11 @@ d2first:
 # owner, Nov 18).
 d3first:
   states: d3first
+  # Its start states are among those a task draws that names no `state_routes` (the families' base tasks, built for
+  # d2first's bare names and for these): `default_states`.  A route with its own states and without this (the 100%
+  # route's `hundred`) keeps them to the tasks that name it (zelda::game_map::GameMap::default_state_routes), so its
+  # states can be installed and no other route's task draws one or asks for its tables.
+  default_states: true
   # The route's own runs (`promoted.d3first`) play up to the magic sword (round 32, the lead): a run trained for the
   # wood-sword rooms lost the magic-sword rooms of its family (Dungeon 8 5.3% against 26.2% with the default darknut
   # and manhandla).  From the grave's cave step on every family plays its default run (`promoted`).
@@ -607,6 +621,8 @@ d3first:
   # four now come before it); the walls of 0x66 and 0x65 grant their own bomb when he has none (`zelda::cheats`).
   - {level: 5, room: '0x76', specialist: gibdo, entry: S, exit: N, bomb_reserve: 8, clear: true}
   - include: dungeon-5
+  - include: dungeon-5-door
+  - include: dungeon-5-recorder
   # Level 5 to Level 7 (round 36; r36_recorder_search.py chose every play of the chain): the whirlwind to Level 4's
   # screen (pieces 1-5, the index 0: two plays facing down as Link comes out, no turn), the raft S to 0x55, and the
   # first dock warp: off the raft, the block clip N into the water W of the dock, the recorder N, a one-frame turn W,
@@ -634,6 +650,8 @@ d3first:
   # Those above the reserve of 2 go to Digdogger's 0x1c and on.
   - {level: 7, room: '0x79', specialist: goriya, entry: S, exit: N, bomb_reserve: 8, clear: true}
   - include: dungeon-7
+  - include: dungeon-7-goriyas
+  - include: dungeon-7-river
   # 0x1b is fought for its bombs, so no bomb is spent there but the 10th-kill one that forces a bomb drop (the owner,
   # Nov 26, watching the walkers' teacher bomb its Goriyas): the route's `treasure_wall_only` (`bomb_rules`, below),
   # which replaced the step's own `bombs: tenth` the same day.
@@ -660,8 +678,13 @@ d3first:
   - {level: 0, room: '0x31', specialist: ow-ghini, entry: recorder, exit: N, clear: false}
   - include: graveyard
   - include: dungeon-6
+  - include: dungeon-6-ring
+  - include: dungeon-6-gohma
   - include: to-level-8
+  - include: dungeon-8-door
   - include: dungeon-8
+  - include: dungeon-8-shutter
+  - include: dungeon-8-tunnel
   # 2.0.3.0 (the owner, Nov 28 and Dec 3; decisions 2026-12-03): no red ring, and no heart container at 0x47.  "The
   # red ring is a simple snip of the route, as we hit Patra 1 both times"; "skip the walk south for the extra heart
   # between d8 and d9, the route lines up".  From Level 8's entrance the whirlwind (one play facing down, eight
@@ -847,14 +870,10 @@ d3first:
 # Gel, no Bubble, as one hit kills them or nothing hurts them: in 4:0x31 the Vires alone, never their Red Keese; in
 # 4:0x32 the Like-Likes and Zols); below N only the wall the step leaves through and the 10th kill's bomb, as where
 # the route takes the weapon off.  Beside the Breakfast Room's budget, not instead of it.
-# hundred-a: the first part of the owner's 100% route (Dec 11; docs/routes/hundred.md; the whole route is the draft
-# `hundred` of draft_routes.yaml) as route data, from the game start to Level 2's triforce: what today's step
-# grammar says without a new key.  It stops there because the next room his line names is 0x0e's letter cave, which
-# has no cave room in game.yaml and no waypoint; the shops, the bomb-upgrade men, the bracelet's rock and the
-# shortcut cave, the wraps of 0x27 and 0x26 and the steps over the status bar follow the same way.  As each is
-# built its steps move here from the draft, and when the last has moved the route takes the name `hundred`.  Its
-# start states are its own (`states: hundred`: one walk from power on, `entry_states walk --route hundred-a`); no
-# network plays it and no family has a task for it.
+# hundred: the owner's 100% route of the first quest (Dec 11; docs/routes/hundred.md: his line, the item list, what is
+# walked), from the game start to its end.  Its start states are its own (`states: hundred`: one walk from power on,
+# `entry_states walk --route hundred`), its tasks `specialists/hundred/` (`python -m triforce.route_tasks`); no network
+# plays it yet.
 # The start and Level 3 as d3first's, but 3:0x4b: its key is left (the owner, Dec 15: "in the 100% route we should
 # skip the 4b key"), so the room is a crossing to its W key door, which 0x7b's key opens.  Level 4 by his line "0x11
 # go E to 0x12, not north to 0x01": 0x11's E bomb wall, 0x12 from the W (its five Vires, then the block for the E
@@ -864,10 +883,18 @@ d3first:
 # into 0x3d, its Armos, the cave's 30) and Level 2 by "4e -> 4f -> 3f -> 3e kill moldorm": 0x4f's three Blue Goriyas
 # for the magic boomerang and its N bomb wall, 0x3f's four bombs, the Moldorm from the E for its key, then d3first's
 # way to Dodongo.  No plain way is written for the lake (the owner, Nov 18: none is built any more); the coast's is
-# d2first's.  `clear:` on every step (the walk plays each step's kills); the bomb reserves are d3first's numbers at
-# the same doors, carried over and decided by no one for this route yet, and it has no `bomb_rules:`.
-hundred-a:
+# d2first's.  `clear:` on every step (the walk plays each step's kills).  Its `bomb_rules:` are d3first's (below) but
+# for the numbers: reserves and floors follow what the route still needs (`by_need`, zelda::bomb_needs), so its own
+# steps name no `bomb_reserve` and those of the blocks it shares are not read.
+# `items:` (the owner, Dec 25: "it should be impossible to get that far and not have all of the items"): a
+# step of this route is matched only by a Link who holds what its earlier steps give of the 100% list (the heart
+# containers, the bomb bag, the candle, the letter, the magic boomerang, the bracelet, the rod, the book, the magic
+# key, beside the progress every route keeps: zelda::route_items), so a step whose item was not taken never goes on.
+# `items: all`: the loader also refuses the route unless its steps take the whole list, and a chain that reaches the
+# end holding less is an error, never a result (`env::chain`).
+hundred:
   states: hundred
+  items: all
   steps:
   - {level: 0, room: '0x77', specialist: ow-start, entry: start, exit: cave, clear: true}
   - {level: 0, room: '0x77', in_cave: true, specialist: ow-start, entry: S, exit: S, clear: true}
@@ -875,21 +902,21 @@ hundred-a:
   - {level: 0, room: '0x76', specialist: ow-tektite, entry: E, exit: W, clear: false}
   - {level: 0, room: '0x75', specialist: ow-leever, entry: E, exit: W, clear: false}
   - {level: 0, room: '0x74', specialist: ow-tektite, entry: E, exit: cave, clear: false}
-  - {level: 3, room: '0x7c', specialist: zol, entry: S, exit: W, bomb_reserve: 6, clear: true}
+  - {level: 3, room: '0x7c', specialist: zol, entry: S, exit: W, clear: true}
   - {level: 3, room: '0x7b', specialist: zol, entry: E, exit: N, clear: false}
   - {level: 3, room: '0x6b', specialist: zol, entry: S, exit: N, treasure: skip, clear: false}
   - {level: 3, room: '0x5b', specialist: darknut, entry: S, exit: N, treasure: skip, carriers: fight, clear: 1}
   - {level: 3, room: '0x4b', specialist: zol, entry: S, exit: W, treasure: skip, clear: false}
   - {level: 3, room: '0x4a', specialist: stalfos-keese-gel, entry: E, exit: W, clear: true}
   - {level: 3, room: '0x49', specialist: zol, entry: E, exit: S, clear: false}
-  - {level: 3, room: '0x59', specialist: darknut, entry: N, exit: S, bomb_reserve: 5, clear: true}
+  - {level: 3, room: '0x59', specialist: darknut, entry: N, exit: S, clear: true}
   - include: dungeon-3
   - include: to-level-4
   - include: dungeon-4
   - {level: 4, room: '0x11', specialist: trap-room, entry: S, exit: E, clear: true}
   - {level: 4, room: '0x12', specialist: vire, entry: W, exit: E, clear: true}
   - include: dungeon-4-gleeok
-  - {level: 0, room: '0x45', specialist: ow-peahat, entry: cave, exit: S, bomb_reserve: 8, clear: false}
+  - {level: 0, room: '0x45', specialist: ow-peahat, entry: cave, exit: S, clear: false}
   - stretch: coast-heart
     parts: {level: 0, room: '0x55', entry: N}
     rejoins: {level: 0, room: '0x4f', entry: S}
@@ -936,6 +963,225 @@ hundred-a:
   - {level: 2, room: '0x3f', specialist: trap-room, entry: S, exit: W, clear: false}
   - {level: 2, room: '0x3e', specialist: moldorm, entry: E, exit: N, clear: true}
   - include: dungeon-2-north
+  # Level 2 to Level 5 (the owner's line: "ox2c heart", "0x2d rupees", "letter", 0x0f, "blue candle"): d3first's way
+  # N to 0x2d, then W for 0x2c's take-any heart (its rock wall, d3first's from the other side), back for 0x2d's own
+  # rock wall and its 30 rupees (game.yaml's `routes: [hundred]` entries: the cave and the room's bomb need), N.
+  - {level: 0, room: '0x3c', specialist: ow-octorok, entry: cave, exit: S, clear: false}
+  - {level: 0, room: '0x4c', specialist: ow-octorok, entry: N, exit: E, clear: false}
+  - {level: 0, room: '0x4d', specialist: ow-moblin, entry: W, exit: N, clear: false}
+  - {level: 0, room: '0x3d', specialist: ow-moblin, entry: S, exit: N, clear: false}
+  - {level: 0, room: '0x2d', specialist: ow-zora, entry: S, exit: W, clear: false}
+  - {level: 0, room: '0x2c', specialist: ow-tektite, entry: E, exit: cave, clear: false}
+  - {level: 0, room: '0x2c', in_cave: true, specialist: ow-tektite, entry: S, exit: S, waypoint: heart, clear: true}
+  - {level: 0, room: '0x2c', specialist: ow-tektite, entry: cave, exit: E, clear: false}
+  - {level: 0, room: '0x2d', specialist: ow-zora, entry: W, exit: cave, clear: false}
+  - {level: 0, room: '0x2d', in_cave: true, specialist: ow-zora, entry: S, exit: S, waypoint: rupees, clear: true}
+  - {level: 0, room: '0x2d', specialist: ow-zora, entry: cave, exit: N, clear: false}
+  - {level: 0, room: '0x1d', specialist: ow-peahat, entry: S, exit: E, clear: false}
+  # The letter (0x0e's open cave, `waypoint: letter`), 0x0f's 100 rupees through 0x1f's wall gap (d3first's steps),
+  # the blue candle (0x0c's shop, 60 of the 182 rupees held) and its wrap exit W to Level 5's door.
+  - {level: 0, room: '0x1e', specialist: ow-tektite, entry: W, exit: N, clear: false}
+  - {level: 0, room: '0x0e', specialist: ow-start, entry: S, exit: cave, clear: true}
+  - {level: 0, room: '0x0e', in_cave: true, specialist: ow-start, entry: S, exit: S, waypoint: letter, clear: true}
+  - {level: 0, room: '0x0e', specialist: ow-start, entry: cave, exit: S, clear: true}
+  - {level: 0, room: '0x1e', specialist: ow-tektite, entry: N, exit: E, clear: false}
+  - {level: 0, room: '0x1f', specialist: ow-peahat, entry: W, exit: N, clear: false}
+  - {level: 0, room: '0x0f', specialist: ow-start, entry: S, exit: cave, clear: true}
+  - {level: 0, room: '0x0f', in_cave: true, specialist: ow-start, entry: S, exit: S, waypoint: rupees, clear: true}
+  - {level: 0, room: '0x0f', specialist: ow-start, entry: cave, exit: S, clear: true}
+  - {level: 0, room: '0x1f', specialist: ow-peahat, entry: N, exit: W, clear: false}
+  - {level: 0, room: '0x1e', specialist: ow-tektite, entry: E, exit: W, clear: false}
+  - {level: 0, room: '0x1d', specialist: ow-peahat, entry: E, exit: N, clear: false}
+  - {level: 0, room: '0x0d', specialist: ow-tektite, entry: S, exit: W, clear: false}
+  - {level: 0, room: '0x0c', specialist: ow-tektite, entry: E, exit: cave, clear: false}
+  - {level: 0, room: '0x0c', in_cave: true, specialist: ow-tektite, entry: S, exit: S, waypoint: blue-candle, clear: true}
+  - {level: 0, room: '0x0c', specialist: ow-tektite, entry: cave, exit: W, clear: false}
+  - {level: 0, room: '0x0b', specialist: ow-leever, entry: E, exit: cave, clear: false}
+  # Level 5 (the owner's line: the recorder and the first bomb upgrade): d3first's way to the tunnel's far end, then
+  # 0x06's S key door, 0x16 (its key by the ladder; its E bomb wall), the more-bombs man of 0x17 (`waypoint:
+  # bomb-upgrade`: 100 of the 122 rupees held, a bag of 12, filled), back, 0x06's W key door and d3first's way from
+  # the Olive Garden to the triforce.
+  - {level: 5, room: '0x76', specialist: gibdo, entry: S, exit: N, clear: true}
+  - include: dungeon-5
+  - {level: 5, room: '0x06', specialist: darknut, entry: cave, exit: S, clear: true}
+  - {level: 5, room: '0x16', specialist: stalfos-keese-gel, entry: N, exit: E, clear: false}
+  - {level: 5, room: '0x17', specialist: stalfos-keese-gel, entry: W, exit: W, waypoint: bomb-upgrade, clear: true}
+  - {level: 5, room: '0x16', specialist: stalfos-keese-gel, entry: E, exit: N, clear: false}
+  - {level: 5, room: '0x06', specialist: darknut, entry: S, exit: W, clear: true}
+  - include: dungeon-5-recorder
+  # Level 5 to Level 1 (the owner's line: "Whistle to d4", "grab heart container on way to d1", "rupees ox48"): the
+  # whirlwind out of 0x0b sets Link down on Level 4's pier (the macro, as d3first's), the raft S, d3first's way E and
+  # N to 0x47, whose tree the blue candle burns for the take-any heart, 0x48's tree for its 30 rupees (game.yaml's
+  # `routes: [hundred]` entries), and Level 1 as every route plays it: the bow, the boomerang's room crossed.
+  - {level: 0, room: '0x0b', specialist: ow-leever, entry: cave, exit: recorder, clear: false}
+  - {level: 0, room: '0x45', specialist: ow-peahat, entry: recorder, exit: S, clear: false}
+  - {level: 0, room: '0x55', specialist: ow-zora, entry: N, exit: E, clear: false}
+  - {level: 0, room: '0x56', specialist: ow-zora, entry: W, exit: N, clear: false}
+  - {level: 0, room: '0x46', specialist: ow-zora, entry: S, exit: E, clear: true}
+  - {level: 0, room: '0x47', specialist: ow-zora, entry: W, exit: cave, clear: true}
+  - {level: 0, room: '0x47', in_cave: true, specialist: ow-zora, entry: S, exit: S, waypoint: heart, clear: true}
+  - {level: 0, room: '0x47', specialist: ow-zora, entry: cave, exit: E, clear: true}
+  - {level: 0, room: '0x48', specialist: ow-leever, entry: W, exit: cave, clear: false}
+  - {level: 0, room: '0x48', in_cave: true, specialist: ow-leever, entry: S, exit: S, waypoint: rupees, clear: true}
+  - {level: 0, room: '0x48', specialist: ow-leever, entry: cave, exit: N, clear: false}
+  - {level: 0, room: '0x38', specialist: ow-zora, entry: S, exit: W, clear: false}
+  - {level: 0, room: '0x37', specialist: ow-octorok, entry: E, exit: cave, clear: false}
+  - include: dungeon-1
+  # Level 1 to Level 6 (the owner's line: 0x28's tree, "screen wrap ox27 -> ox26", "-> ox25", "buy arrows", "grab
+  # bracelet", "grab magic sword"): 0x28's tree for its 30 rupees, 0x27's wrap onto its W part and 0x26's wrap exit
+  # (game.yaml's `routes: [hundred]` entries), 0x25's shop for the wood arrows (80 of the rupees the route's caves
+  # gave), the power bracelet under 0x24's Armos (the room's treasure: the route's items hold it from the next step),
+  # 0x23's E part S to the graveyard and every route's way from the magic sword's cave to Level 6's door.
+  - {level: 0, room: '0x37', specialist: ow-octorok, entry: cave, exit: E, clear: false}
+  - {level: 0, room: '0x38', specialist: ow-zora, entry: W, exit: N, clear: false}
+  - {level: 0, room: '0x28', specialist: ow-peahat, entry: S, exit: cave, clear: false}
+  - {level: 0, room: '0x28', in_cave: true, specialist: ow-peahat, entry: S, exit: S, waypoint: rupees, clear: true}
+  - {level: 0, room: '0x28', specialist: ow-peahat, entry: cave, exit: W, clear: false}
+  - {level: 0, room: '0x27', specialist: ow-peahat, entry: E, exit: W, clear: false}
+  - {level: 0, room: '0x26', specialist: ow-peahat, entry: E, exit: W, clear: false}
+  - {level: 0, room: '0x25', specialist: ow-peahat, entry: E, exit: cave, clear: false}
+  - {level: 0, room: '0x25', in_cave: true, specialist: ow-peahat, entry: S, exit: S, waypoint: arrows, clear: true}
+  - {level: 0, room: '0x25', specialist: ow-peahat, entry: cave, exit: W, clear: false}
+  - {level: 0, room: '0x24', specialist: ow-peahat, entry: E, exit: W, clear: true}
+  - {level: 0, room: '0x23', specialist: ow-lynel, entry: E, exit: S, clear: false}
+  - {level: 0, room: '0x33', specialist: ow-lynel, entry: N, exit: W, clear: true}
+  - {level: 0, room: '0x32', specialist: ow-lynel, entry: E, exit: W, clear: false}
+  - {level: 0, room: '0x31', specialist: ow-ghini, entry: E, exit: N, clear: false}
+  - include: graveyard
+  # Level 6 (the owner's line: the magic rod): every route's way to 0x29, then N through its key door and 0x19's to
+  # 0x09 (three Blue and two Red Wizzrobes fought, the block pushed for the stairs), the rod in cellar 0x75
+  # (`waypoint: wand`), back down to 0x29 and every route's way to Gohma and the triforce.
+  - include: dungeon-6
+  - {level: 6, room: '0x29', specialist: wizzrobe, entry: W, exit: N, clear: false}
+  - {level: 6, room: '0x19', specialist: like-like, entry: S, exit: N, treasure: skip, clear: false}
+  - {level: 6, room: '0x09', specialist: wizzrobe, entry: S, exit: cave, clear: true}
+  - {level: 6, room: '0x75', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: wand, clear: false}
+  - {level: 6, room: '0x09', specialist: wizzrobe, entry: cave, exit: S, clear: true}
+  - {level: 6, room: '0x19', specialist: like-like, entry: N, exit: S, treasure: skip, clear: false}
+  - {level: 6, room: '0x29', specialist: wizzrobe, entry: N, exit: S, clear: false}
+  - include: dungeon-6-gohma
+  # Level 6 to Level 8 (the owner's line: "ox23 warp - middle to ox79", "ox7b heart", "ox6b rupees -> screen wrap S to
+  # N", "ox6c (walking up in the top of the screen)", "ox6d, clip through the barrier"): E to 0x33's left opening,
+  # 0x23's W part, the rock pushed with the bracelet, the shortcut cave's middle stairs (its exit N) to 0x79, E to
+  # 0x7b's rock wall and the last take-any heart, 0x6b's tree and its 100 rupees, out over the status bar (game.yaml
+  # `hud`) along the top of 0x6c into 0x6d and Level 8's tree.  Rupee reserves: the arrows only spend what the
+  # route's next purchase leaves (3 for the Gohma of 8:0x1e over the food's 100): the more-bombs man's 100 are the
+  # route's own, no cheat tops them up.
+  - {level: 0, room: '0x22', specialist: ow-lynel, entry: cave, exit: S, rupee_reserve: 103, clear: false}
+  - {level: 0, room: '0x32', specialist: ow-lynel, entry: N, exit: E, clear: false}
+  - {level: 0, room: '0x33', specialist: ow-lynel, entry: W, exit: N, clear: true}
+  - {level: 0, room: '0x23', specialist: ow-lynel, entry: S, exit: cave, clear: false}
+  - {level: 0, room: '0x23', in_cave: true, specialist: ow-lynel, entry: S, exit: N, clear: true}
+  - {level: 0, room: '0x79', specialist: ow-tektite, entry: cave, exit: E, clear: false}
+  - {level: 0, room: '0x7a', specialist: ow-tektite, entry: W, exit: E, clear: false}
+  - {level: 0, room: '0x7b', specialist: ow-leever, entry: W, exit: cave, clear: false}
+  - {level: 0, room: '0x7b', in_cave: true, specialist: ow-leever, entry: S, exit: S, waypoint: heart, clear: true}
+  - {level: 0, room: '0x7b', specialist: ow-leever, entry: cave, exit: N, clear: false}
+  - {level: 0, room: '0x6b', specialist: ow-moblin, entry: S, exit: cave, clear: false}
+  - {level: 0, room: '0x6b', in_cave: true, specialist: ow-moblin, entry: S, exit: S, waypoint: rupees, clear: true}
+  - {level: 0, room: '0x6b', specialist: ow-moblin, entry: cave, exit: E, clear: false}
+  - {level: 0, room: '0x6c', specialist: ow-moblin, entry: W, exit: E, clear: false}
+  - {level: 0, room: '0x6d', specialist: ow-moblin, entry: W, exit: cave, clear: false}
+  # Level 8 (the owner's line: "d8 (book and key)"): W to the Manhandla of 0x7d (its W shutter, its 5 rupees) and
+  # 0x7c, emptied for its block, the book in cellar 0x6f, back; every route's way N to 0x3e, whose six Blue Darknuts
+  # die on the way up; its N bomb wall, 0x2e's Manhandla crossed, the Blue Gohma of 0x1e (three arrows: the E
+  # shutter), 0x1f emptied for its block, the magic key in cellar 0x0f, back down to 0x3e's E shutter and every
+  # route's way to Gleeok.  From the magic key on no key door costs a key.
+  - {level: 8, room: '0x7e', specialist: stalfos-keese-gel, entry: S, exit: W, clear: true}
+  - {level: 8, room: '0x7d', specialist: boss-manhandla, entry: E, exit: W, clear: true}
+  - {level: 8, room: '0x7c', specialist: darknut, entry: E, exit: cave, clear: true}
+  - {level: 8, room: '0x6f', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: book, clear: false}
+  - {level: 8, room: '0x7c', specialist: darknut, entry: cave, exit: E, clear: true}
+  - {level: 8, room: '0x7d', specialist: boss-manhandla, entry: W, exit: E, clear: true}
+  - {level: 8, room: '0x7e', specialist: stalfos-keese-gel, entry: W, exit: N, clear: true}
+  - include: dungeon-8
+  - {level: 8, room: '0x3e', specialist: darknut, entry: S, exit: N, clear: true}
+  - {level: 8, room: '0x2e', specialist: boss-manhandla, entry: S, exit: N, treasure: skip, bombs: required, clear: false}
+  - {level: 8, room: '0x1e', specialist: boss-gohma, entry: S, exit: E, rupee_reserve: 0, clear: true}
+  - {level: 8, room: '0x1f', specialist: darknut, entry: W, exit: cave, rupee_reserve: 100, clear: true}
+  - {level: 8, room: '0x0f', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: magic-key, clear: false}
+  - {level: 8, room: '0x1f', specialist: darknut, entry: cave, exit: W, clear: true}
+  - {level: 8, room: '0x1e', specialist: boss-gohma, entry: E, exit: S, clear: true}
+  - {level: 8, room: '0x2e', specialist: boss-manhandla, entry: N, exit: S, treasure: skip, bombs: required, clear: false}
+  - {level: 8, room: '0x3e', specialist: darknut, entry: N, exit: E, clear: true}
+  - include: dungeon-8-tunnel
+  # Level 8 to Level 7 (the owner's line: "oxd4 buy meat", "whistle to d3", "ox62 rupees"): N to 0x4d's bottom right
+  # tree, the food for 100, the recorder there to Level 3's entrance (one play facing down; the macro), W and N to
+  # 0x62's tree and its 100 rupees for the second more-bombs man, 0x42's pond.
+  - {level: 0, room: '0x6d', specialist: ow-moblin, entry: cave, exit: N, clear: false}
+  - {level: 0, room: '0x5d', specialist: ow-moblin, entry: S, exit: N, clear: false}
+  - {level: 0, room: '0x4d', specialist: ow-moblin, entry: S, exit: cave, clear: false}
+  - {level: 0, room: '0x4d', in_cave: true, specialist: ow-moblin, entry: S, exit: S, waypoint: food, clear: true}
+  - {level: 0, room: '0x4d', specialist: ow-moblin, entry: cave, exit: recorder, clear: false}
+  - {level: 0, room: '0x74', specialist: ow-tektite, entry: recorder, exit: W, clear: false}
+  - {level: 0, room: '0x73', specialist: ow-moblin, entry: E, exit: N, clear: false}
+  - {level: 0, room: '0x63', specialist: ow-moblin, entry: S, exit: W, clear: false}
+  - {level: 0, room: '0x62', specialist: ow-moblin, entry: E, exit: cave, clear: false}
+  - {level: 0, room: '0x62', in_cave: true, specialist: ow-moblin, entry: S, exit: S, waypoint: rupees, clear: true}
+  - {level: 0, room: '0x62', specialist: ow-moblin, entry: cave, exit: N, clear: false}
+  - {level: 0, room: '0x52', specialist: ow-moblin, entry: S, exit: N, clear: false}
+  - {level: 0, room: '0x42', specialist: ow-moblin, entry: S, exit: cave, clear: false}
+  # Level 7 (the owner's line: "d7", the red candle and the second bomb upgrade): 0x59 W and 0x58 N (the magic key) to
+  # the more-bombs man of 0x48 (`waypoint: bomb-upgrade`: a bag of 16, filled), back, every route's way from 0x49 on.
+  - {level: 7, room: '0x79', specialist: goriya, entry: S, exit: N, clear: true}
+  - include: dungeon-7
+  - {level: 7, room: '0x59', specialist: goriya, entry: S, exit: W, clear: false}
+  - {level: 7, room: '0x58', specialist: dodongo-crossing, entry: E, exit: N, treasure: skip, clear: false}
+  - {level: 7, room: '0x48', specialist: dodongo-crossing, entry: S, exit: S, waypoint: bomb-upgrade, clear: true}
+  - {level: 7, room: '0x58', specialist: dodongo-crossing, entry: N, exit: E, treasure: skip, rupee_reserve: 1, clear: false}
+  - {level: 7, room: '0x59', specialist: goriya, entry: W, exit: N, clear: false}
+  - include: dungeon-7-river
+  - {level: 7, room: '0x1b', specialist: goriya, entry: W, exit: E, clear: true}
+  - include: dungeon-7-east
+  # Level 7 to Level 9 (the owner's line: "go one screen south (can't warp whistle from d7 entrance on overworld)",
+  # "warp whistle to d1"): 0x52, the recorder to Level 1's entrance (two plays facing W; the macro), d3first's way.
+  - {level: 0, room: '0x42', specialist: ow-moblin, entry: cave, exit: S, clear: false}
+  - {level: 0, room: '0x52', specialist: ow-moblin, entry: N, exit: recorder, clear: false}
+  - {level: 0, room: '0x37', specialist: ow-octorok, entry: recorder, exit: E, clear: false}
+  - {level: 0, room: '0x38', specialist: ow-zora, entry: W, exit: N, clear: false}
+  - include: to-level-9
+  # Level 9 (the owner's line: "d9", with the red ring): 0x56 crossed for its W wall (its key is left, the magic key is
+  # held), Patra 1's 0x16 passed S and the ring's detour as d2first plays it (0x26, 0x27, 0x17, 0x07, the cellar 0x00
+  # and back), fought on the way N only with too few bombs for the walls left, then d3first's way to the silver arrow
+  # and Ganon.
+  - include: dungeon-9
+  - {level: 9, room: '0x56', specialist: like-like, entry: S, exit: W, treasure: skip, bombs: required, clear: false}
+  - {level: 9, room: '0x55', specialist: lanmola, entry: E, exit: cave, clear: false}
+  - include: dungeon-9-from-60
+  - {level: 9, room: '0x16', specialist: patra, entry: W, exit: S, treasure: skip, clear: false}
+  - {level: 9, room: '0x26', specialist: stalfos-keese-gel, entry: N, exit: E, treasure: skip, clear: false}
+  - {level: 9, room: '0x27', specialist: patra, entry: W, exit: N, treasure: skip, clear: false}
+  - {level: 9, room: '0x17', specialist: wizzrobe, entry: S, exit: N, clear: false}
+  - {level: 9, room: '0x07', specialist: wizzrobe, entry: S, exit: cave, clear: false}
+  - {level: 9, room: '0x00', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: ring, clear: false}
+  - stretch: ring-07
+    parts: {level: 9, room: '0x07', entry: cave}
+    rejoins: {level: 9, room: '0x17', entry: N}
+    clips:
+    - {level: 9, room: '0x07', specialist: wizzrobe, entry: cave, exit: S, clear: false}
+    plain:
+    - {level: 9, room: '0x07', specialist: wizzrobe, entry: cave, exit: S, banked_kills: 5, clear: true}
+  - {level: 9, room: '0x17', specialist: wizzrobe, entry: N, exit: S, clear: false}
+  - {level: 9, room: '0x27', specialist: patra, entry: N, exit: W, treasure: skip, clear: false}
+  - {level: 9, room: '0x26', specialist: stalfos-keese-gel, entry: E, exit: N, treasure: skip, clear: false}
+  - {level: 9, room: '0x16', specialist: patra, entry: S, exit: N, clear: false}
+  - include: dungeon-9-from-06
+  - stretch: patra-61
+    parts: {level: 9, room: '0x61', entry: E}
+    rejoins: {level: 9, room: '0x75', in_cave: true, entry: S}
+    clips:
+    - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, treasure: skip, clear: false}
+    plain:
+    - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, treasure: skip, clear: true}
+  - include: dungeon-9-tunnel
+  - stretch: patra-61n
+    parts: {level: 9, room: '0x61', entry: cave}
+    rejoins: {level: 9, room: '0x51', entry: S}
+    clips:
+    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, treasure: skip, clear: false}
+    plain:
+    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, treasure: skip, banked_kills: 15, clear: true}
+  - include: dungeon-9-to-ganon
 bomb_rules:
   d3first:
     fights_only: true
@@ -960,6 +1206,37 @@ bomb_rules:
     # lost per 1000, hearts 3.59 in, 1.30 out, 4.16 bombs out of it; with a floor of 2 there (`{level: 7, room:
     # '0x1b', below: 2}` in `treasure_below_rooms`) 12.7%, 685, 3.59 / 1.29, 3.99; walls cheated later a run 7:0x1a
     # 0.754 both, 6:0x28 0.024 / 0.027.
+  # hundred (the lead, Dec 25: d3first's rules as the default, "they are the owner's rules and a teacher should be
+  # shared where nothing else differs"; the owner's to change for 100%): d3first's general rules, and of its room
+  # exceptions those of the rooms this route plays for the same purpose, which is all but one: 9:0x56 is a crossing
+  # here (the magic key leaves its key), no wall fight.  `by_need: true` (the owner, Dec 25, on the bags of 12 and 16:
+  # "if the changed route needs more bombs reserved, that should change the numbers automatically"): every reserve, a
+  # room's floor and a budget's floor are the bombs the route still needs at the step (its walls, Dodongo, Manhandla,
+  # one to spare a dungeon, less the sure sources; `zelda::bomb_needs`, the table in docs/routes/hundred.md "The bomb
+  # numbers"); the caps stay the owner's.
+  hundred:
+    fights_only: true
+    by_need: true
+    treasure_wall_only: true
+    carrier_targets: true
+    bomb_budgets:
+    - {level: 3, room: '0x59', cap: 2}
+    - {level: 4, room: '0x32', cap: 2}
+    - {level: 5, room: '0x66', cap: 1}
+    - {level: 1, room: '0x35', cap: 1}
+    - {level: 7, room: '0x2a', cap: 1}
+    - {level: 8, room: '0x5e', cap: 2}
+    - {level: 8, room: '0x3e', cap: 2}
+    wall_first_rooms: [{level: 3, room: '0x5b'}]
+    wall_fight_rooms: [{level: 1, room: '0x53'}]
+    tenth_off:
+    - {level: 9, room: '0x62'}
+    - {level: 6, room: '0x58'}
+    - {level: 6, room: '0x38'}
+    min_enemies:
+    - {level: 4, room: '0x31', count: 2}
+    - {level: 4, room: '0x32', count: 2}
+    - {level: 5, room: '0x66', count: 2}
 # Round 40 (the fresh generation, 2.0.1.0; decisions 2026-11-23 "The fresh generation's design calls";
 # docs/routes/d3first.md "The engine's macros"): what the engine plays instead of the network, by route name.  A macro
 # is a fixed button sequence offered as one choice among the family's actions, masked by Link's position only, never
@@ -986,12 +1263,21 @@ macros:
     whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x22'}]
     unaided_docks: true
     ganon_opening: true
+  # hundred: the whirlwinds out of Level 5 (0x0b, d3first's room, to Level 4's pier: two plays facing down), at 0x4d
+  # after Level 8 (to Level 3's entrance: one play facing down) and at 0x52 after Level 7 (to Level 1's: two facing W),
+  # each walked with this route's pieces (docs/routes/hundred.md "The tricks"); Ganon's opening stab as d3first's.
+  hundred:
+    whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x4d'}, {level: 0, room: '0x52'}]
+    ganon_opening: true
 # The cheated blue candle (the owner, Dec 11, for the 100% route: "If we only have the blue candle and accidently
 # waste its flame [...] let the blue candle go again, but it's now a cheated +1 of blue candles"): a top-level
 # `cheats: {ROUTE: {blue_candle: true}}` turns it on for ROUTE (zelda::game_map::Cheats; zelda::cheats "On demand").
 # With the blue candle's one fire of the room spent, CANDLE comes back on demand where its fire would burn the tree
-# the route's objective heads for, counted as one cheated candle.  No route turns it on: `d3first` doesn't need it
-# (the owner, Dec 11), so there is no `cheats:` here.
+# the route's objective heads for, counted as one cheated candle.  `d3first` doesn't need it (the owner, Dec 11); the
+# 100% route has it from its first tree on (0x47's, 0x48's: it holds the blue candle until Level 7's red one).
+cheats:
+  hundred:
+    blue_candle: true
 # clips-gauntlet (round 21, docs/experiments/round21-gauntlet.md): an experiment route, not a way through the game.  Two
 # steps per (room, entry): a specialist naming it (`route: clips-gauntlet`) draws one of the two exits at every
 # reset.  Entered from W the target is E or S, entered from E it is W or S.
@@ -1103,7 +1389,7 @@ blocks:
     - {level: 4, room: '0x30', specialist: vire, entry: E, exit: N, clear: false}
     - {level: 4, room: '0x20', specialist: vire, entry: S, exit: E, clear: false}
     - {level: 4, room: '0x21', specialist: stalfos-keese-gel, entry: W, exit: N, clear: false}
-  # Level 4 from the island on is three blocks since the 100% route's first part (`hundred-a`) leaves 0x11 by its E
+  # Level 4 from the island on is three blocks since the 100% route (`hundred`) leaves 0x11 by its E
   # wall: `dungeon-4` to the island's stretch, `dungeon-4-key` the way N for 0x01's key (d2first, d3first),
   # `dungeon-4-gleeok` Gleeok and the piece (every route).
   dungeon-4-key:
@@ -1115,12 +1401,17 @@ blocks:
   - {level: 4, room: '0x13', specialist: boss-gleeok, entry: W, exit: N, clear: true}
   - {level: 4, room: '0x03', specialist: vire, entry: S, exit: triforce, clear: true}
   dungeon-5:
-  # From Dungeon 5's entrance on (each route writes the entrance step).
+  # From Dungeon 5's entrance to the far end of its tunnel (each route writes the entrance step).  Three blocks since
+  # the 100% route (`hundred`) leaves 0x06 by its S key door for the more-bombs man of 0x17 before the Olive
+  # Garden: `dungeon-5` (to 0x06), `dungeon-5-door` (0x06 straight W: d2first, d3first), `dungeon-5-recorder` (the
+  # Olive Garden to the triforce: every route).
   - {level: 5, room: '0x66', specialist: gibdo, entry: S, exit: W, treasure: skip, clear: false}
   - {level: 5, room: '0x65', specialist: gibdo, entry: E, exit: W, treasure: refuse, clear: false}
   - {level: 5, room: '0x64', specialist: darknut, entry: E, exit: cave, clear: false}
   - {level: 5, room: '0x07', in_cave: true, specialist: equipment-room, entry: S, exit: E, clear: false}
+  dungeon-5-door:
   - {level: 5, room: '0x06', specialist: darknut, entry: cave, exit: W, clear: true}
+  dungeon-5-recorder:
   - {level: 5, room: '0x05', specialist: darknut, entry: E, exit: cave, bomb_reserve: 0, clear: true}
   - {level: 5, room: '0x04', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: recorder, clear: false}
   - {level: 5, room: '0x05', specialist: darknut, entry: cave, exit: E, bomb_reserve: 8, clear: true}
@@ -1165,10 +1456,14 @@ blocks:
   - {level: 0, room: '0x53', specialist: ow-moblin, entry: E, exit: W, clear: false}
   - {level: 0, room: '0x52', specialist: ow-moblin, entry: E, exit: N, clear: false}
   - {level: 0, room: '0x42', specialist: ow-moblin, entry: S, exit: cave, clear: false}
-  # Past the entrance to 0x1a's way E (each route writes the entrance and 0x1b: d3first keeps the bag for 0x1b).
+  # Past the entrance to 0x1a's way E (each route writes the entrance and 0x1b: d3first keeps the bag for 0x1b).  Three
+  # blocks since the 100% route leaves 0x59 W for the more-bombs man of 0x48: `dungeon-7` (0x69), `dungeon-7-goriyas`
+  # (0x59 straight N: d2first, d3first), `dungeon-7-river` (0x49 to 0x1a: every route).
   dungeon-7:
   - {level: 7, room: '0x69', specialist: goriya, entry: S, exit: N, treasure: skip, clear: false}
+  dungeon-7-goriyas:
   - {level: 7, room: '0x59', specialist: goriya, entry: S, exit: N, clear: false}
+  dungeon-7-river:
   - {level: 7, room: '0x49', specialist: goriya, entry: S, exit: N, clear: true}
   - {level: 7, room: '0x39', specialist: boss-digdogger, entry: S, exit: W, clear: false}
   - {level: 7, room: '0x38', specialist: goriya, entry: E, exit: N, treasure: skip, clear: false}
@@ -1218,6 +1513,9 @@ blocks:
   - {level: 0, room: '0x32', specialist: ow-lynel, entry: W, exit: N, clear: false}
   - {level: 0, room: '0x22', specialist: ow-lynel, entry: S, exit: cave, clear: false}
   dungeon-6:
+  # Level 6 to 0x29's door.  Three blocks since the 100% route (`hundred`) leaves 0x29 by its N key door for the rod
+  # under 0x09 before it goes S: `dungeon-6` (to 0x28), `dungeon-6-ring` (0x29 straight S: d2first, d3first),
+  # `dungeon-6-gohma` (0x39 to the triforce: every route).
   - {level: 6, room: '0x79', specialist: stalfos-keese-gel, entry: S, exit: W, clear: true}
   - {level: 6, room: '0x78', specialist: wizzrobe, entry: E, exit: N, drops: first, clear: false}
   - {level: 6, room: '0x68', specialist: zol, entry: S, exit: N, treasure: skip, clear: false}
@@ -1225,7 +1523,9 @@ blocks:
   - {level: 6, room: '0x48', specialist: trap-room, entry: S, exit: N, clear: true}
   - {level: 6, room: '0x38', specialist: wizzrobe, entry: S, exit: N, clear: true}
   - {level: 6, room: '0x28', specialist: wizzrobe, entry: S, exit: E, treasure: skip, clear: false}
+  dungeon-6-ring:
   - {level: 6, room: '0x29', specialist: wizzrobe, entry: W, exit: S, bomb_reserve: 1, clear: false}
+  dungeon-6-gohma:
   - {level: 6, room: '0x39', specialist: vire, entry: N, exit: E, bombs: tenth, clear: true}
   - {level: 6, room: '0x3a', specialist: wizzrobe, entry: W, exit: cave, clear: true}
   - {level: 6, room: '0x08', in_cave: true, specialist: equipment-room, entry: S, exit: E, clear: false}
@@ -1245,12 +1545,18 @@ blocks:
   - {level: 0, room: '0x4d', specialist: ow-moblin, entry: W, exit: S, clear: false}
   - {level: 0, room: '0x5d', specialist: ow-moblin, entry: N, exit: S, clear: false}
   - {level: 0, room: '0x6d', specialist: ow-moblin, entry: N, exit: cave, clear: false}
-  dungeon-8:
+  # Four blocks since the 100% route goes W from the entrance for the book and N out of 0x3e for the magic key:
+  # `dungeon-8-door` and `dungeon-8-shutter` are d2first's and d3first's straight way, `dungeon-8` (0x6e to 0x4e) and
+  # `dungeon-8-tunnel` (0x3f to the triforce) every route's.
+  dungeon-8-door:
   - {level: 8, room: '0x7e', specialist: stalfos-keese-gel, entry: S, exit: N, clear: true}
+  dungeon-8:
   - {level: 8, room: '0x6e', specialist: boss-manhandla, entry: S, exit: N, treasure: skip, bombs: required, clear: false}
   - {level: 8, room: '0x5e', specialist: darknut, entry: S, exit: N, bomb_reserve: 2, clear: true}
   - {level: 8, room: '0x4e', specialist: darknut, entry: S, exit: N, treasure: skip, clear: false}
+  dungeon-8-shutter:
   - {level: 8, room: '0x3e', specialist: darknut, entry: S, exit: E, clear: true}
+  dungeon-8-tunnel:
   - {level: 8, room: '0x3f', specialist: darknut, entry: W, exit: cave, treasure: {if_bombs_below: 5}, clear: true}
   - {level: 8, room: '0x2f', in_cave: true, specialist: equipment-room, entry: S, exit: W, clear: false}
   - {level: 8, room: '0x4c', specialist: pols-voice, entry: cave, exit: N, treasure: skip, arrows: false, clear: false}

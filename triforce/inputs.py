@@ -81,7 +81,8 @@ def check_start_states(config, states_dir=None) -> dict:
 
 def _routes(config) -> str:
     routes = config.to_dict().get('state_routes')
-    return f"the states of routes {routes}" if routes else "every route's states"
+    return (f"the states of routes {routes}" if routes
+            else "the states every task draws: the bare names and the `default_states` routes'")
 
 
 def named_snapshot_missing(task: str, snapshot: Optional[str]) -> Optional[str]:
@@ -121,6 +122,29 @@ def check_harvested(config, states_dir=None) -> list[str]:
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states it may not draw: {'; '.join(problems)}")
     return found
+
+
+def check_route_tables(config, states_dir=None, start_state: Optional[str] = None) -> None:
+    """No arrival table, no training (the lead, Dec 25): a task of a route's own namespace (it names the route in
+    ``state_routes``, or draws seed states of the namespace, or the run is pinned to one: ``start_state``) trains only
+    once that namespace has a fitted arrival table (``triforce/chain_hp.<ns>.json``), whatever shares the task draws
+    from it and whether or not the route's states are installed yet. Every launcher asks it: ``triforce.train``
+    (``check_task``, and by itself for a pinned start) and the lab (``lab.collect.parse_families``). A route no whole
+    game has played (the 100% route's ``hundred``) has none, and its tasks turn the table's draws off so that they load
+    and play; this keeps a training of one from starting on the ``hp`` draw, fallback hearts, by accident. Raises
+    ``MissingInput`` naming the table. The bare names' table and ``d3first``'s exist, so no task of theirs is stopped
+    here (``check_arrival_table`` judges what those hold)."""
+    from .chain_hp import table_path                   # pylint: disable=import-outside-toplevel
+    named = {_native.route_namespace(route) for route in config.to_dict().get('state_routes') or []}
+    starts = config.resolve_start_states(states_dir) if start_state is None else [start_state]
+    drawn = {_native.state_namespace(_stem(p)) for p in starts}
+    for namespace in sorted(ns for ns in named | drawn if ns):
+        path = Path(table_path(namespace))
+        if not path.is_file():
+            raise MissingInput(
+                f"{config.name} draws start states of the namespace {namespace!r} and {path} is not there: no arrival "
+                f"table, no training (its resets would draw fallback hearts). Fit it from whole games of the route, a "
+                f"queue job, with `python -m triforce.chain_hp --model NAME ...` and commit {path.name}")
 
 
 def check_arrival_table(config, states_dir=None) -> dict[str, str]:
@@ -509,6 +533,7 @@ def check_task(config, states_dir=None, trajectories: Optional[str] = None, log=
     """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one).
     Returns the seed doors that keep the hp and bombs draws, with why (``check_arrival_table``); ``log`` states the
     seed states that train on unfitted heart rows (``check_unfitted_hearts``)."""
+    check_route_tables(config, states_dir)      # first: a route without its table is refused for that, states or no
     check_start_states(config, states_dir)
     check_pending_walk(config, states_dir)
     check_harvested(config, states_dir)

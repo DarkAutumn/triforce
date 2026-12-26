@@ -187,10 +187,12 @@ pub struct Session<N: Nes> {
 
 impl<N: Nes> Session<N> {
     pub fn new(nes: N, map: Arc<GameMap>) -> Session<N> {
+        let mut executor = Executor::default();
+        executor.rock_pushes = map.pushes_rocks;
         Session {
             machine: Machine::new(nes),
             map,
-            executor: Executor::default(),
+            executor,
             ledger: FutureCreditLedger::default(),
             state: None,
             mask: ActionMask::default(),
@@ -503,10 +505,10 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
-    /// The power bracelet's rocks (`crate::rocks`; off by default, no route turns it on yet): MOVE N or S is offered
-    /// wherever it pushes the room's rock or follows its slide (`crate::rocks::allow_pushes`), and the executor holds
-    /// such a MOVE behind the sliding rock until it comes to rest (`Executor::rock_pushes`). The mask is recomputed
-    /// when it changes.
+    /// The power bracelet's rocks (`crate::rocks`; on in the sessions of a map whose route pushes one,
+    /// [`GameMap::pushes_rocks`], off in every other): MOVE N or S is offered wherever it pushes the room's rock or
+    /// follows its slide (`crate::rocks::allow_pushes`), and the executor holds such a MOVE behind the sliding rock until
+    /// it comes to rest (`Executor::rock_pushes`). The mask is recomputed when it changes.
     pub fn set_rock_pushes(&mut self, on: bool) {
         if self.executor.rock_pushes == on {
             return;
@@ -521,6 +523,7 @@ impl<N: Nes> Session<N> {
         if Arc::ptr_eq(&self.map, &map) {
             return;
         }
+        self.executor.rock_pushes = map.pushes_rocks;
         self.map = map;
         if self.state.is_some() {
             self.rebuild();
