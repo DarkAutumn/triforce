@@ -666,7 +666,7 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)'],
         'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
         'ow-lynel': ['(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
-        'ow-moblin': ['(0, 0x4d, cave)', '(0, 0x6b)', '(0, 0x6b, cave)', '(0, 0x6c)'],
+        'ow-moblin': ['(0, 0x4d, cave)', '(0, 0x4e)', '(0, 0x6b)', '(0, 0x6b, cave)', '(0, 0x6c)'],
         'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
         'like-like': ['(6, 0x19)'], 'wizzrobe': ['(6, 0x09)'],
         'equipment-room': ['(6, 0x75, cave)', '(8, 0x0f, cave)', '(8, 0x6f, cave)'],
