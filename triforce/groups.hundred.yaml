@@ -1,0 +1,36 @@
+# The 100% route's own teachers (docs/lab.md "Groups of families"; the relay of Dec 26 named the rooms: 37 of its 340 steps
+# were passed by fewer than 98% of the games any%'s network played there). Each goes on from any%'s settled teacher of its
+# family (`lab.train --load`), which plays every step no teacher here holds. A teacher's name starts with the route's, so
+# that `--group` finds this file. Members and keys as in groups.yaml.
+route: hundred
+# As any%'s, with the wand's inputs and head (docs/wand-action.md 4): `--load` widens the any% teacher to it.
+network:
+  arch: hitnet
+  arch_config: {tokens: [type, features, rel, threat, chase, shooter, wizzrobe, wand], feed: true, room: true,
+    hidden_dim: 768}
+  aux: [hit=hit:0.5]
+  try_others: "4:0.25"
+teachers:
+  # 8x1e's Blue Gohma, both ways: 61% and 85% of the games pass, 3.4 hearts a visit from S. Any% has no Blue Gohma. First:
+  # the four rooms behind it are lost for want of the hearts it takes.
+  hundred-gohma-8x1e:
+    members: ['boss-gohma@hundred[8x1e]']
+  # The wrong ways out any% learned: fourteen steps of five families, most of them ow-moblin's.
+  hundred-overworld:
+    members: [ow-zora@hundred, ow-tektite@hundred, ow-leever@hundred, ow-peahat@hundred, ow-moblin@hundred]
+    shares: {ow-moblin@hundred: 2.0}
+  # Dungeon 8's Darknuts (8x1f, 8x3e both ways, 8x5e, 8x7c, 8x3f), with the magic sword and the rod.
+  hundred-darknut:
+    members: [darknut@hundred]
+  # The rod's room 6x09, 6x29, 6x3a and Dungeon 9's 9x17, 9x07, 9x05.
+  hundred-wizzrobe:
+    members: [wizzrobe@hundred]
+  # 9x16 from W and 9x27, which any% leaves out.
+  hundred-patra:
+    members: [patra@hundred]
+  # 2x4e, left E for the magic boomerang and not N.
+  hundred-rope:
+    members: [d2-rope@hundred]
+  # 2x4f, the magic boomerang's three Blue Goriyas with the wooden sword.
+  hundred-goriya-2x4f:
+    members: ['goriya@hundred[2x4f]']

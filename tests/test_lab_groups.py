@@ -400,3 +400,22 @@ def test_the_generations_hitnet_builds_at_768_and_runs_a_forward_pass():
                  else torch.rand(2, *spec['shape'])) for key, spec in native_spec().items() if key != 'action_mask'}
     heads, _ = network.heads(obs)
     assert heads.kind.shape == (2, 11) and heads.value.shape == (2,) and heads.aux['hit'].shape == (2, 352)
+
+
+def test_the_hundred_routes_teachers_hold_every_step_the_relay_lost():
+    """`groups.hundred.yaml`: `--group` finds a route's own teachers by their name's start, and they hold every step that
+    fewer than 98% of the relay's games passed (Dec 26) but five, where Link came in with too few hearts to judge the play
+    (5x24, 8x0f, 8x4c, 8x3c) or a rule was at fault (0x52)."""
+    lost = {52: 'ow', 79: 'ow', 90: 'rope', 91: 'goriya', 108: 'ow', 114: 'ow', 125: 'ow', 162: 'ow', 194: 'ow', 213: 'wizzrobe',
+            215: 'wizzrobe', 221: 'wizzrobe', 237: 'ow', 240: 'ow', 241: 'ow', 242: 'ow', 247: 'darknut', 251: 'darknut',
+            253: 'darknut', 255: 'gohma', 256: 'darknut', 259: 'gohma', 261: 'darknut', 262: 'darknut', 271: 'ow', 275: 'ow',
+            321: 'patra', 323: 'patra', 324: 'wizzrobe', 325: 'wizzrobe', 327: 'wizzrobe', 334: 'wizzrobe'}
+    names = {'ow': 'hundred-overworld', 'rope': 'hundred-rope', 'goriya': 'hundred-goriya-2x4f', 'gohma': 'hundred-gohma-8x1e',
+             'wizzrobe': 'hundred-wizzrobe', 'darknut': 'hundred-darknut', 'patra': 'hundred-patra'}
+    steps = _native.route_steps('hundred')
+    assert groups.get('goriya').route == 'd3first'
+    for index, name in lost.items():
+        group, step = groups.get(names[name]), steps[index]
+        room = f"{step['level']}x{step['room']:02x}"
+        assert group.route == 'hundred'
+        assert {f"{step['specialist']}@hundred", f"{step['specialist']}@hundred[{room}]"} & set(group.members), (index, name)

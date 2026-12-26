@@ -238,6 +238,9 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
 
 ### Groups of families (the generation's teachers)
 
+Another route's own teachers are in `triforce/groups.<route>.yaml` (`groups.hundred.yaml`), their names starting with the
+route's, by which `--group` finds the file.
+
 `triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
 `family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
 env shares by member: four groups (`overworld`, `walkers`, `others` of Pols Voice and Lanmola, `rooms`), four families
