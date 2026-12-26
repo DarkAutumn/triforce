@@ -30,8 +30,8 @@ by itself:
 - **A door that stops him:** fewer than ``STOP_SHARE`` of at least ``STOP_TRIES`` tries got through its room; or, in a
   leg short of finishers, its worst door: at once where fewer than ``STARVE_SHARE`` got through (a room any% leaves
   another way starves all behind it), else after ``MAX_RUNS`` games. The honest planner (``registry.PLAN_ACT``)
-  plays that one room from the games that reached it; if the share is still under, the rest of the leg starts from the
-  walk's own state behind the door, with the hearts, bombs, keys and rupees of the games that reached it.
+  plays that one room from the games that reached it, up to ``MAX_RUNS`` games too; if the share is still under
+  ``STOP_SHARE`` or the finishers too few, the rest of the leg starts from the walk's own state behind the door, with the hearts, bombs, keys and rupees of the games that reached it.
 - **Machine time:** after ``HOURS`` in all it refuses to go on.
 
 **What counts.** Arrivals behind a walked start have no unbroken line to power on: they are left out of the arrival table
@@ -351,7 +351,8 @@ class Relay:
         few = piece['to'] is not None and finished < MIN_PARENTS
         if stopped is None and few:
             worst = min(shares, key=shares.get)         # the first step was tried by all
-            if shares[worst] < STARVE_SHARE or piece['runs'] >= MAX_RUNS:
+            # The planner is at the worst door already: what it gets through, however seldom, are games from power on.
+            if shares[worst] < STARVE_SHARE and piece['kind'] != 'planner' or piece['runs'] >= MAX_RUNS:
                 stopped = worst
         if stopped is not None:
             self.stop_at(piece, stopped)

@@ -171,6 +171,17 @@ def test_a_stopped_door_the_planner_opens(folder):
     assert row['planner'] == {'tries': 100, 'passed': 20, 'died': 80}
 
 
+def test_a_door_the_planner_seldom_opens_is_played_until_it_has_the_parents(folder):
+    """0:0x1e N to E (Dec 26): 40 of the planner's 1,000 games got through, and the walk's state was taken instead."""
+    stop_leg_two(folder, planner=0.04)
+    again = folder.next_piece()
+    assert again['kind'] == 'planner' and again['runs'] == 200 and len(folder.missing(again)) == 100
+    played(folder, first(0.04, STOPPED))
+    onward = folder.next_piece()
+    assert (onward['walked'], onward['after']) == (None, again['name'])
+    assert len(set(folder.parents(onward).values())) == 8
+
+
 def test_behind_a_door_nothing_opens_the_walk_goes_on_with_real_bags(folder, tmp_path):
     stop_leg_two(folder)
     onward = folder.next_piece()
