@@ -105,7 +105,17 @@ against a 0.3 ms forward (the policy share of cycles is unchanged).
 `OMP_WAIT_POLICY=PASSIVE` and `OMP_NUM_THREADS=1` (each tried alone) removed the spin as well; on top of `ca17578`
 PASSIVE gained nothing measurable and would change process-wide behaviour, so neither was kept.
 
-### What's left after the fix-up, by expected gain
+### Full precision (Dec 26)
+
+PyTorch lets cuDNN compute convolutions in TF32 (10 bits of mantissa) unless told not to
+(`torch.backends.cudnn.allow_tf32`), and cuDNN did, for the second and third of the tile grid's, choosing its method by
+the batch's size. Off since Dec 26, for play and for training (`triforce/model.py`, as it is imported; the owner: he
+doesn't like rough math at inference). Against 64-bit math, over batches of 1 to 256 rows
+(`tests/test_full_precision.py`, small networks): 5e-7 to 8e-7 without it, 5e-4 to 7e-4 with it. It costs nothing: the
+three layers took 0.23 to 0.25 ms a batch without it, 0.27 to 0.31 with it. Games played before can't prove code played
+after, since a near tie falls the other way.
+
+## What's left after the fix-up, by expected gain
 
 1. **Emulation** (zcore ~75% of rollout cycles), unchanged; see [zcore speed](#zcore-speed-nov-7).
 2. **The rollout barrier** (workers idle 13–32% at the end of a rollout): more envs than threads with
@@ -749,7 +759,7 @@ reading, not a measured mean. A teacher (no teacher term, no rehearsal) is uncha
 ahead of a replay): answer latency beside an update 0.61 ms against 0.52 ms on the default stream, the teacher's
 paired rollouts 5% and 11% shorter, and **both** runs of the second pair with it (a teacher and a PPO arm,
 21:50 and 21:51) died with an illegal memory access, the kernel logging a GPU MMU fault each (Xid 31, a read of an
-unmapped address): reverted. TF32 matmuls (changes the floats; inconclusive under the load).
+unmapped address): reverted. TF32 matmuls (changes the floats; inconclusive under the load; since Dec 26 no TF32 at all).
 
 **After the review (Nov 28-29).**
 - **Learning curves.** A 50-iteration PPO arm on the new code against its twin with

@@ -674,12 +674,13 @@ def rounding(saved: Saved, args) -> dict:
 
 @contextmanager
 def full_convolutions(on: bool):
-    """``on``: convolutions in 32-bit floats, not in TF32 (cudnn's default on this card)."""
+    """``on``: convolutions in 32-bit floats, not in TF32."""
+    before = torch.backends.cudnn.allow_tf32
     torch.backends.cudnn.allow_tf32 = not on
     try:
         yield
     finally:
-        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = before
 
 
 @torch.no_grad()
