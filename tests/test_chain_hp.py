@@ -220,7 +220,10 @@ def test_a_table_is_taken_over_onto_a_new_walk_of_the_same_steps_alone(tmp_path)
     table = stamped(older)
     assert table['doors'] == fitted['doors'] and chain_hp.table_problems(table, '2.0.2.0', ROUTE) == []
     before, = table['provenance']['stamped']
-    assert (before['identity'], before['why']) == (older, 'another timing')
+    assert (before['identity'], before['why']) == (older, 'another timing') and 'relay' not in table['provenance']
+    for said, timing in (({}, 'V1'), ({'timing': 'V2'}, 'V2')):     # a relay that said none played the first
+        relay = {**fitted['provenance'], 'identity': older, 'relay': said}
+        assert chain_hp.stamp({**fitted, 'provenance': relay}, 'x')['provenance']['relay'] == {'timing': timing}
     for identity in (today, {**older, 'route_steps_sha256': '0' * 64}):
         with pytest.raises(SystemExit):
             stamped(identity)

@@ -615,7 +615,7 @@ def test_no_other_routes_data_changes_an_any_percent_task():
     another route's rooms and states live in that route's own tasks. `hundred`'s are `specialists/hundred/`, one
     for every family its steps name and no other file, each what `triforce.route_tasks` writes: `d3first`'s task of
     the family on the route's own states, with the rooms the route's map tags (its own among them, each with a
-    start-state glob), the two fitted tables off for a stated reason, the magic wand on with the pay it needs
+    start-state glob), the relay's arrivals, the heart price off, the magic wand on with the pay it needs
     (docs/wand-action.md) and the candle in the families whose trees it burns; nothing else differs. So a chain of the
     route plays every family with the switches a `d3first` chain does, but for the heart price it has no table for, the
     wand with its pay and those candles."""
@@ -639,17 +639,16 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         own = load_specialist(str(path)).to_dict()
         theirs = load_specialist(str(ROOT / 'specialists' / 'd3first' / path.name)).to_dict()
         differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
-        assert {'state_routes', 'ram_randomization'} <= differing, family
-        assert differing <= {'state_routes', 'ram_randomization', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
+        assert {'state_routes', 'arrivals_from'} <= differing, family
+        assert differing <= {'state_routes', 'arrivals_from', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
         extra = {'wand': True, **({'candle': True} if family in trees.values() else {})}
         assert own['items'] == {**theirs['items'], **extra} and 'wand' not in theirs['items'], family
         assert (own['state_routes'], theirs['state_routes']) == (['hundred'], ['d3first']), family
-        # The draws: the two table shares off, each with its reason; every other draw is d3first's.
-        draws, their_draws = own['ram_randomization'], theirs['ram_randomization']
-        assert not draws.get('chain_hp') and not draws.get('chain_bombs'), family
-        assert all('100% game' in draws['reasons'][key] for key in ('chain_hp', 'chain_bombs')), family
-        assert {key for key in draws.keys() | their_draws.keys() if draws.get(key) != their_draws.get(key)} \
-            <= {'chain_hp', 'chain_bombs', 'reasons'}, family
+        # The draws are d3first's, from the relay's arrivals (the route's own table and harvest).
+        assert own['arrivals_from'] == route_tasks.ARRIVALS, family
+        assert (own['ram_randomization'], own['harvested_fraction']) == (theirs['ram_randomization'],
+                                                                         theirs['harvested_fraction']), family
+        assert (own['ram_randomization']['chain_hp'], own['ram_randomization']['chain_bombs']) == (0.5, 0.8), family
         # The reward: the heart price off (it reads a table); a swing paid by its damage where he holds the rod
         # (docs/wand-swing-study.md 7; trial T6), by d3first's own terms before it; every other term d3first's.
         price = own['reward']['heart_value']
@@ -683,17 +682,35 @@ def test_no_other_routes_data_changes_an_any_percent_task():
             assert {key for key in slot.keys() | theirs_slot.keys() if slot.get(key) != theirs_slot.get(key)} \
                 <= {'reward', 'items'}, family
     assert own_rooms == {
-        'goriya': ['(2, 0x4f)'], 'trap-room': ['(2, 0x3f)'], 'ow-zora': ['(0, 0x2d, cave)'],
-        'ow-start': ['(0, 0x0e)', '(0, 0x0e, cave)'], 'stalfos-keese-gel': ['(5, 0x16)', '(5, 0x17)'],
-        'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)'],
-        'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
-        'ow-lynel': ['(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
-        'ow-moblin': ['(0, 0x4d, cave)', '(0, 0x4e)', '(0, 0x6b)', '(0, 0x6b, cave)', '(0, 0x6c)'],
-        'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
-        'like-like': ['(6, 0x19)'], 'wizzrobe': ['(6, 0x09)'],
+        'boss-gleeok': ['(6, 0x18)'],
+        'boss-gohma': ['(8, 0x1e)'],
+        'boss-manhandla': ['(4, 0x10)', '(8, 0x2e)', '(8, 0x7d)'],
+        'd2-rope': ['(2, 0x6d)'],
+        'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
+        'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)'],
         'equipment-room': ['(6, 0x75, cave)', '(8, 0x0f, cave)', '(8, 0x6f, cave)'],
-        'boss-gohma': ['(8, 0x1e)'], 'boss-manhandla': ['(8, 0x2e)', '(8, 0x7d)'], 'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
-        'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)']}
+        'gibdo': ['(5, 0x34)', '(5, 0x46)'],
+        'goriya': ['(2, 0x4f)'],
+        'like-like': ['(6, 0x19)'],
+        'moldorm': ['(7, 0x7a)'],
+        'ow-boulder': ['(0, 0x08)', '(0, 0x16)'],
+        'ow-ghini': ['(0, 0x20)', '(0, 0x30)'],
+        'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)', '(0, 0x7c)'],
+        'ow-lynel': ['(0, 0x04)', '(0, 0x14)', '(0, 0x15)', '(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
+        'ow-moblin': ['(0, 0x43)', '(0, 0x4b)', '(0, 0x4d, cave)', '(0, 0x4e)', '(0, 0x5e)', '(0, 0x6b)',
+            '(0, 0x6b, cave)', '(0, 0x6c)', '(0, 0x72)'],
+        'ow-octorok': ['(0, 0x49)', '(0, 0x69)', '(0, 0x6a)'],
+        'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
+        'ow-start': ['(0, 0x0e)', '(0, 0x0e, cave)'],
+        'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
+        'ow-zora': ['(0, 0x2d, cave)', '(0, 0x35)', '(0, 0x36)', '(0, 0x7f)'],
+        'patra': ['(9, 0x21)', '(9, 0x71)'],
+        'pols-voice': ['(5, 0x77)'],
+        'stalfos-keese-gel': ['(1, 0x54)', '(4, 0x70)', '(5, 0x16)', '(5, 0x17)', '(7, 0x68)', '(7, 0x6a)'],
+        'trap-room': ['(2, 0x3f)'],
+        'vire': ['(9, 0x24)'],
+        'wizzrobe': ['(6, 0x09)', '(6, 0x1a)', '(6, 0x3c)', '(6, 0x7a)', '(9, 0x46)'],
+        'zol': ['(8, 0x7f)']}
 
 
 def test_the_wrap_ways_are_on_for_0x1e_and_0x31_alone():

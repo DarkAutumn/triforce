@@ -561,14 +561,16 @@ The route's start states are `hundred_*` files in the one states folder, and onl
   `python -m triforce.route_tasks` (run it after any change to the route's steps or own rooms; a test holds the
   folder to it). Each extends `d3first`'s task of the family, so a change to a family reaches both routes and a
   chain of the route reads the switches `d3first`'s teachers trained with; names `state_routes: [hundred]`; lists
-  the rooms the route's map tags with the family, its own among them with their start-state globs; and turns its
-  two fitted tables off with the reason: the arrivals (`chain_hp`, `chain_bombs`) and the heart price. No whole
-  game of the route exists to fit either from.
+  the rooms the route's map tags with the family, its own among them with their start-state globs; draws the hearts,
+  bombs and harvested arrivals of the relay (`arrivals_from: relay-2.0.6.1`, in `d3first`'s shares); and leaves the heart
+  price off, whose table waits for games of the route's own network.
 - **No arrival table, no training**: `inputs.check_route_tables`, one of the checks every training makes before it
   starts, refuses a task that draws a namespace without `triforce/chain_hp.<namespace>.json`, whatever shares the
-  task draws. The tasks above load, are played in a chain and are walked; none can be trained until a table fitted
-  from the route's own games exists. It comes from the relay (`triforce/relay.py`): 2.0.6.0's any% network plays the
-  route in nine legs, each from the games that finished the leg before.
+  task draws. The table comes from the relay (`triforce/relay.py`; Dec 26): 2.0.6.1's any% network, repaired, played the
+  route in nine legs, each from the games that finished the leg before, and 597 of 1,000 games of the last reached Zelda;
+  every arrival goes back to power on. It holds 339 doors; the 15 of the plain way, which no clip game enters, are declared
+  in it. The games were played on the console's first timing and the table and the harvest say so (`relay.timing: V1`); it
+  was taken over onto the second timing's walk by `chain_hp --stamp`, for hearts and bombs on arrival don't depend on it.
 - **The audit** (`python -m triforce.entry_states audit [--route hundred]`) reads each route's own tasks for
   the states they configure, so a `hundred_*` state is no orphan.
 

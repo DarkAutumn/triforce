@@ -18,10 +18,11 @@ every family its steps name, and this writes them all, each:
   task's own terms pay, as in the network it starts from;
 - ``candle: true`` beside it where the route burns a tree in a room of the family (a step out by the ``cave`` of a room
   whose game.yaml entrance is ``how: burn``) and the base task leaves the candle off: ``d3first`` burns only 0x6d's;
-- its two fitted tables off, with the reason: the arrivals (``ram_randomization.chain_hp`` and ``chain_bombs``) and
-  the heart price (``reward.heart_value``). No whole game of the route exists to fit them from; with them off the
-  task loads, is played and is walked, and ``inputs.check_route_tables`` refuses a training of it until the route's
-  arrival table exists.
+- ``arrivals_from:`` the relay's model (``ARRIVALS``): the shares of real hearts, bombs and harvested arrivals are the
+  base task's, drawn from the route's own table and harvest. The doors of the plain way, which no clip game enters, are
+  declared by the table (``provenance.mapping.unfitted``). ``inputs.check_route_tables`` refuses a training of a task
+  whose route has no arrival table;
+- the heart price (``reward.heart_value``) off: its table waits for whole games of the route's own network.
 
 Run it after any change to the route's steps or own rooms; ``--check`` writes nothing and exits 1 if a file would
 change (``tests/test_inputs.py`` holds the folder to it). It reads the loaded data, and the loader refuses a new room
@@ -45,7 +46,8 @@ from .paths import SPECIALISTS_DIR
 from .specialist import load_specialist
 
 ROUTE, BASE = 'hundred', 'd3first'
-WHY = "no 100% game exists to fit {table} from (the owner, Dec 25: nothing trains for it yet)"
+# Whose games the route's arrivals are: the relay's (``triforce.relay``), 2.0.6.1's network from power on to Zelda.
+ARRIVALS = 'relay-2.0.6.1'
 # A `start_states` glob of one room's door states (`3_4b*_[0-9]`); anything else (`start`) is kept as it is.
 ROOM_GLOB = re.compile(r'\d_[0-9a-f]{2}')
 # What a unit of a swing's damage pays, and what a burn costs where the blade could have reached (docs/wand-swing-study.md
@@ -129,9 +131,8 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     if own:
         comment += (f", with the rooms only this route plays: {', '.join(room_text(room) for room in own)} "
                     f"(game.yaml's `routes: [{route}]` entries tag them)")
-    comment += (". Its two tables are off and say why below: nothing trains for 100% yet (the owner, Dec 25), and "
-                "the launcher refuses a training of it until the route's arrival table exists "
-                "(inputs.check_route_tables). Written with every other family the route plays by `python -m "
+    comment += (". Its arrivals are the relay's (docs/routes/hundred.md); the launcher refuses a training of it without "
+                "the route's arrival table (inputs.check_route_tables). Written with every other family the route plays by `python -m "
                 "triforce.route_tasks`: change the route, then run it again.")
     lines = textwrap.wrap(comment, 118, initial_indent='# ', subsequent_indent='# ', break_long_words=False,
                           break_on_hyphens=False)
@@ -152,11 +153,10 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     lines.append("items: {candle: true, wand: true}   # the trees this route burns are this family's rooms" if burns
                  else "items: {wand: true}")
     namespace = _native.route_namespace(route)
-    why = WHY.format(table=f"chain_hp.{namespace}.json")
-    lines += ["ram_randomization:", "  chain_hp: 0", "  chain_bombs: 0", "  reasons:",
-              f"    chain_hp: \"{why}\"", f"    chain_bombs: \"{why}\"",
+    lines += [f"# The hearts and bombs of triforce/chain_hp.{namespace}.json and the harvested arrivals (the draws are {base}'s).",
+              f"arrivals_from: {ARRIVALS}",
               "reward:",
-              f"  # The heart price reads triforce/heart_value.{namespace}.json, which no 100% game exists to fit: off.",
+              f"  # The heart price reads triforce/heart_value.{namespace}.json, which waits for games of the route's own network: off.",
               "  heart_value: {exit: false, potential: 0, min_per_heart: 0}",
               "  # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),",
               "  # and nothing else pays its hit; at the doors before it, d3first's own terms pay."]

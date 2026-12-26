@@ -245,6 +245,9 @@ def stamp(table: dict, why: str) -> dict:
         raise TableError(f"the steps of {provenance['route']} changed since the fit: fit it again")
     if not changed:
         raise TableError("it is of today's route and walk already")
+    # A relay begun before it said its console timing played the first (``Relay.check_timing``).
+    if 'relay' in provenance:
+        provenance = {**provenance, 'relay': {'timing': 'V1', **provenance['relay']}}
     before = {'identity': provenance['identity'], 'until': time.strftime('%Y-%m-%d'), 'why': why, 'code': code()}
     return {**table, 'provenance': {**provenance, 'identity': today,
                                     'stamped': [*provenance.get('stamped', []), before]}}

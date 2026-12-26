@@ -257,3 +257,34 @@ fn a_rooms_bombs_once_taken_are_kept_for_the_walls_ahead() {
     ram[flags] |= FLAG_ITEM_TAKEN;
     assert_eq!(reserve(&ram), 8);
 }
+
+/// Every room a room of the route opens onto, from a door the walk came in by and without a key, a bomb or a shutter,
+/// has a family on the route: a game that walks in by mistake is played back out (the relay, Dec 26: 0:0x4e had none, and
+/// 107 games ended there as an error).
+#[test]
+#[ignore = "a minute"]
+fn no_way_out_of_the_routes_rooms_leads_to_a_room_nobody_plays() {
+    use zelda::enums::Direction;
+    use zelda::room::Target;
+    if open_core().is_none() {
+        return;
+    }
+    let map = map();
+    let mut nobody = std::collections::BTreeSet::new();
+    for (i, name) in doors() {
+        let here = map.routes[HUNDRED][i].location();
+        if here.in_cave {
+            continue;
+        }
+        let state = view(&map, &image(&name));
+        for exit in map.get(here).unwrap().exits.values() {
+            let played = map.get(exit.destination).is_some_and(|r| r.specialist.is_some());
+            let Some(d) = Direction::from_exit(&exit.direction).filter(|_| !played) else { continue };
+            let tiles: Vec<Target> = state.room().exits.get(d).unwrap_or(&[]).iter().map(|&t| Target::Tile(t)).collect();
+            if !tiles.is_empty() && state.room().wavefront(&tiles, &[], &[], true).get(state.path_tile()).is_some() {
+                nobody.insert((here, exit.destination));
+            }
+        }
+    }
+    assert!(nobody.is_empty(), "{nobody:?}");
+}

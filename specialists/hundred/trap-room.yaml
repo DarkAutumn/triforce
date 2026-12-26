@@ -1,22 +1,18 @@
 # trap-room@hundred: the family's task for the 100% route: d3first's task of the family
 # (specialists/d3first/trap-room.yaml, so a change to the family reaches both routes) on this route's own start
-# states, with the rooms only this route plays: (2, 0x3f) (game.yaml's `routes: [hundred]` entries tag them). Its two
-# tables are off and say why below: nothing trains for 100% yet (the owner, Dec 25), and the launcher refuses a
-# training of it until the route's arrival table exists (inputs.check_route_tables). Written with every other family
-# the route plays by `python -m triforce.route_tasks`: change the route, then run it again.
+# states, with the rooms only this route plays: (2, 0x3f) (game.yaml's `routes: [hundred]` entries tag them). Its
+# arrivals are the relay's (docs/routes/hundred.md); the launcher refuses a training of it without the route's arrival
+# table (inputs.check_route_tables). Written with every other family the route plays by `python -m
+# triforce.route_tasks`: change the route, then run it again.
 extends: ../d3first/trap-room.yaml
 state_routes: [hundred]
 rooms: ['(1, 0x22)', '(3, 0x5a)', '(3, 0x4c)', '(4, 0x11)', '(4, 0x02)', '(6, 0x48)', '(2, 0x3f)']
 start_states: ['1_22*_[0-9]', '3_5a*_[0-9]', '3_4c*_[0-9]', '4_11*_[0-9]', '6_48*_[0-9]', '2_3f*_[0-9]']
 items: {wand: true}
-ram_randomization:
-  chain_hp: 0
-  chain_bombs: 0
-  reasons:
-    chain_hp: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
-    chain_bombs: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+# The hearts and bombs of triforce/chain_hp.hundred.json and the harvested arrivals (the draws are d3first's).
+arrivals_from: relay-2.0.6.1
 reward:
-  # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
+  # The heart price reads triforce/heart_value.hundred.json, which waits for games of the route's own network: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
   # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),
   # and nothing else pays its hit; at the doors before it, d3first's own terms pay.
