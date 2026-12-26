@@ -224,6 +224,13 @@ def test_a_visits_stratum_is_the_routes_objective_and_a_drop_in_reach_while_hurt
             V.stratum(record)
 
 
+def test_games_of_another_console_timing_are_refused():
+    ours = _native.ZCORE_TIMING
+    V.check_timing({'timing': ours}, 'a.tfreplay')
+    with pytest.raises(V.IndexError_, match='TRIFORCE_ZCORE_TIMING='):
+        V.check_timing({'timing': 'V1' if ours == 'V2' else 'V2'}, 'a.tfreplay')
+
+
 def _door():
     """Patra's 9x16 W in small: 300 arrivals, 200 cross in about 400 frames and 100 fight in 900 to 1,400; the
     qualifying visits are 150 crossings and 30 fights (a fight is hit more often), two of the fights hurt with a drop

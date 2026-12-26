@@ -1458,11 +1458,21 @@ def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: 
     return demo_arrays(played.observations, played.actions)
 
 
+def check_timing(meta: dict, name: str) -> None:
+    """Refuses a replay (its META) recorded on another console timing than this process plays: its actions, fed to
+    today's env, would leave the recording visit by visit, dropped one by one as ``diverged``."""
+    recorded = meta.get('timing', 'V1')
+    if recorded != _native.ZCORE_TIMING:
+        raise IndexError_(f"{name} was played on console timing {recorded} and this process plays "
+                          f"{_native.ZCORE_TIMING}: run it with TRIFORCE_ZCORE_TIMING={recorded.removeprefix('V')}")
+
+
 def game_replay(set_dir, replay: str) -> tuple[dict, GamePlayer]:
     """A game's replay (``replay``: its path under the set's folder ``set_dir``) as ``play_recorded`` reads it (its
     decisions' frames and actions, its action table, its visits' records) and its ``GamePlayer``."""
     data = (Path(set_dir) / replay).read_bytes()
     parsed = _native.Replay(data)
+    check_timing(parsed.meta, replay)
     decisions = parsed.decisions()
     return ({'set_dir': Path(set_dir), 'frames': np.asarray(decisions['frame']), 'actions': decisions['action'],
              'table': parsed.meta['actions'],

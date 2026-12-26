@@ -341,11 +341,14 @@ def _push(task: tuple) -> dict:
     """One game: its last kill's moment in 9x10, the scripted push from it, and the start."""
     from open_wall_starts import recorded                   # pylint: disable=import-outside-toplevel,import-error
     from triforce import _native                            # pylint: disable=import-outside-toplevel
+    from triforce.visit_index import check_timing          # pylint: disable=import-outside-toplevel
     path, seed, index, out, draw, corridor = task
     row = {'seed': seed, 'visit': index}
     try:
         data = path.read_bytes()
-        _, record, _, decisions = recorded(_native.Replay(data), index)
+        replay = _native.Replay(data)
+        check_timing(replay.meta, path.name)
+        _, record, _, decisions = recorded(replay, index)
         arrival = next((a for a in _native.replay_arrivals(data) if a['index'] == index), None)
         if arrival is None or arrival['entry'] != 'S':
             raise Off('no arrival of the visit from S')
