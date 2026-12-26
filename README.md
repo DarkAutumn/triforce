@@ -250,7 +250,7 @@ the CPU's share), never anything else on the card:
 - **waiting**: the share of the last 10 seconds in which some of its threads were ready to run and got no CPU (its
   cgroup's `cpu.pressure`, `some avg10`): a starved job, which its cores alone do not show.
 
-An ended job shows its CPU time in all and its mean cores over its run. Over the list, under the queues' line:
+An ended job shows its CPU time in all and its mean cores over its run. Over the list, under the queue's line:
 `LOAD jobs: 31.2 cores · load 33.0 · machine: 19.4 of 20 cores · load 35.1 · outside the queue: 1.8 cores · load
 2.1`, the outside part in the warning colour while more than 3 cores have been busy outside the queue for a minute
 (a job that skipped it), with the busiest process there named (and in the tooltip); a job that just ended still
@@ -263,38 +263,32 @@ Evaluations go through `triforce eval-batch NAME` (`triforce/eval_batch.py`): on
 listed up front, shown in the training GUI as one group named NAME with a progress bar per evaluation; its Eval tab
 gives each outcome its share (`108× (10.8%)` of a chain's runs or of a family evaluation's episodes).
 
-The machine's job queue (the owner, Nov 23): everything heavier than a build or a test runs through `triforce job`
-(`triforce/job.py`, `triforce/jobqueue.py`), from any checkout:
+The machine's job queue (the owner, Nov 23; one line with a priority number since Dec 26): everything heavier than a few
+seconds on one core runs through `triforce job`, from any checkout. All of it: `docs/job-queue.md`.
 
 ```bash
-triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] -- COMMAND...
+triforce job run --agent A --task T --subtask S --desc "one sentence" [--priority N] [--timeout 40m] [--vram 6G] -- COMMAND...
 triforce job golden --agent A --task T --timeout 10m [-- racer options]  # zelda-headless.py --golden --power-on --clips on --act model --parallel 16
 triforce job build --agent A --task T                                    # maturin develop --release, the native module then trivideo, each stamped
 triforce job test SUITE... --agent A --task T [--build]                 # python, asm, check, rust or all, side by side (--build: build first, one entry)
 triforce job setup BRANCH [--from main] [--frozen-lock]                  # worktree ../triforce-<branch>: links, venv (uv.lock's libraries), build
-triforce job list [--calibration]                                        # what runs, what waits in order, what ended in the last hour
-triforce job queues [--init]                                             # the queues in force, open or closed, what runs and waits (--init: write the file)
+triforce job list [--calibration]                                        # the slots, the load, the card; what runs, what waits and why, what ended
+triforce job priority ID N --agent A                                     # another number for a waiting job
+triforce job history [--since 24h] [--waits]                             # every job that ended; how long each number waited
 triforce job progress DONE [TOTAL] --unit U                              # progress from a shell script running as a job
 ```
 
-Each verb blocks until the work is done; output and exit code are the command's, and SIGTERM or Ctrl-C stops the
-job. The places come from one file the owner edits, `~/.local/state/triforce/queues.yaml` (`triforce job queues
---init` writes the default; without it the default is in force): a list of queues, each a `name`, `max-parallel`
-and optionally `max-job-length` (only jobs estimated at or under it, or `--express`) and `load-average-max` (a place
-only while the 1-minute load average is at or under it, read once a minute). The default: express (1 place, jobs of
-10 minutes or less), regular (2), spare (1, while the load average is at or under 15) and tools (2, builds and test
-suites). A job tries the queues in the file's order; the others wait, the shortest estimate first, a long one
-moving up as it waits (a tool's estimate comes from its work and the queue's history; any other command needs
-`--timeout`, which is its estimate and where it is stopped, exit 124). Builds and test suites run in the tools
-queue, first come first served, at nice 10 with `CARGO_BUILD_JOBS=4`; jobs run at nice 15, below the owner's player.
-A waiting job is only its wrapper (no model, no GPU memory) and says what it waits for; `nice`, `ionice`, `timeout`
-or `CARGO_BUILD_JOBS=` after `--` are refused. The tools
+Each verb blocks until the work is done; output and exit code are the command's, and SIGTERM or Ctrl-C stops the job.
+The lowest number starts first, then who came first: 0 needed now (the lead and the owner), 1 short and somebody waits
+for it (builds and suites), 2 the default, 3 and more when there is room. A job starts when a slot is open (they open by
+the load average) and its graphics memory fits (19 GB for all jobs together); a training without `--vram` or a record of
+its memory is refused with how to measure it. The numbers are the owner's file, `~/.local/state/triforce/queues.yaml`.
+Every job has a share of the processor by its number, below the owner's programs. The tools
 (`triforce train|evaluate|eval-chain|eval-batch|select-checkpoint`, `train_round.py`, `full_runs.py`, the lab's
 train, record and bench, every script that plays, trains or crunches) refuse to run outside a job unless a terminal
 is attached, so the commands under "Commands" work as typed at a shell. The queue is one SQLite database
-(`~/.local/state/triforce/queue.db`) with kernel locks for its places and no server; the training GUI and `triforce
-job list` read it. Exempt: `play-zelda.py`, `emu-zelda.py`, `zelda-map.py`, `training-gui.py` and what finishes in seconds. The
-rest (names, descriptions, ending a job, an old tree's commands): AGENTS.md "The job queue".
+(`~/.local/state/triforce/queue.db`) with a kernel lock a job and no server; the training GUI and `triforce job list`
+read it. Exempt: `play-zelda.py`, `emu-zelda.py`, `zelda-map.py`, `training-gui.py` and what finishes in seconds.
 
 Each retrain's run plan (`docs/run-plan.md`): its phases in order, the work items in each, who owns them, what each
 waits for and the queue jobs doing them, in `~/.local/state/triforce/plan.db` beside the queue. Written only with

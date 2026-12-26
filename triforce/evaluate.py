@@ -80,7 +80,6 @@ merging several evaluations weight by visits.
 
 import argparse
 import json
-import os
 import sys
 import time
 import traceback
@@ -89,7 +88,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import __version__, _native, manifest, paths, registry, replay, store
+from . import __version__, _native, gpu, manifest, paths, registry, replay, store
 from .clips import MODES as CLIPS_MODES, default_mode as default_clips_mode, episode_jobs, name as switch_name
 from .events import LOGS_DIR_ENV, EventLog, has_plan, logged_job, write_json_atomic
 from .inputs import MissingInput, check_start_states
@@ -643,7 +642,8 @@ def main(argv=None):
     run_id = checkpoint.parent.name
     stored = store.run_of_path(checkpoint) if paths.store_exists() else None
     episodes = episode_count(config, args.episodes_per_state, args.clips)
-    announce('eval', work(eval_episodes=episodes), f'eval-{name}')
+    announce('eval', work(eval_episodes=episodes), f'eval-{name}',
+             gpu.serving('evaluation', games=args.parallel, checkpoint=str(checkpoint)))
     act = registry.act_override(args.act)
     recipe = manifest.build('evaluate', arguments_=vars(args), seeds={'seed': args.seed},
                             task=manifest.task(config, args.specialist),
@@ -658,7 +658,7 @@ def main(argv=None):
         f'eval-{name}', 'eval', [{'specialist': name, 'run_id': run_id,
                                   'events': stream.name if stream else f'{name}.jsonl',
                                   'run_dir': str(checkpoint.parent), 'status': 'evaluating'}], args.logs_dir,
-        directory=None if stream is None else stream.parent, log=not args.no_log, nice=os.nice(0),
+        directory=None if stream is None else stream.parent, log=not args.no_log,
         work=work(eval_episodes=episodes))
     with log as plan:
         events = (EventLog(stream, specialist=name, run_id=run_id) if stream is not None else

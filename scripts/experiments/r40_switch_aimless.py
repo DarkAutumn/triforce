@@ -6,7 +6,7 @@ of one family (`--family`) and prints, per file and route step: visits, aimless 
 calm decisions, reversals and frames a visit, and, against the first file, the paired difference of the aimless
 frames a run (the visits' sum by seed, seeds in both files; mean ± standard error).
 
-    triforce job run --express --timeout 5m ... -- .venv/bin/python scripts/experiments/r40_switch_aimless.py \\
+    triforce job run --priority 1 --timeout 5m ... -- .venv/bin/python scripts/experiments/r40_switch_aimless.py \\
         --family ow-start BASE.jsonl ARM.jsonl...
 """
 

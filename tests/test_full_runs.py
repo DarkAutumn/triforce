@@ -139,7 +139,7 @@ def test_runs250_plays_from_power_on(tmp_path, monkeypatch):
 
     class Help:
         returncode = 0
-        stdout = '--clips {on,off} --events EVENTS --express'   # eval-chain --help (chain_options)
+        stdout = '--clips {on,off} --events EVENTS'   # eval-chain --help (chain_options)
 
     def fake_run(command, **_kw):
         if '--help' in command:
@@ -154,7 +154,7 @@ def test_runs250_plays_from_power_on(tmp_path, monkeypatch):
     assert full_runs.main(['runs250', '--models-dir', str(tmp_path / 'models'), '--out', str(out)]) == 2
     command = seen['command']
     assert command[command.index('--runs') + 1] == '250' and '--power-on' in command
-    assert '--express' not in command and command[command.index('--models-dir') + 1] == str(out / 'models')
+    assert command[command.index('--models-dir') + 1] == str(out / 'models')
     assert command.index('--models-dir') < command.index('eval-chain')     # the triforce command's own option
     assert json.loads((out / 'timing.json').read_text())['commit'] == 'abc123'    # the code that played
 
@@ -170,7 +170,9 @@ def test_the_wrapper_dry_call_writes_the_chain_work_and_creates_nothing(tmp_path
                            str(out)], env=environ, capture_output=True, text=True, timeout=120, check=False)
     assert done.returncode == 0, done.stderr
     played = steps_played(full_runs.ROUTE)
-    assert json.loads(estimate.read_text()) == {
+    answer = json.loads(estimate.read_text())
+    assert answer.pop('card')['key'].startswith('full runs #')
+    assert answer == {
         'kind': 'chain', 'name': 'full-runs',
         'work': {'chain_steps': 3 * played,
                  'chains': [{'shape': f'{full_runs.ROUTE}:0-{played}', 'runs': 3, 'parallel': CHAIN_GAMES, 'steps': played}]}}

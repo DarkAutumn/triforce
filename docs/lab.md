@@ -302,7 +302,7 @@ override names the key. A group file without the block, and `--families` without
 A teacher is judged in chains while it still trains (round 41): each numbered checkpoint becomes a sealed run of its
 own (`triforce store checkpoint gen1-walkers/s1@it228`, `<run>-it000228`; the open run is only read), which
 `triforce eval-batch NAME --teacher walkers=gen1-walkers/s1@it228` (or `@latest`) plays, and `triforce judge
-checkpoints walkers=gen1-walkers/s1 --dungeons d3 --runs 300 --plan` gives one express job a checkpoint and scope,
+checkpoints walkers=gen1-walkers/s1 --dungeons d3 --runs 300 --plan` gives one short job a checkpoint and scope,
 then the table by iteration when run again (`docs/architecture.md` "A teacher's numbered checkpoints judged").
 
 ### A teacher's health
@@ -562,7 +562,7 @@ When each case fires (every checkpoint of the recorded runs):
 `start` read 92, 100, 39, 33, 30 over its last five checkpoints and trained at 1.00; Gohma read 88 at it720 and
 trained at 0.97-1.00 (nothing else moved before it: its hits rose from 0.002 to 0.15-0.5 a visit only in its last 27
 iterations, and no per-room entropy is logged).  `python -m triforce.lab.watch --probe RUN@itN [RUN@itN ...]` (a
-queue job, `triforce job run --express`; the lead, Dec 11, over the Nov 26 rule for this probe only) plays the
+queue job, `triforce job run --priority 1`; the lead, Dec 11, over the Nov 26 rule for this probe only) plays the
 checkpoint in the project's act mode on every seed start state of the run's tasks (the yaml each trained on, as its
 manifest records it; the reads' `specialists/d3first/FAMILY.yaml` for the groups), seed 2000 every time, 1000
 episodes a run spread over its states (30 to 100 a state: Gohma 100, Wizzrobe 67, the overworld's 102 states 30),
@@ -574,12 +574,12 @@ earlier probe's verdict (its first flag).  The waiting agent runs it through the
 whatever it finds: a flag is the line's and the job's `health`, which `triforce job wait` says):
 
 ```
-triforce job run --express --agent A --task T --subtask probe-it456 --desc "lab.watch probe of RUN it456" \
+triforce job run --priority 1 --agent A --task T --subtask probe-it456 --desc "lab.watch probe of RUN it456" \
     --timeout 15m -- .venv/bin/python -m triforce.lab.watch --probe RUN@it456
 ```
 
 What it costs (measured Dec 11, load 35-70): Gohma's 100 episodes 9-87 s a checkpoint; the overworld's 3060
-(ten tasks, 102 states) 95-355 s.  At a checkpoint every 1/16 of a run that is 2-23 minutes of the express queue for
+(ten tasks, 102 states) 95-355 s.  At a checkpoint every 1/16 of a run that is 2-23 minutes of a short job for
 a boss teacher and 25-95 for the overworld: every checkpoint by default; every second one halves it where the
 queue is short.
 
@@ -610,10 +610,10 @@ outside the old one's range.  It is diagnostic only: nothing it finds changes pl
 offered valid plays").
 
 **Running it** (a queue job; `--plan` prints the start states and episodes without playing; one job a group, or one
-a set of families or rooms where the group is big, keeps each inside the express queue's 10 minutes):
+a set of families or rooms where the group is big, keeps each at about 10 minutes):
 
 ```
-triforce job run --express --agent A --task T --subtask exit-walkers --desc "Teacher exit check: walkers" \
+triforce job run --priority 1 --agent A --task T --subtask exit-walkers --desc "Teacher exit check: walkers" \
     --timeout 20m -- .venv/bin/python -m triforce.lab.teacher_check gen5-walkers/s1 \
     --base-records gen4-walkers/s1 [--families zol,gibdo] [--rooms 3x7b,9x30]
 ```
@@ -759,7 +759,7 @@ the fuse where bombs get spoiled (4x21, 9x56).  Of the rooms each teacher plays,
 of 13, darknut 8 of 12, goriya 9 of 16, patra 3 of
 3, rooms 1 of 6, the bosses 0.
 
-**What it costs** (the express queue's minutes, both sides played, 100 a state, full and half hearts; Dec 12 at a
+**What it costs** (a short job's minutes, both sides played, 100 a state, full and half hearts; Dec 12 at a
 load of 25-50): dodongo 2, gleeok 1, patra 3, wizzrobe c1 5-7, rooms 8, darknut 8 (the bomb rooms' replays read twice),
 goriya 10, walkers 14 in three jobs of 3-8 (`--families`); a `--base-records` check of two rooms 1.  The bomb pass is
 about 2 s a bombing replay on 12 processes.  Records are about 1 MB a teacher.
@@ -890,12 +890,12 @@ $T launch plan.yaml [--run] [--only TEACHER]
   arrival holds, so play 2 or more); `--confirm` gives the same runs on a second block of seeds, each slot that does
   not repeat goes back, and if the mix is not better than the single there it says to ship the single.  It prints the
   team's slots (`+family@route=RUN`, `'+family@route[ROOM]=RUN'`).
-- **The launch plan** (`launch`; a YAML of the teachers, their `lab.train` arguments and the reads): lanes by GPU
-  memory from the queue's own records (`triforce job speed`'s peak by `--group`, else by games): the heavy
-  teachers one after another, the light beside them (two 9 GB trainings side by side filled the card, Dec 20); every
+- **The launch plan** (`launch`; a YAML of the teachers, their `lab.train` arguments and the reads): every training
+  joins the line in the plan's order and the queue runs as many side by side as the card has memory for
+  (`docs/job-queue.md`; a teacher's `gpu_gb` states its need where no run is on record); every
   read `--after` its training `--after-ok`, so reads run whoever is awake; a room teacher (`continues: GROUP`:
   a hard room's teacher continues its group's network, decisions 2026-12-20) is a job that fires when the group's
-  run completes and queues the continuation at the end of its lane, since `--load` is resolved when a job is
+  run completes and queues the continuation, since `--load` is resolved when a job is
   queued.  It prints the queue commands as a script; `--run` queues them and keeps every id in `queued.tsv`.
 - **The ledger row** (`ledger`): the numbers above as one Markdown row, to edit and hand to the lead.
 
@@ -1218,7 +1218,7 @@ pickup excused; no key spent on a door off the route; the step's key taken and t
 maximum and the room's bombs taken below the route's `treasure_below`; every heart in reach and every fairy taken
 unless Link leaves at full health; the step's own exit with nothing cheated, no clip off the route's way and no
 BOOMERANG; a clock taken where the route fences it), dropping a visit at its first failure. `build SET --part I/K
---jobs N` judges a slice of the games (an express job each), `merge SET` writes `<SET>.visits.jsonl.gz` beside the
+--jobs N` judges a slice of the games (a short job each), `merge SET` writes `<SET>.visits.jsonl.gz` beside the
 records (a header with the criteria version and the code commit, then only the qualifying visits: game, step,
 frames in the replay, the bag on entry, the clock, waits and reversals, the entry state) with
 `<SET>.visits.summary.json` (every visit's frames per step, the failures by reason) and `<SET>.visit-states/` (each

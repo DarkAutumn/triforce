@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from triforce import jobqueue as q
-from triforce import jobs, jobspeed
+from triforce import jobline, jobs, jobspeed
 
 SHAPE = jobspeed.shape('hitnet-768 eager', 20, '4:0.25')
 T0 = 1_800_000_000.0
@@ -25,7 +25,7 @@ T0 = 1_800_000_000.0
 def con(tmp_path, monkeypatch):
     monkeypatch.setenv(q.QUEUE_DIR_ENV, str(tmp_path))
     (tmp_path / 'loadavg').write_text('12.50 11.00 10.00 3/900 1\n')
-    monkeypatch.setenv(q.LOADAVG_ENV, str(tmp_path / 'loadavg'))
+    monkeypatch.setenv(jobline.LOADAVG_ENV, str(tmp_path / 'loadavg'))
     connection = q.connect(tmp_path)
     yield connection
     connection.close()
@@ -35,8 +35,8 @@ def add_job(con, name: str, start: float, end=None, kind='train', games=20, shap
     """A job row; a training with a speed report of ``shape``."""
     speed = None if kind != 'train' else json.dumps({'steps': 0, 'games': games, 'shape': shape, 'mean': None})
     cursor = con.execute(
-        "INSERT INTO jobs (agent, task, subtask, name, kind, status, admitted_ts, finished_ts, speed) "
-        "VALUES ('a', 't', ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO jobs (agent, task, subtask, name, kind, status, admitted_ts, finished_ts, speed, priority) "
+        "VALUES ('a', 't', ?, ?, ?, ?, ?, ?, ?, 2)",
         (name, name, kind, status or ('running' if end is None else 'completed'), start, end, speed))
     return cursor.lastrowid
 
@@ -226,34 +226,26 @@ def test_the_watch_says_slow_once_through_intervals_out_of_the_records_reach(con
 
 
 def test_a_job_that_reports_a_trainings_speed_becomes_a_training(con, tmp_path):
-    """A script that trains without ``--training`` (its command names no training's entry point) is made one at its
-    first speed sample: kind ``train`` (it counts toward the machine's max-trainings from then), the
-    ``undeclared-training`` flag on its row and a note in its log."""
+    """A script that trains (its command names no training's entry point) is one on the record from its first speed
+    sample."""
     script = add_job(con, 'trains-quietly', T0 + 600_000, kind='script')
     con.execute("UPDATE jobs SET speed = ? WHERE id = ?",
                 (json.dumps({'steps': 1000.0, 'games': 20, 'shape': SHAPE}), script))
-    said = []
-    jobspeed.Watch(script, said.append, tmp_path).tick(T0 + 600_120)
-    row = job(con, script)
-    assert row['kind'] == q.TRAINING_KIND and row['flags'] == [jobspeed.UNDECLARED]
-    assert said[0].startswith(f'#{script} note undeclared-training: ')
-    jobspeed.Watch(script, said.append, tmp_path).tick(T0 + 600_240)
-    assert job(con, script)['flags'] == [jobspeed.UNDECLARED] and len(said) == 1     # once
+    jobspeed.Watch(script, lambda text: None, tmp_path).tick(T0 + 600_120)
+    assert job(con, script)['kind'] == q.TRAINING_KIND
 
 
 def test_jobs_speed_writes_the_report_of_the_job_it_runs_in(con, tmp_path, monkeypatch):
     running = add_job(con, 'reporting', T0)
     monkeypatch.setenv(jobs.JOB_ID_ENV, str(running))
     speed = jobs.Speed('hitnet-768 eager', 20, '4:0.25', total=1000.0, began=T0)
-    readings = iter([5200.0, 4800.0])     # the process's GPU memory, read once a GPU_SECONDS (here: each update)
-    monkeypatch.setattr(jobspeed, 'gpu_megabytes', lambda pid=None: next(readings))
-    monkeypatch.setattr(jobs.Speed, 'GPU_SECONDS', 0.0)
     monkeypatch.setattr(jobs.time, 'time', lambda: T0 + 10.0)
     speed.update(5000.0, rollout=520.0)
     monkeypatch.setattr(jobs.time, 'time', lambda: T0 + 20.0)
     report = speed.update(9000.0, rollout=410.0)
     assert report['sps'] == pytest.approx(400.0) and report['mean'] == pytest.approx(450.0)
-    assert report['gpu_mb'] == 4800.0 and report['gpu_peak_mb'] == 5200.0
+    assert report['iterations'] == 2
+    q.update(con, running, gpu_peak_mb=5200.0)               # its wrapper's (``jobunit.CardWatch``)
     assert job(con, running)['speed'] == {**report, 'ts': T0 + 20.0}
     assert job(con, running)['speed']['shape'] == SHAPE
     add_samples(con, running, T0 + 30, [450.0] * 3)
@@ -274,7 +266,7 @@ def test_backfill_reads_a_run_folder_named_by_the_jobs_log(con, tmp_path):
     detached = tmp_path / 'detached'
     detached.mkdir()
     (detached / 'tfjob-a-t-darknut-120000-1.log').write_text(
-        f"triforce job: #{trained} a-t-darknut (train) starts (regular-1, nice 15)\n"
+        f"triforce job: #{trained} a-t-darknut (train) starts (regular-1, priority 2)\n"
         f"[lab] gen1-darknut run=s1 dir={run} arch=hitnet parameters=4,960,388 envs={{'darknut@d3first': 20}}\n")
     assert jobspeed.backfill(con, detached, say=lambda text: None) == 1
     report = job(con, trained)['speed']
@@ -308,7 +300,7 @@ for i in range(1, 9):
 def test_a_training_job_ends_on_its_speed_line_and_job_speed_answers_from_the_db(tmp_path):
     env = {key: value for key, value in os.environ.items()
            if key not in (jobs.JOB_ID_ENV, jobs.JOB_LABEL_ENV, jobs.JOB_ESTIMATE_ENV)}
-    env.update({q.QUEUE_DIR_ENV: str(tmp_path), q.LOADAVG_ENV: str(tmp_path / 'loadavg')})
+    env.update({q.QUEUE_DIR_ENV: str(tmp_path), jobline.LOADAVG_ENV: str(tmp_path / 'loadavg')})
     (tmp_path / 'loadavg').write_text('3.00 2.00 1.00 1/100 1\n')
     out = subprocess.run([sys.executable, '-c', WRAPPER, 'run', '--agent', 'a', '--task', 't', '--subtask', 's',
                           '--desc', 'a pretend training', '--timeout', '1m', '--', sys.executable, '-c', TRAINING],

@@ -30,13 +30,14 @@ import json
 import os
 import re
 import statistics
-import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from . import jobline
 from . import jobqueue as q
+from .gpu import gigabytes
 
 SAMPLE_SECONDS = 120.0      # one sample every two minutes a training (about 30 rows an hour: costs nothing)
 SLOW_BELOW = 0.25           # SLOW: more than a quarter below the normal ...
@@ -48,10 +49,6 @@ GAP_SECONDS = 3 * SAMPLE_SECONDS    # two samples further apart than this are no
 # 48 at 30-45, 34 at 45-60, 27 at 60-75, while at one load the trainings beside changed nothing (30-45: 47.7, 47.7,
 # 47.8 beside 0, 1 and 2): the load alone is the axis, 15 wide (0-15, 15-30, ...).
 LOAD_BAND = 15.0
-# A job that reports a training's speed without being queued as one (``Watch.tick``): its flag (``jobs.flag``'s shape).
-UNDECLARED = {'level': 'note', 'code': 'undeclared-training',
-              'text': "it reports a training's speed and was not queued as one: it is a training (one of the "
-                      "machine's max-trainings) from now on; queue a script that trains with --training"}
 
 
 # ------------------------------------------------------------------------------------------------ the shape
@@ -79,23 +76,9 @@ def lookahead_text(tried: Optional[dict]) -> Optional[str]:
 
 # ------------------------------------------------------------------------------------------------ the samples
 
-def gpu_megabytes(pid: Optional[int] = None) -> Optional[float]:
-    """The GPU memory ``pid`` (default this process) holds, all of it (CUDA context, torch's cache, the CUDA graphs'
-    pools), as ``nvidia-smi`` reports it; None without a GPU, without ``nvidia-smi`` or for a process holding none."""
-    pid = os.getpid() if pid is None else pid
-    try:
-        out = subprocess.run(['nvidia-smi', '--query-compute-apps=pid,used_memory', '--format=csv,noheader,nounits'],
-                             capture_output=True, text=True, timeout=10, check=False).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    used = [float(parts[1]) for parts in (line.split(',') for line in out.splitlines())
-            if len(parts) == 2 and parts[0].strip() == str(pid)]
-    return sum(used) if used else None
-
-
 def read_load() -> Optional[float]:
     """The 1-minute load average (``$TRIFORCE_LOADAVG``'s file in tests), None where unreadable."""
-    return q.read_load()
+    return jobline.read_load()
 
 
 def samples(con, job_id: int) -> list[dict]:
@@ -413,8 +396,8 @@ def final_line(con, job: dict) -> Optional[str]:
     if found['expected'] is not None and found['judged'] < found['seconds']:
         normal += f", judged over {found['judged'] / found['seconds']:.0%} of its run (the loads the record reaches)"
     beside = (f"; beside it: {names(con, found['beside'])}" if found['beside'] else '; nothing else ran beside it')
-    peak = (job.get('speed') or {}).get('gpu_peak_mb')
-    gpu = '' if peak is None else f", GPU memory peak {peak / 1024:.1f} GB"
+    peak = job.get('gpu_peak_mb')
+    gpu = '' if peak is None else f", GPU memory peak {gigabytes(peak)}"
     head = (f"{q.label(job)} {job.get('status') or ''} speed: {sps(found['mean'])} steps/s mean"
             f"{per_game(found['mean'], games)} [{found['shape']}]{gpu}, {normal}")
     if found['bounds'] == 'no normal':
@@ -449,25 +432,19 @@ class Watch:
 
     def tick(self, now: Optional[float] = None) -> Optional[dict]:
         """One sample and judgement; returns the mark.  A job that reports a training's speed and was not queued as a
-        training (a script whose command doesn't name it) becomes one at once (``UNDECLARED``): it counts toward the
-        machine's max-trainings from then, its row carries the flag and its log says so."""
+        training (a script whose command doesn't name it) is one on the record from then."""
         con = q.connect(self.directory)
         try:
-            undeclared = False
             with q.transaction(con, self.interval, lambda text: self.say(f"#{self.job_id} speed sample: {text}")):
                 if sample(con, self.job_id, now) is None:
                     return None
                 job = q.read_jobs(con, 'id = ?', (self.job_id,))[0]
-                if not q.is_training(job):
-                    undeclared = True
-                    flags = [*(job.get('flags') or []), UNDECLARED]
-                    q.update(con, self.job_id, kind=q.TRAINING_KIND, flags=flags)
-                    job.update(kind=q.TRAINING_KIND, flags=flags)
+                if job.get('kind') != q.TRAINING_KIND:
+                    q.update(con, self.job_id, kind=q.TRAINING_KIND)
+                    job['kind'] = q.TRAINING_KIND
                 mark = judge(con, job, now)
                 q.update(con, self.job_id, speed_mark=mark)
             job['speed_mark'] = mark
-            if undeclared:
-                self.say(f"#{self.job_id} note {UNDECLARED['code']}: {UNDECLARED['text']}")
             if mark['state'] == 'slow' and self.state != 'slow':
                 self.say(f"#{self.job_id} {slow_line(con, job)} (a notice: the job goes on)")
             elif mark['state'] == 'ok' and self.state == 'slow':

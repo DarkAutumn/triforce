@@ -4,9 +4,9 @@ doesn't need to update frequently, maybe every 2-5 sec."). A job is never asked 
 GUI's process reads what the kernel already keeps, every ``INTERVAL`` seconds.
 
 - **Where a job lives.** A job's wrapper pid (its queue row's ``pid``) gives its cgroup once (``/proc/<pid>/cgroup``,
-  the cgroup v2 line): a detached job's (``--detach``) is its systemd user unit ``tfjob-...service``, which holds the
-  wrapper and everything its command started. A job started without ``--detach`` shares its caller's cgroup (a
-  shell's, an agent's), so it is followed by its wrapper's process tree instead (``/proc/<pid>/task/*/children``).
+  the cgroup v2 line): its systemd user unit (``jobunit.enter``: ``tfjob-...service`` with ``--detach``, else
+  ``tfjob-...scope``), which holds the wrapper and everything its command started. A job without one (no systemd user
+  session) is followed by its wrapper's process tree instead (``/proc/<pid>/task/*/children``).
 - **CPU** (``Load.cores``): the cores it uses now, its cgroup's ``cpu.stat`` ``usage_usec`` between two samples over
   the time between them (a process tree: its live processes' ``utime + stime``); its share of the machine is that
   over the machine's threads (``os.cpu_count()``).
@@ -46,7 +46,7 @@ OUTSIDE_CORES = 3.0         # more cores than this busy outside the queue ...
 OUTSIDE_SECONDS = 60.0      # ... for longer than this: the summary's warning
 OUTSIDE_SCAN = 15.0         # while so, every process's CPU is read this often to name the busiest one outside
 FINAL_SECONDS = 2 * INTERVAL + 2.0  # a job's last sample this close to its end gives its total CPU time
-UNIT = re.compile(r'^tfjob-.*\.service$')
+UNIT = re.compile(r'^tfjob-.*\.(service|scope)$')
 CLOCK_TICKS = os.sysconf('SC_CLK_TCK') if hasattr(os, 'sysconf') else 100
 STATE_R = ord('R')
 
@@ -264,7 +264,7 @@ class Source:
 
 
 def source_of(pid: int, proc: Path, cgroup_root: Path) -> Optional[Source]:
-    """The job's ``Source`` from its wrapper ``pid``: its systemd unit's cgroup (``tfjob-...service``, the cgroup v2
+    """The job's ``Source`` from its wrapper ``pid``: its systemd unit's cgroup (``UNIT``, the cgroup v2
     line of ``/proc/<pid>/cgroup``), else its process tree; None while the pid can't be read."""
     data = _read(f"{proc}/{pid}/cgroup")
     if not data:

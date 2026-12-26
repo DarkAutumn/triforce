@@ -343,7 +343,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   somewhere the lead didn't look.
   **A quick read the moment a training finishes** (the owner, Nov 26: "when something completes a SMALL benchmark should
   be run to get a read [...] a couple of minutes [...] up to 10 [...] I want a read, not certainty"): the lab trainer
-  does not evaluate at the end of a run, so the lead queues, as soon as a training ends, a few minutes of express chains
+  does not evaluate at the end of a run, so the lead queues, as soon as a training ends, a few minutes of short chains
   of the rooms it plays (from each dungeon's entrance, about 100 runs) beside the previous team on the same starts, and
   writes the read into the check-in before the owner asks (2.0.6.0's read of a teacher is its exit check and its rooms
   from 2.0.5.0's arrivals: "Judging a teacher"). No evaluations along the way while a training runs, unless the owner
@@ -578,85 +578,82 @@ Other agents can skip this section: these rules are the lead's own duties.
 
 ### The job queue and the run plan
 
-- **The job queue: everything heavier than a build or a test runs through `triforce job`** (the owner, Nov 23, after 17
-  chains loaded their teams outside the old per-tool line and held the machine for 25-48 minutes at load 200). One
-  command, main's (`../triforce/.venv/bin/triforce` from a worktree, or a worktree's own when it was cut after queue v2
-  of Dec 18; never a frozen worktree's own `triforce job`, whose older code reckons by older rules: nothing refuses it,
-  so run its work under main's CLI from the tree's folder), blocks until the work is done; stdout and stderr pass
-  through, the exit code is the command's; stopping it (SIGTERM, Ctrl-C) stops the job (your harness's background jobs
-  cover "start it and come back"):
-  - `triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] [--training]
+- **The job queue: everything heavier than a few seconds on one core runs through `triforce job`** (the owner, Nov 23,
+  after 17 chains loaded their teams outside the old per-tool line and held the machine for 25-48 minutes at load 200;
+  **one line with a priority number since Dec 26**, his design; all of it in `docs/job-queue.md`). One command, main's
+  (`../triforce/.venv/bin/triforce` from a worktree, or a worktree's own once it has taken main's of Dec 26; an older
+  one is refused by the queue itself), blocks until the work is done; stdout and stderr pass through, the exit code is
+  the command's; stopping it (SIGTERM, Ctrl-C) stops the job:
+  - `triforce job run --agent A --task T --subtask S --desc "one sentence" [--priority N] [--timeout 40m] [--vram 6G]
     [--after JOB[,JOB] [--after-ok]] -- COMMAND...`: trainings, evaluations, chains, batches, rounds, 250 tests, lab
     trainings, recordings, benches, explorers, `entry_states`, experiment scripts, replay crunching, archiving and
     backups. `--agent` is your name or your worktree/branch, whichever says more, the same for all your work; `--task`
-    the major task (`Retraining`), `--subtask` the part (`d3`); `--desc` one sentence of at most 120 characters. The job
-    takes its place in line **before** the command starts, at nice 15; our tools are asked their work first and
-    estimated from the queue's history; any other command (a script, an old version's tool) needs `--timeout`, its
-    duration and its estimate. `--timeout` stops the command (SIGTERM, then SIGKILL) and the job ends `timeout`.
-    **Trainings** (`triforce train`, `triforce.lab.train`, a command naming one, or a script with `--training`) are a
-    kind the queue knows (Dec 18): at most two run at once (`max-trainings`), a waiting one takes a freed place before
-    any other job, no load line holds one, and they never hold every regular place (one always runs the other long
-    jobs). Never start a training inside a job (refused): queue it with `--detach`.
-    **`--after JOB[,JOB]`**: the job waits in line, taking no place, until those jobs have ended, however they ended;
-    with `--after-ok` each must have completed, else it ends `skipped` (exit 3) without running. Queue a pipeline up
-    front with `--detach`, which prints the job's id: `set -e; T=$(triforce job run --detach ... -- TRAINING); triforce
-    job run --detach --after-ok $T ... -- READ`; no watcher scripts. **`--express`** lets a job take express whatever
-    its estimate, and one estimated over 10 minutes (or not at all) is stopped there at 10 minutes (`timeout`).
+    the major task (`Retraining`), `--subtask` the part (`d3`); `--desc` one sentence of at most 120 characters. The
+    job takes its place in the line **before** the command starts; our tools are asked their work first and estimated
+    from the queue's history; any other command (a script, an old version's tool) needs `--timeout`, its duration and
+    its estimate, which stops it (SIGTERM, then SIGKILL; the job ends `timeout`).
+  - **`--priority N`: the lowest number starts first, within a number the job that joined first.** 0: needed now, for
+    the lead and the owner alone. 1: short things that hold somebody up (a `run` of 1 is stopped at 30 minutes and
+    refused if its estimate is longer). 2: everything else, trainings too (the default). 3 and more: when there is room
+    (sweeps, repeats). Be honest with 1: it passes every training. `triforce job priority ID N --agent A` changes your
+    own waiting job.
+  - **`--vram 6G`: every job that uses the graphics card says what it needs, or the queue knows it** from the last runs
+    of the same setup on the same code. A training without either is refused, and the refusal says how to measure it in
+    a minute or two. A training holds itself to its number and ends `over-budget` (exit 75) when it needs more: queue
+    it again with a larger one. A red flag `card-undeclared` means your job used the card and never said so.
+  - **`--after JOB` only when you need that job's result**, never to take turns or to spare the card: the line does
+    both. With `--after-ok` the job ends `skipped` (exit 3) unless the other completed. Queue a pipeline up front with
+    `--detach`, which prints the job's id: `set -e; T=$(triforce job run --detach ... -- TRAINING); triforce job run
+    --detach --after-ok $T ... -- READ`; no watcher scripts. Never start a training inside a job (refused): queue it
+    with `--detach`.
   - `triforce job build --agent A --task T` (`maturin develop --release`, then the module's stamp) and `triforce job
-    test python|rust|asm|check|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): the tools
-    queue, two at once on the machine, first come first served; one full suite (python or rust) at a time
-    (`max-suites`), and above load 45 (`busy-load`) they wait for the load, never more than 15 minutes; nice 10 and
-    `CARGO_BUILD_JOBS=4`. Every build and every suite goes through them (`--timeout 60m` replaces `timeout 3600`).
-  - `triforce job setup BRANCH [--from main]`: the worktree `../triforce-<branch>` with `roms` and `trajectories` linked
-    (never `models`: a worktree's runs and pointers are its own), its venv with exactly `uv.lock`'s libraries and its
-    build. A start whose lock is behind its `pyproject.toml` is refused; `--frozen-lock` installs it as it stands (the
-    tags before 2.0.2.0).
-  - `triforce job history [--since 24h] [--agent A] [--metrics] [--json]`: **every job's row is kept for good** (the
-    owner, Nov 23): when it queued, started and ended, its place, estimate, exit and command.
+    test python|rust|asm|check|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): priority
+    1, `CARGO_BUILD_JOBS=4`. Every build and every suite goes through them (`--timeout 60m` replaces `timeout 3600`).
+  - `triforce job setup BRANCH [--from main]`: the worktree `../triforce-<branch>` with `roms` and `trajectories`
+    linked (never `models`: a worktree's runs and pointers are its own), its venv with exactly `uv.lock`'s libraries
+    and its build. A start whose lock is behind its `pyproject.toml` is refused; `--frozen-lock` installs it as it
+    stands (the tags before 2.0.2.0).
+  - `triforce job history [--since 24h] [--agent A] [--waits] [--json]`: **every job's row is kept for good** (the
+    owner, Nov 23): when it queued, started and ended, its number, place, graphics memory, estimate, exit and command;
+    `--waits`: how long each number waited.
   - **Every training's steps a second is on record, and SLOW is reported at once** (the owner, Nov 25: "I want the
     resulting steps per second to be visible to the agent that started the training and waits on it [...] you should
     immediately know if something is outside of bounds from the output of training"; round40.md "Steps a second on
     record"). **SLOW**: more than a quarter below its normal for more than ten minutes; `triforce job wait` (a report
     every 5 minutes) and `triforce job list` print a `SLOW:` line (how far below, since when, what runs beside it), the
-    GUI's card shows it in the warning colour, the job's log gets a notice (the job goes on). The **last line** of every
-    training is its verdict: mean steps a second (a game), normal, IN BOUNDS or OUT OF BOUNDS (how far below, for how
-    long, what ran beside it), for a completed, failed or interrupted run alike. `triforce job speed [JOB...] [--last N]
-    [--since 24h]` answers from the db alone for any training past or running. **The lead's standing instruction: an
-    agent that waits on a training and sees SLOW or OUT OF BOUNDS reports it to the lead at once, with the line; the
-    lead starts an investigation agent.** Don't kill or restart the training for it.
-  - **`--detach` on `run`, `golden`, `build`, `test`, and `triforce job wait UNIT...`** (Nov 23): a job can wait in line
-    for hours, and a wrapper started from a shell call or an agent's background job dies when that call's own time limit
-    or the agent ends. With `--detach` the same command starts as a systemd user unit outside the caller's process tree
-    and returns once the job has joined the line, printing its id on stdout (exit 124 and no id when it hasn't within 2
-    minutes; the unit goes on); its output goes to `~/.local/state/triforce/detached/<unit>.log`. `triforce job wait
-    UNIT... [--timeout 30m]` follows it and exits with the job's own exit code; stopping `wait` stops nothing and it can
-    be run again. **Use `--detach` for every job that may wait or run longer than your shell call lives**; stop one with
-    `systemctl --user stop UNIT`.
-  **The queues are one file, the owner's** (Nov 24: "configurable from a yaml file [...] we just edit/save the file and
-  the queue can work a bit differently"): `~/.local/state/triforce/queues.yaml`, beside `queue.db`; agents do NOT edit
-  it. In force (the default, without a file):
-  **express** 1 place, jobs of 10 minutes or less; **regular** 2; **spare** 1, while the load average is at or under 15
-  (a training at any load); **tools** 2, builds and test suites and nothing else. A waiting job is only its wrapper: no
-  model, no GPU memory, a check a second. It prints `triforce job: #12 A-T-S (run) waits for a place in regular (2 of 2
-  running); spare is closed: load 22.4 above 15; estimated 40 minutes; 2 jobs are running (...)` at once, every 5
-  minutes and when what holds it changes, and `... starts (regular-1, nice 15, ...)` when it starts. **Seeing that line,
-  wait**: don't kill jobs to get ahead, don't split or stagger them by hand. **A side agent looks for a waiting job of
-  the version in training before it queues anything, and yields to it** (the lead, Dec 22; `triforce job list` shows
-  what waits). **The owner can move a waiting job to the top of its line** (the GUI's right click, `triforce job top ID
-  [--undo]`); agents do NOT use `job top` on their own work. **A job there is no reason to run any more is ended** (the
-  owner, Nov 18): end your own with one SIGTERM to its wrapper, never another agent's or the owner's without asking.
-  Priority, time limits and the cargo job count are the queue's: `nice`, `ionice`, `timeout` or `CARGO_BUILD_JOBS=`
-  after `--` are refused. **Our tools refuse to run outside the queue** (they print the `triforce job run` form of the
-  same command) unless a terminal is attached (the owner at a shell) or they are the child of a job (a batch's chains, a
-  round's trainings); the switch is `jobs.ENFORCE`. **Every new script that plays, trains, collects or crunches calls
-  `triforce.jobs.require_job()` first** and reports its movement with `jobs.progress(done, total, unit)` (a shell
-  script: `triforce job progress DONE [TOTAL] --unit U`; any command: `run --progress-lines FILE --total N`). A command
-  from an old version's tree runs under main's `triforce job run ... --timeout D -- <that tree's command>` like any
-  other; the wrapper switches the old tree's own queue code off (`TRIFORCE_NO_WAIT=1`). Exempt: the owner's interactive
-  tools (`play-zelda.py`, `zelda-map.py`, `training-gui.py`) and what finishes in a few seconds on one core (`tf replay
-  info`, `triforce list`, `git`). When unsure: heavier than a build or a test goes through the queue. **The CPU, not the
-  GPU, is what runs out** (the owner, Nov 17): the owner's player comes first (`play-zelda.py` simulates on 8 threads at
-  the priority it was started with; jobs run at 15 and builds and suites at 10 below it). [+]
+    GUI's card shows it in the warning colour, the job's log gets a notice (the job goes on). The **last line** of
+    every training is its verdict: mean steps a second (a game), normal, IN BOUNDS or OUT OF BOUNDS (how far below, for
+    how long, what ran beside it), for a completed, failed or interrupted run alike. `triforce job speed [JOB...]
+    [--last N] [--since 24h]` answers from the db alone for any training past or running. **The lead's standing
+    instruction: an agent that waits on a training and sees SLOW or OUT OF BOUNDS reports it to the lead at once, with
+    the line; the lead starts an investigation agent.** Don't kill or restart the training for it.
+  - **`--detach` on `run`, `golden`, `build`, `test`, and `triforce job wait UNIT...`** (Nov 23): a job can wait in
+    line for hours, and a wrapper started from a shell call or an agent's background job dies when that call's own time
+    limit or the agent ends. With `--detach` the same command starts as a systemd user unit outside the caller's
+    process tree and returns once the job has joined the line, printing its id on stdout (exit 124 and no id when it
+    hasn't within 2 minutes; the unit goes on); its output goes to `~/.local/state/triforce/detached/<unit>.log`.
+    `triforce job wait UNIT... [--timeout 30m]` follows it and exits with the job's own exit code; stopping `wait`
+    stops nothing and it can be run again. **Use `--detach` for every job that may wait or run longer than your shell
+    call lives**; stop one with `systemctl --user stop UNIT`. **Who starts**: about once a second the first job of the
+    line that may start does: a slot is open (four regular ones, opening under load averages of any, 50, 45 and 35; two
+    fast ones for 0 and 1), its graphics memory fits (19 GB for all jobs, and really free on the card), and the last
+    start is 20 seconds ago. A job too big for the memory left is not passed for ever. The numbers are the owner's
+    file, `~/.local/state/triforce/queues.yaml`; agents do NOT edit it. `triforce job list` starts with the slots, the
+    load and the memory and says why the first job waits; a waiting job says why at once, every 5 minutes and when it
+    changes. **Seeing that line, wait**: don't kill jobs to get ahead, don't split or stagger them by hand. **A job
+    there is no reason to run any more is ended** (the owner, Nov 18): end your own with one SIGTERM to its wrapper,
+    never another agent's or the owner's without asking. `nice`, `ionice`, `timeout` or `CARGO_BUILD_JOBS=` after `--`
+    are refused. **Our tools refuse to run outside the queue** (they print the `triforce job run` form of the same
+    command) unless a terminal is attached (the owner at a shell) or they are the child of a job (a batch's chains, a
+    round's trainings); the switch is `jobs.ENFORCE`. **Every new script that plays, trains, collects or crunches calls
+    `triforce.jobs.require_job()` first** and reports its movement with `jobs.progress(done, total, unit)` (a shell
+    script: `triforce job progress DONE [TOTAL] --unit U`; any command: `run --progress-lines FILE --total N`). A
+    command from an old version's tree runs under main's `triforce job run ... --timeout D -- <that tree's command>`
+    like any other; the wrapper switches the old tree's own queue code off (`TRIFORCE_NO_WAIT=1`). Exempt: the owner's
+    interactive tools (`play-zelda.py`, `zelda-map.py`, `training-gui.py`) and what finishes in a few seconds on one
+    core (`tf replay info`, `triforce list`, `git`). When unsure: heavier than a build or a test goes through the
+    queue. **The CPU, not the GPU, is what runs out** (the owner, Nov 17): every job runs in a unit of its own with a
+    share by its number (50, 30, 10 and 1 against 100 for each of the owner's programs), so his player comes first. [+]
 - **Every job is in the queue, shown with its progress** (the owner, Nov 13, Nov 18, Nov 23). The queue
   (`$XDG_STATE_HOME/triforce/queue.db`, else `~/.local/state/triforce/queue.db`; `triforce/jobqueue.py`) holds every job
   of every worktree: who (`Agent: A Task: T Sub-task: S`), the description, its state, its progress, and its log folder,

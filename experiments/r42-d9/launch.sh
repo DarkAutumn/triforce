@@ -36,7 +36,7 @@ esac
 cmd=(.venv/bin/python -m triforce.lab.train --name $name --run-id $run --families "$key=experiments/r42-d9/$arm-${run}.yaml"
      --load $load --seed $seed "${NET[@]}" "${size[@]}" --same-recipe-as $load)
 if [ "$probe" = --probe ]; then
-  /home/leculver/git/triforce/.venv/bin/triforce job run --agent D9x86 --task D9 --subtask "probe-$arm" --express \
+  /home/leculver/git/triforce/.venv/bin/triforce job run --agent D9x86 --task D9 --subtask "probe-$arm" --priority 1 \
     --timeout 15m --desc "D9x86: recipe probe of $name/$run against $load (refused before training)" -- "${cmd[@]}" --except ''
   exit
 fi

@@ -11,7 +11,7 @@ train, the rooms each key plays on the route against the rooms its task starts i
 Read-only. Run it from a generation's checkout with that checkout's venv (``triforce.lab.health`` judges the
 teachers: r41-int and later), through the queue (it reads every run's ``metrics.jsonl``):
 
-    triforce job run --express --agent A --task T --subtask inputs --desc '...' --timeout 20m -- \\
+    triforce job run --priority 1 --agent A --task T --subtask inputs --desc '...' --timeout 20m -- \\
       .venv/bin/python scripts/training_inputs.py [--preset 2.0.2.0] [--run NAME/RUN ...] [--tree .] \\
       [--plays KEY[=TASK_YAML] ...] [--out FILE]
 

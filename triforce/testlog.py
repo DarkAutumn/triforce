@@ -15,7 +15,7 @@ or ``rust``; inside a job (``triforce job test``) the job's label follows (``<ag
 
 - ``start``: ``checkout``, ``branch``, ``commit``, ``job`` (``id``, ``label``, ``agent``, ``task``, ``subtask``;
   null outside a job), ``workers`` (pytest-xdist processes; 1 without), ``load`` (the machine's 1/5/15-minute load
-  average when the suite started), ``cpus``, ``nice``, ``args``.
+  average when the suite started), ``cpus``, ``args``.
 - ``test``, one a test as it ends: ``id`` (pytest's node id; a Rust test program), ``outcome`` (passed, failed,
   skipped, error, xfailed, xpassed), ``seconds`` (the test's whole time), ``setup``, ``call``, ``teardown`` (Python:
   each phase's seconds), ``worker`` (the xdist worker, ``gw0``..., when parallel); a Rust program has ``tests``,
@@ -98,7 +98,7 @@ def open_log(suite: str, job: Optional[dict], root: Optional[Path] = None) -> ev
 
 
 def machine_fields() -> dict:
-    return {'load': [round(value, 2) for value in os.getloadavg()], 'cpus': os.cpu_count(), 'nice': os.nice(0)}
+    return {'load': [round(value, 2) for value in os.getloadavg()], 'cpus': os.cpu_count()}
 
 
 # ------------------------------------------------------------------------------------------------ the pytest plugin

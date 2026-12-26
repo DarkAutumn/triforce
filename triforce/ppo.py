@@ -51,6 +51,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from . import gpu
 from .metrics import EpisodeTracker, RolloutMetrics
 from .lab.auxiliary import aux_loss, held_out
 from .lean import GRID_ROW, GRID_TABLE, once_each, take_rows
@@ -417,7 +418,8 @@ class PPO:
 
     def _demo_rows(self, minibatch_size: int):
         """The demonstration rows where an update reads them, placed once.  On the device when they fit in one
-        minibatch or in memory there (at most ``DEMO_DEVICE_BYTES``, and on CUDA a quarter of what is free), so each
+        minibatch or in memory there (at most ``DEMO_DEVICE_BYTES``, and on CUDA half of what this process may still
+        take: ``gpu.share_free``, whatever else is on the card), so each
         minibatch's sample is gathered on the device; else in host memory, each sample moved as it is drawn (round
         28: a gather from host memory per minibatch cost several seconds an update). At the lean update's level 2 the
         rows on the device hold their grids' numbers."""
@@ -426,7 +428,7 @@ class PPO:
             size = sum(t.numel() * t.element_size() for t in (*obs.values(), masks, targets))
             room = DEMO_DEVICE_BYTES
             if self.device.type == 'cuda':
-                room = min(room, torch.cuda.mem_get_info(self.device)[0] // 4)
+                room = min(room, gpu.share_free(self.device) // 2)
             if targets.shape[0] <= minibatch_size or size <= room:
                 obs, masks, targets = ({k: v.to(self.device) for k, v in obs.items()}, masks.to(self.device),
                                        targets.to(self.device))

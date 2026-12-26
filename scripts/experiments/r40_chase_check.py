@@ -1,6 +1,6 @@
 """Round 40 (docs/experiments/round40.md "The chase target"): the chase inputs checked on real play.
 
-    triforce job run --agent A --task T --subtask chase-check --express --timeout 10m -- \
+    triforce job run --agent A --task T --subtask chase-check --priority 1 --timeout 10m -- \
         .venv/bin/python scripts/experiments/r40_chase_check.py REPLAY_DIR --start S --limit N \
         --out target/r40/chase-check-S.json
     .venv/bin/python scripts/experiments/r40_chase_check.py --merge target/r40/chase-check-*.raw.json \

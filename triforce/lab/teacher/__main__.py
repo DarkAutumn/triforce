@@ -277,13 +277,11 @@ def cmd_slots(args) -> int:
 
 def cmd_launch(args) -> int:
     config = launching.load(args.plan)
-    peaks = launching.read_peaks()
     if args.run:
-        launching.run(config, peaks, args.only, print)
+        launching.run(config, args.only, print)
         print(f"queued: {Path(config['out']) / launching.QUEUED}")
         return 0
-    lane_last = launching.last_trainings(launching.read_queued(Path(config['out']) / launching.QUEUED))
-    print(launching.commands(config, launching.plan(config, peaks, args.only, lane_last)), end='')
+    print(launching.commands(config, launching.plan(config, args.only)), end='')
     return 0
 
 
@@ -418,7 +416,7 @@ def parser() -> argparse.ArgumentParser:
     narrowing(p), output(p)
     p.set_defaults(func=cmd_slots)
 
-    p = verbs.add_parser('launch', help="the launch plan: lanes by GPU memory, reads chained behind trainings")
+    p = verbs.add_parser('launch', help="the launch plan: every training in the line, its reads behind it")
     p.add_argument('plan')
     p.add_argument('--run', action='store_true', help="queue the jobs (default: print the commands)")
     p.add_argument('--only', metavar='TEACHER', help="one teacher of the plan (a fire job's call, or a relaunch)")

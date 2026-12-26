@@ -66,11 +66,11 @@ def test_batch_runs_in_order_with_one_plan_and_a_stream_each(tmp_path):
     log = tmp_path / 'order.txt'
     entries = [fake('a', order=str(log)), fake('b', order=str(log)), fake('c', order=str(log))]
     lines = []
-    assert eval_batch.run_batch('my-batch', entries, logs_dir=tmp_path / 'logs', cores=4, nice=7,
+    assert eval_batch.run_batch('my-batch', entries, logs_dir=tmp_path / 'logs', cores=4,
                                 say=lines.append) == 0
     folder, plan = plan_of(tmp_path / 'logs')
     assert folder.name.endswith('_my-batch') and plan['kind'] == 'eval-batch' and plan['name'] == 'my-batch'
-    assert plan['status'] == 'completed' and plan['nice'] == 7
+    assert plan['status'] == 'completed'
     assert [run['name'] for run in plan['runs']] == ['a', 'b', 'c']
     assert all(run['status'] == 'ok' and run['eval_success_rate'] == 0.75 and run['eval_episodes'] == 4
                and run['started'] and run['finished'] and run['wall_seconds'] is not None for run in plan['runs'])
@@ -396,6 +396,7 @@ def test_the_wrapper_dry_call_writes_the_batch_work_and_creates_nothing(tmp_path
     (played,), (asked,) = answer['work'].pop('chains'), expected.pop('chains')
     assert played['parallel'] == CHAIN_GAMES and played == asked
     assert played['name'] == 'd4' and played['shape'].startswith('d2first:')
+    assert answer.pop('card')['key'].startswith('batch #')
     assert answer == {'kind': 'batch', 'work': expected, 'name': 'dry'}
     assert sorted(p.name for p in tmp_path.iterdir()) == ['estimate.json']
 

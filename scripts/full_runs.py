@@ -31,8 +31,8 @@ the landing ("drop the 250 runs [...] you can pull the games and data from the 5
 ``summarize`` over its two official sets (``triforce land products``, ``triforce/land_products.py``), and
 ``runs250`` stays a tool run when asked.  It plays 250 runs of ``d3first`` from console power
 on (``--power-on``: seed k waits 4k frames on the file-select screen, k frame rules: seeds 0-249 wait 0, 4, ...,
-996), every one recorded (``triforce job run --express`` puts
-it in the express place whatever the history estimates).  The team is frozen first:
+996), every one recorded (``triforce job run --priority 1``:
+somebody waits for it).  The team is frozen first:
 the family pointers of ``--models-dir`` (default ``<repo>/models``) are copied into ``OUT_DIR/models`` (their run
 folders linked), so a promotion during the test changes nothing.  Then ``stats``.  While it plays, the training GUI
 (the job's row, its folder's plan and ``events.jsonl``) shows the runs done of 250 with their rate and time left,
@@ -270,10 +270,12 @@ def chain_options() -> frozenset:
 def announce_chain(runs: int, parallel: int, power_on: bool, name: str, route: str = ROUTE):
     """The chain's work for the queue (``jobs.announce``: the wrapper's dry call ends here)."""
     sys.path.insert(0, str(ROOT))
+    from triforce import gpu  # pylint: disable=import-outside-toplevel
     from triforce.jobs import announce, work  # pylint: disable=import-outside-toplevel
     from triforce.runner import chain_entry, steps_played  # pylint: disable=import-outside-toplevel
     announce('chain', work(chain_steps=runs * steps_played(route),
-                           chains=[chain_entry(route, runs, parallel, power_on=power_on)]), name)
+                           chains=[chain_entry(route, runs, parallel, power_on=power_on)]), name,
+             gpu.serving('full runs', games=min(parallel, runs), route=route))
 
 
 def run(args) -> int:

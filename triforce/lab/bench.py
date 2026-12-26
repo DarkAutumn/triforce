@@ -47,7 +47,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
-from .. import __version__, _native, paths, registry, store
+from .. import __version__, _native, gpu, paths, registry, store
 from ..eval_batch import route_segments
 from ..evaluate import evaluate_specialist
 from ..events import progress_job, write_json_atomic
@@ -560,7 +560,8 @@ def main(argv=None) -> int:
         return 0
     manifest = load_manifest(args.manifest)
     if args.command == 'speed':
-        announce('eval', work(eval_episodes=100), 'lab-speed')
+        announce('eval', work(eval_episodes=100), 'lab-speed',
+                 gpu.serving('lab speed', key=args.key, games=args.parallel, network=args.network, paths=args.paths))
         with progress_job('lab-speed', 'eval', len(args.paths), unit='acting paths', root=args.logs_dir,
                           work=work(eval_episodes=100)) as progress:
             result = speed(args.key, manifest, args.parallel, args.paths, args.states_dir, args.models_dir,
@@ -587,7 +588,8 @@ def main(argv=None) -> int:
         raise SystemExit(f"--keys/--checkpoint {', '.join(unknown)}: no entry of the manifest plays "
                          f"{'it' if len(unknown) == 1 else 'them'} (its keys: {', '.join(sorted(known))})")
     episodes = sum(len(e['states']) * manifest['episodes'] for e in manifest['entries'] if e['key'] in networks)
-    announce('eval', work(eval_episodes=episodes), 'lab-bench')
+    announce('eval', work(eval_episodes=episodes), 'lab-bench',
+             gpu.serving('lab bench', games=args.parallel, networks=sorted(set(networks.values()))))
     with progress_job('lab-bench', 'eval', episodes, root=args.logs_dir,
                       work=work(eval_episodes=episodes)) as progress:
         result = run_bench(networks, manifest, args.parallel, args.states_dir, act=args.act, progress=progress)

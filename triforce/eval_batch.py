@@ -756,11 +756,10 @@ def split_entry(spec: str) -> tuple[Optional[str], list[str]]:
 class _Running:
     """A started entry: its process, the commands still to run, its console log."""
 
-    def __init__(self, entry: Entry, stream: Path, log: Path, nice: int):
+    def __init__(self, entry: Entry, stream: Path, log: Path):
         self.entry = entry
         self.stream = stream
         self.started = time.monotonic()
-        self.nice = nice
         self.failures = []
         if entry.builder is not None:
             entry.commands = entry.builder()
@@ -846,7 +845,17 @@ def batch_work(entries: list[Entry]) -> dict:
                 chains=chains)
 
 
-def run_batch(name: str, entries: list[Entry], *, logs_dir=None, cores: int = 1, jobs: int = 1, nice: int = 0,
+def batch_card(entries: list[Entry], team: Optional[str], jobs: int = 1) -> Optional[dict]:
+    """What the batch's graphics memory is on record by (``gpu.serving``): the networks its evaluations play and how
+    many games at once, ``jobs`` of them side by side; None for reports alone."""
+    from . import gpu  # pylint: disable=import-outside-toplevel
+    playing = sorted({(entry.kind, entry.parallel, str(entry.fields.get('run_dir')),
+                       *sorted(getattr(entry.chain, 'checkpoint', None) or ())) for entry in entries
+                      if entry.kind != 'report'})
+    return gpu.serving('batch', entries=playing, team=team, jobs=jobs) if playing else None
+
+
+def run_batch(name: str, entries: list[Entry], *, logs_dir=None, cores: int = 1, jobs: int = 1,
               command: Optional[list] = None, say: Callable[[str], None] = print, extra: Optional[dict] = None) -> int:
     """Runs ``entries`` under one log folder (module doc); returns 0 (all ok), 1 (any failed) or 130 (stopped)."""
     # pylint: disable=too-many-arguments, too-many-locals, too-many-statements, too-many-branches
@@ -866,11 +875,11 @@ def run_batch(name: str, entries: list[Entry], *, logs_dir=None, cores: int = 1,
     logs = [entry.log or log_dir / f"{_safe(entry.name)}.log" for entry in entries]
     plan = TrainingPlan(log_dir, name, KIND, [entry.plan_entry(stream.name, log, log_dir)
                                               for entry, stream, log in zip(entries, streams, logs)],
-                        command=command, nice=nice, cores=cores, jobs=jobs, events='round.jsonl',
+                        command=command, cores=cores, jobs=jobs, events='round.jsonl',
                         log='round.log', work=batch_work(entries), **(extra or {}))
     events = EventLog(log_dir / 'round.jsonl', batch=name)
-    events.emit('start', entries=names, nice=nice, cores=cores, jobs=jobs, log_dir=str(log_dir), pid=os.getpid())
-    tell(f"[batch] {name}: {len(entries)} evaluations, nice {nice} (logs: {log_dir})")
+    events.emit('start', entries=names, cores=cores, jobs=jobs, log_dir=str(log_dir), pid=os.getpid())
+    tell(f"[batch] {name}: {len(entries)} evaluations (logs: {log_dir})")
     statuses: dict[int, str] = {}
 
     def finish(index: int, status: str, fields: dict, message: Optional[str] = None, log_tail: str = ''):
@@ -923,7 +932,7 @@ def run_batch(name: str, entries: list[Entry], *, logs_dir=None, cores: int = 1,
                 try:
                     if entry.prepare is not None:
                         entry.prepare()
-                    running[index] = _Running(entry, streams[index], logs[index], nice)
+                    running[index] = _Running(entry, streams[index], logs[index])
                     tell(f"[batch] {entry.name}: started ({shlex.join(running[index].process.args)})")
                 except Exception as error:  # pylint: disable=broad-exception-caught
                     finish(index, 'failed', {}, f"{type(error).__name__}: {error}", traceback.format_exc())
@@ -1286,12 +1295,12 @@ def main(argv=None) -> int:
         entries = build_entries(args)
         if not _pending(args):
             check_chain_scopes(entries, args.models_dir, args.allow_unplayed)
-        announce('batch', batch_work(entries), args.name)
+        announce('batch', batch_work(entries), args.name, batch_card(entries, args.team, args.jobs))
         team = registry.team_in_use(args.models_dir)
         if team is not None:      # the job's turn has come: its folder in the store holds the outputs
             entries = build_entries(args, team['name'], store.output_dir('batches'))
         return run_batch(args.name, entries, logs_dir=args.logs_dir, cores=args.parallel or CORES, jobs=args.jobs,
-                         nice=os.nice(0), command=[sys.executable, '-m', 'triforce.eval_batch', *argv],
+                         command=[sys.executable, '-m', 'triforce.eval_batch', *argv],
                          extra={'models_dir': args.models_dir, **({'team': team['name']} if team else {}),
                                 **({'teacher_health': args.teacher_health} if args.teacher_health else {})})
     except (BatchError, store.StoreError) as error:

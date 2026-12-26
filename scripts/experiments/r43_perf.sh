@@ -2,7 +2,7 @@
 # Round 43 (Perf43, Nov 25): where a teacher's time goes (round40.md "Where a teacher's time goes").  Short lab
 # trainings of the darknut teacher (the generation's recipe: hitnet 768, the hit head, --try-others 4:0.25, the
 # threat and chase blocks; 20 games, 819 decisions a game an iteration) with one thing changed at a time, each one
-# express job of a few iterations into this worktree's target/r43-perf/models (never the store):
+# short job of a few iterations into this worktree's target/r43-perf/models (never the store):
 #
 #     scripts/experiments/r43_perf.sh REP CONFIG...      (REP: the repeat's number, part of the run id)
 #     OLD=/path/to/worktree scripts/experiments/r43_perf.sh REP base   (the same command from another checkout)
@@ -24,7 +24,7 @@ gen='{"feed": true, "hidden_dim": 768, "room": true, "tokens": ["type", "feature
 bare='{"feed": true, "hidden_dim": 768, "room": true, "tokens": ["type", "features", "rel"]}'
 iterations=${ITERATIONS:-8}
 for config in "$@"; do
-    games=20 steps=16384 env=()
+    games=20 steps=16384 vram=14G env=()
     args=(--group darknut)
     IFS=+ read -ra parts <<<"$config"
     for part in "${parts[@]}"; do
@@ -43,7 +43,7 @@ for config in "$@"; do
             others) args=(--group others) games=10 steps=8192 ;;
             walkers) args=(--group walkers) games=18 steps=14742 ;;
             overworld) args=(--group overworld) games=20 steps=16384 ;;
-            cap) env+=(TRIFORCE_GPU_FRACTION=0.4) ;;
+            cap) vram=10G ;;
             eager) env+=(TRIFORCE_SERVE_GRAPHS=0) ;;
             alt) env+=(TRIFORCE_SERVE_ALTERNATE=1) ;;
             audit) env+=(TRIFORCE_SERVE_AUDIT=1) ;;
@@ -55,7 +55,8 @@ for config in "$@"; do
         esac
     done
     tag=${OLD:+old-}${config//+/-}
-    "$here/.venv/bin/triforce" job run --agent Perf43 --task perf --subtask "$tag-r$rep" --express --timeout 10m \
+    "$here/.venv/bin/triforce" job run --agent Perf43 --task perf --subtask "$tag-r$rep" --priority 1 --timeout 10m \
+        --vram "$vram" \
         --desc "Speed: the darknut teacher's recipe ($tag), $iterations iterations of $steps steps, $games games." \
         --detach -- ${env[@]+env "${env[@]}"} .venv/bin/python -m triforce.lab.train --name "r43-perf-$tag" \
         --run-id "r$rep" "${args[@]}" --parallel "$games" --steps-per-update "$steps" --iterations "$iterations" \

@@ -4,7 +4,7 @@ The summaries [training-preflight.md](../training-preflight.md) compares against
 [`inputs.md`](inputs.md). Regenerate `inputs.md` from a 2.0.2.0-era worktree (r41-int or later; about three minutes):
 
 ```
-triforce job run --express --agent A --task T --subtask inputs --desc "preflight reference: inputs" --timeout 30m -- \
+triforce job run --priority 1 --agent A --task T --subtask inputs --desc "preflight reference: inputs" --timeout 30m -- \
   .venv/bin/python scripts/training_inputs.py --preset 2.0.1.0 --preset 2.0.2.0 --preset 2.0.1.x-arms \
   --out docs/preflight/inputs.md
 ```

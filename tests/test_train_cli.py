@@ -554,7 +554,7 @@ def test_train_events_into_a_folder_without_a_plan_writes_one(states_dir, tmp_pa
     from triforce import jobqueue, jobs
     monkeypatch.setenv(jobqueue.QUEUE_DIR_ENV, str(tmp_path / 'queue'))
     con = jobqueue.connect()
-    job = con.execute("INSERT INTO jobs (status) VALUES ('running')").lastrowid
+    job = con.execute("INSERT INTO jobs (status, priority) VALUES ('running', 2)").lastrowid
     monkeypatch.setenv(jobs.JOB_ID_ENV, str(job))
     folder = tmp_path / 'somewhere'
     events_path = folder / 'mine.jsonl'

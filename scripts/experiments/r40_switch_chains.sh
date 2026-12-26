@@ -10,7 +10,7 @@ chain() {  # run name extra-args... ; family slot from run name
   case $run in *start*) slot=ow-start@d3first; fam=ow-start;; *) slot=pols-voice@d3first:late; fam=pols-voice;; esac
   local out=$O/$run-$name.jsonl
   [ -f "$out.stats.json" ] && [ "$name" != pols5 ] && return
-  $T job run --express --timeout 10m --agent Switch40 --task aimless --subtask "ch-$run-$name" \
+  $T job run --priority 1 --timeout 10m --agent Switch40 --task aimless --subtask "ch-$run-$name" \
     --desc "$run: $name sub-chain (the aimless arms' judge)" -- \
     $T eval-chain --team "2.0.0.15+$slot=$fam/$run" "$@" --parallel 10 --act model --clips on \
     --same-team-as $REF/$name.jsonl --except $fam --output $out > /dev/null 2>&1
