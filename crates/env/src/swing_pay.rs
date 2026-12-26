@@ -2,15 +2,16 @@
 //! health it takes off, so of two swings from one place the one that deals more damage always pays more.
 //!
 //! ```text
-//! pay = swing_damage × room × decay × (units − ½ if the wand swung − ¼ if Link turned)
+//! pay = swing_damage × room × decay × (units × 4 / the sword's units − ½ if the wand swung − ¼ if Link turned)
 //! ```
 //!
 //! `units` is the health the swing's own blade, rod, shot and fire take, in the game's units of `$10`, never more than
-//! a monster has left (a kill counts all of it, whichever weapons made it: [`zelda::Change::count`]). The two costs are
-//! under one unit together, so they settle ties and nothing else. `room` and `decay` read the state before the swing:
-//! every swing from there has the same. The shot's hits are paid on the step that fires it, as the look-ahead sees
-//! them; when shot and fire are out, the difference to what they did is paid, either way, scaled up by the discount
-//! since ([`SwingPay::settle`]).
+//! a monster has left (a kill counts all of it, whichever weapons made it: [`zelda::Change::count`]). A hit of the
+//! sword Link holds (1, 2 or 4 units) so pays the same with any. The two costs are under one unit together, so they
+//! settle ties and nothing else. `room`, `decay` and the sword are read from the state before the swing: every swing
+//! from there has the same. The shot's hits are paid on the step that fires it, as the look-ahead sees them; when shot
+//! and fire are out, the difference to what they did is paid, either way, scaled up by the discount since
+//! ([`SwingPay::settle`]).
 //!
 //! The one thing that is not health taken: a burn on a monster the blade could have reached from where Link fired
 //! ([`zelda::ledger::Burn::InReach`]) flashes it, and the swings that follow do nothing to it for 32 frames.
@@ -26,11 +27,14 @@ use zelda::game::GameView;
 use zelda::ledger::{Burn, SettledSwing, SwingHit};
 use zelda::objectives::ObjectiveKind;
 
-/// The wand's cost, in units: it opens the item screen, takes the arrow's slot, and its shot takes the beam's.
+/// The units a hit of the magic sword takes.
+const FULL_HIT: i32 = 4;
+/// The wand's cost, in units of the magic sword's: it opens the item screen, takes the arrow's slot, and its shot takes
+/// the beam's.
 pub const WAND_COST: f64 = 0.5;
-/// The split turn's cost, in units: it leaves Link facing the other way.
+/// The split turn's cost, in the same units: it leaves Link facing the other way.
 pub const TURN_COST: f64 = 0.25;
-/// `room` where a boss lives (not Patra): its damage is the way out.
+/// `room` where a boss can be hurt: its damage is the way out.
 const BOSS_ROOM: f64 = 4.0;
 /// `room` where Patra's children circle and the objective is no fight, until [`CHILD_HITS_PAID`] child hits: a child
 /// that was hit touches nothing for 32 frames (what `reward.orbiter_hit` paid 0.5 for).
@@ -42,7 +46,7 @@ const SETTLED_BY: u64 = zelda::change::LOOK_AHEAD_MAX_FRAMES as u64;
 /// The term's settings and what it holds over an episode.
 #[derive(Clone, Debug)]
 pub struct SwingPay {
-    /// `reward.swing_damage`: the pay of one unit.
+    /// `reward.swing_damage`: the pay of one unit with the magic sword held.
     unit: f64,
     /// `reward.burn_in_reach`.
     burn_in_reach: f64,
@@ -92,6 +96,12 @@ impl Price {
     }
 }
 
+/// The units a hit of the sword Link holds takes, blocked or not; without one, the magic sword's.
+fn sword_units(state: &GameView) -> i32 {
+    let sword = state.sword().units();
+    if sword > 0 { sword } else { FULL_HIT }
+}
+
 /// The units one hit of what Link can swing takes: the blade, or the rod while the sword is blocked or he has none.
 fn blade_units(state: &GameView) -> i32 {
     let blade = if state.is_sword_blocked() { 0 } else { state.sword().units() };
@@ -108,13 +118,18 @@ impl SwingPay {
         self.shots.clear();
     }
 
-    /// `room` in the state before the swing, and whether the room's combat decay applies there (never with a boss).
+    /// `room` in the state before the swing, and whether the room's combat decay applies there. It never does where a
+    /// boss can be hurt, whose damage is the way out; Patra can be once her children are gone, and nothing else then.
     fn room(&self, c: &Critique) -> (f64, bool) {
         let prev = &c.change.previous;
         let patra = |id: u8| matches!(id, enemy::PATRA | enemy::PATRA2);
         let alive = |test: &dyn Fn(u8) -> bool| prev.enemies.iter().any(|e| !e.is_dying() && test(e.id));
-        if alive(&|id| enemy::is_boss(id) && !patra(id)) {
+        let bare = || alive(&patra) && !zelda::contact::patra_has_children(prev.ram());
+        if alive(&|id| enemy::is_boss(id) && !patra(id)) || bare() {
             return (BOSS_ROOM, false);
+        }
+        if alive(&|id| matches!(id, enemy::MOLDORM | enemy::RED_LAMNOLA | enemy::BLUE_LAMNOLA)) {
+            return (1.0, false);
         }
         let hits = self.children.get(&prev.full_location()).copied().unwrap_or(0);
         let crossed = c.prev_objective.kind != ObjectiveKind::Fight && hits < CHILD_HITS_PAID;
@@ -141,8 +156,10 @@ impl SwingPay {
         // In a cave a swing that hits is charged as every weapon is there, once.
         let cave = change.state.in_cave();
         let slots = || prev.enemies.iter().chain(&change.state.enemies);
+        // The room's worth of a unit of the magic sword's; one of a weaker sword's is worth more.
+        let base = if cave { 0.0 } else { self.unit * room * if decays { decay } else { 1.0 } };
         let mut price = Price {
-            unit: if cave { 0.0 } else { self.unit * room * if decays { decay } else { 1.0 } },
+            unit: base * f64::from(FULL_HIT) / f64::from(sword_units(prev)),
             burn: self.burn_in_reach * f64::from(blade_units(prev)),
             refused: slots().map(|e| e.index).filter(|&s| refused(s)).collect(),
             capped: prev
@@ -168,7 +185,7 @@ impl SwingPay {
         if cave && price.counted && !rewards.contains("penalty-attack-cave") {
             rewards.add(Outcome::penalty("penalty-attack-cave", -REWARD_MAXIMUM));
         }
-        let value = price.unit * (price.units(&hits) - cost);
+        let value = price.unit * price.units(&hits) - base * cost;
         if value != 0.0 {
             let monsters: BTreeSet<u8> = hits.iter().map(|h| h.slot).collect();
             let name = if value > 0.0 { REWARD_SWING_DAMAGE } else { PENALTY_SWING_DAMAGE };

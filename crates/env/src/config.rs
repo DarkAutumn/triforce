@@ -501,8 +501,9 @@ pub struct RewardConfig {
     /// Absent from the JSON at its default.
     #[serde(default = "split_both", skip_serializing_if = "is_split_both")]
     pub split_both: f64,
-    /// What a swing is paid for one unit (`$10`) of the health it takes, with the sword, the wand or both
-    /// ([`crate::swing_pay`], docs/wand-swing-study.md 5; 0.0625 proposed): `reward-swing-damage`, in place of
+    /// What a swing is paid for a quarter of a hit of the sword in hand (one unit, `$10`, of health with the magic sword,
+    /// a quarter of one with the wooden), with the sword, the wand or both ([`crate::swing_pay`],
+    /// docs/wand-swing-study.md 5; 0.0625 proposed: a hit pays 0.25 with any sword): `reward-swing-damage`, in place of
     /// `reward-hit`, the beam's, the split's and the boss's hit terms for a swing. 0, the default, = off (absent from
     /// the JSON). The terms that would pay a swing's hit twice must be 0 with it ([`SpecialistConfig::validated`]).
     #[serde(default, skip_serializing_if = "is_zero")]

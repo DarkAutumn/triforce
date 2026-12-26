@@ -136,7 +136,8 @@ fn goriyas(facing: Direction, at: &[(i32, i32)]) -> Scene {
 /// A task of every room used here that pays swings by damage, a burn in reach at `burn` blade hits.
 fn config(burn: f64, more: &str) -> Arc<SpecialistConfig> {
     let text = format!(
-        "name: t\nrooms: ['(7, 0x19)', '(9, 0x26)', '(1, 0x35)', '(9, 0x61)', '(2, 0x0e)']\nsuccess: [exit-correct]\n\
+        "name: t\nrooms: ['(7, 0x19)', '(9, 0x26)', '(1, 0x35)', '(9, 0x61)', '(2, 0x0e)', '(9, 0x52)', '(2, 0x3e)']\n\
+         success: [exit-correct]\n\
          reward: {{swing_damage: {UNIT}, burn_in_reach: {burn}, beam_kill_reward: 0, beam_timed_reward: 0, \
          beam_unfired_penalty: 0{more}}}\n"
     );
@@ -378,14 +379,18 @@ impl<'a> Fight<'a> {
         self.poke(&[(X, at.0), (Y, at.1), (0x394, 0), (DOORWAY, 0), (FLASH, 0), (0xC0, 0), (0xD3, 0)]);
     }
 
-    /// What a unit is worth in the room as the next swing begins: 4 with a boss other than Patra; else the decay, 1 for
-    /// the first nine swings that hit in it and halved with each after, times 3 where Patra or her children circle and
-    /// the task is no fight, until four of the children were hit.
+    /// What a unit is worth in the room as the next swing begins: 4 with a boss, Patra only once none of her children is
+    /// left; 1 with a worm; else the decay, 1 for the first nine swings that hit in it and halved with each after, times
+    /// 3 where Patra or her children circle and the task is no fight, until four of the children were hit.
     fn weight(&self) -> f64 {
         let r = self.ram();
         let alive = |kinds: &[u8]| (1..0xC).any(|s| kinds.contains(&r[TYPE + s]) && r[SPARKLE + s] < 0x10);
-        if alive(&[0x18, 0x31, 0x32, 0x33, 0x34, 0x38, 0x39, 0x3C, 0x3D, 0x3E, 0x42, 0x43, 0x44, 0x45]) {
+        let bosses = [0x18, 0x31, 0x32, 0x33, 0x34, 0x38, 0x39, 0x3C, 0x3D, 0x3E, 0x42, 0x43, 0x44, 0x45];
+        if alive(&bosses) || (alive(&[0x47, 0x48]) && !alive(&[0x25, 0x26])) {
             return 4.0;
+        }
+        if alive(&[0x3A, 0x3B, 0x41]) {
+            return 1.0;
         }
         let hits = self.swings.iter().filter(|s| s.units > 0).count() as i32;
         let decay = 0.5f64.powi((hits - 8).max(0));
@@ -586,10 +591,11 @@ impl<'a> Fight<'a> {
         assert!(self.lab.s.ledger().predictions().is_empty(), "the shots and the fires are over");
     }
 
-    /// The pay of the fight's swings by this file's count of what each took: its units less its costs, by the room's
-    /// weight as it began, each on its own step.
+    /// The pay of the fight's swings by this file's count of what each took: its units, each worth 4 / the blade's of the
+    /// magic sword's, less its costs, by the room's weight as it began, each on its own step.
     fn expected(&self, burn: f64) -> f64 {
-        self.swings.iter().map(|s| s.discount * UNIT * s.weight * (s.worth(burn) - s.cost())).sum()
+        let pay = |s: &Swung| s.worth(burn) * 4.0 / f64::from(s.blade) - s.cost();
+        self.swings.iter().map(|s| s.discount * UNIT * s.weight * pay(s)).sum()
     }
 
     fn check(&self, burn: f64) -> Result<(), String> {
@@ -910,6 +916,90 @@ fn crossing_patras_room_pays_the_first_four_children() {
     let weights: BTreeSet<u64> = f.swings.iter().filter(|s| s.units > 0).map(|s| s.weight as u64).collect();
     assert_eq!(weights, [1, 3].into(), "{:?}", f.swings);
     f.check(1.0).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// Patra's fight: her children's hits wear the room's decay down, and she is paid like any boss once they are gone, the
+/// only one a weapon can hurt then.
+#[test]
+fn patra_herself_pays_four_times_after_all_her_childrens_hits() {
+    let Some(mut lab) = Lab::new() else { return };
+    let config = config(1.0, "");
+    let mut rng = ChaCha8Rng::seed_from_u64(9);
+    lab.enter("9_52c_0");
+    let mut f = Fight::new(&mut lab, &config, ObjectiveKind::Fight);
+    f.poke(&[(SWORD, 3), (usize::from(wand::INV_ROD), 1), (ITEM, wand::SLOT)]);
+    let patra = (1..0xC).find(|&s| [enemy::PATRA, enemy::PATRA2].contains(&f.ram()[TYPE + s])).expect("Patra");
+    let children: Vec<usize> = (2..=9).filter(|&s| [0x25, 0x26].contains(&f.ram()[TYPE + s])).collect();
+    assert_eq!(children.len(), 8);
+    let mut last = [0, 0];
+    for (alone, hits) in [(false, 13), (true, 6)] {
+        let before = f.swings.len();
+        while f.swings[before..].iter().filter(|s| s.units > 0).count() < hits {
+            assert!(f.swings.len() < 160, "{:?}", f.swings);
+            let below = if alone { 0x10 } else { 0x20 };
+            f.poke(&[(HEARTS, 0xF8), (HEARTS + 1, 0xFF), (HP + patra, 0xB0)]);
+            for &child in &children {
+                f.poke(&[if alone { (TYPE + child, 0) } else { (HP + child, 0x60) }]);
+            }
+            let r = f.ram();
+            f.stand((r[X + patra].clamp(0x40, 0xB0) & 0xF8, (r[Y + patra].wrapping_add(below).clamp(0x6D, 0xAD) & 0xF8) | 5));
+            let with = [With::Sword, With::Both][rng.random_range(0..2)];
+            f.step(Do::Swing(swing(with, if alone { Direction::N } else { Direction::CARDINALS[rng.random_range(0..4)] })));
+        }
+        let hurt = f.swings[before..].iter().flat_map(|s| &s.hits);
+        assert!(hurt.clone().all(|h| (h.1 == patra) == alone), "{:?}", &f.swings[before..]);
+        last[usize::from(alone)] = f.swings.len();
+    }
+    f.rest(0, || Do::Wait);
+    assert!(f.swings[last[0] - 1].weight < 0.1, "{}", f.swings[last[0] - 1].weight);
+    assert!(f.swings[last[0]..].iter().all(|s| s.weight == 4.0));
+    f.check(1.0).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A worm dies segment by segment and its last hits are worth its first: 1 a unit, never decayed.
+#[test]
+fn moldorms_last_hits_pay_as_his_first() {
+    let Some(mut lab) = Lab::new() else { return };
+    let config = config(1.0, "");
+    let mut rng = ChaCha8Rng::seed_from_u64(3);
+    lab.enter("2_3es_0");
+    let mut f = Fight::new(&mut lab, &config, ObjectiveKind::Fight);
+    f.poke(&[(SWORD, 1), (HEARTS, 0xF8), (HEARTS + 1, 0xFF)]);
+    while f.swings.iter().filter(|s| s.units > 0).count() < 14 {
+        assert!(f.swings.len() < 200, "{:?}", f.swings);
+        let r = f.ram();
+        let worm: Vec<usize> = (1..0xC).filter(|&s| r[TYPE + s] == enemy::MOLDORM && r[SPARKLE + s] == 0).collect();
+        let slot = worm[0];
+        // No segment dies: the game kills the tail in the place of the one that was hit.
+        f.poke(&worm.iter().map(|&s| (HP + s, 0xF0)).collect::<Vec<_>>());
+        f.poke(&[(HEARTS, 0xF8), (HEARTS + 1, 0xFF)]);
+        f.stand((r[X + slot].wrapping_sub(16).clamp(0x30, 0xB0) & 0xF8, (r[Y + slot].clamp(0x65, 0xB5) & 0xF8) | 5));
+        f.step(Do::Swing(swing(With::Sword, Direction::CARDINALS[rng.random_range(0..4)])));
+    }
+    f.rest(0, || Do::Wait);
+    assert!(f.swings.iter().all(|s| s.weight == 1.0));
+    f.check(1.0).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A full hit pays the same with every sword, a needless turn costs the same, and the wand's part grows as the sword
+/// weakens: it takes the same health with any.
+#[test]
+fn a_full_hit_pays_the_same_with_any_sword() {
+    let Some(mut lab) = Lab::new() else { return };
+    let config = config(1.0, "");
+    for (sword, units) in [(1, 1), (2, 2), (3, 4)] {
+        for (mv, pay) in [
+            (swing(With::Sword, Direction::E), 0.25),
+            (split(With::Sword, Direction::W), 0.25 - UNIT / 4.0),
+            (swing(With::Wand, Direction::E), 0.5 / f64::from(units) - UNIT / 2.0),
+        ] {
+            let mut f = lab.fight(&Scene { sword, ..goriyas(Direction::E, &[(16, 0)]) }, &config);
+            f.step(Do::Swing(mv));
+            f.rest(0, || Do::Wait);
+            f.check(1.0).unwrap_or_else(|e| panic!("sword {sword}, {mv:?}: {e}"));
+            assert!((f.swing_pay - pay).abs() < 1e-9, "sword {sword}, {mv:?}: {}, not {pay}", f.swing_pay);
+        }
+    }
 }
 
 /// A stunned Dodongo's health byte reads 15 and one stab takes it all: paid as the blade's 4, in his room 4 times.

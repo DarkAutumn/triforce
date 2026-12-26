@@ -238,7 +238,8 @@ no side hit is the plain miss. A predicted beam hit counts for the side the beam
 the turn never landed by frame 12). `history` sets `duration_1` beside `kind_SWORD`/`kind_BEAMS` for a split.
 
 **Swings by their damage** (docs/wand-swing-study.md 5; off everywhere so far): `reward: {swing_damage: 0.0625,
-burn_in_reach: 1}` pays SWORD, BEAMS and the wand's swings by the health they take, in units of `$10`
+burn_in_reach: 1}` pays SWORD, BEAMS and the wand's swings by the health they take, a full hit 0.25 with any sword, four
+times that where a boss can be hurt (Patra once her children are gone), never decayed there or with a worm
 (`env::swing_pay`: `reward-swing-damage`, outside the clamp, not halved by a hit), in place of `reward-hit` and the
 beam's, the split's, the boss's and the split child's hit terms; other weapons pay as before, and a monster that leaves
 by itself pays nothing. The env then has its session count by damage (`Session::set_count_by_damage`): `Change::count`

@@ -3682,6 +3682,11 @@ fn cellar_keese_read_the_objective_the_step_began_with() {
 
 const UNIT: f64 = 0.0625;
 
+/// A room with the magic sword in hand, whose unit pays `UNIT`.
+fn armed() -> Ram {
+    Ram::new().with(Var::Sword, 3)
+}
+
 /// A critic that pays swings by damage, the terms that would pay them twice off, as `SpecialistConfig` demands.
 fn by_damage() -> GameplayCritic {
     let mut c = critic();
@@ -3724,7 +3729,7 @@ fn over(ram: &Ram, id: u64, frames: u64, predicted: &[(u8, i32)], landed: &[(u8,
 
 #[test]
 fn a_swing_is_paid_by_its_units_whatever_else_the_step_holds() {
-    let mut ram = Ram::new();
+    let mut ram = armed();
     for (i, slot) in (1..=6).enumerate() {
         ram.enemy(slot, enemy::STALFOS, 40 + 16 * i as u8, 100);
     }
@@ -3759,7 +3764,7 @@ fn a_unit_is_worth_the_room_it_is_dealt_in() {
         critique_with(critic, &change, &objective, None, 0).value() / (UNIT * 4.0)
     };
     // A room of plain monsters: 1, decayed as its combat rewards are.
-    let mut plain = Ram::new();
+    let mut plain = armed();
     plain.enemy(1, enemy::STALFOS, 40, 100);
     let mut critic = by_damage();
     for _ in 0..=COMBAT_DECAY_THRESHOLD {
@@ -3775,17 +3780,47 @@ fn a_unit_is_worth_the_room_it_is_dealt_in() {
         assert!(approx(paid(&mut critic, &boss, ObjectiveKind::Fight, 2), 4.0));
     }
     // Patra's: 1 in her fight; crossing her room 3, until four of the children were hit there.
-    let mut patra = Ram::new();
+    let mut patra = armed();
     patra.enemy(1, enemy::PATRA, 100, 100).enemy(2, enemy::PATRA_CHILD1, 60, 100);
-    assert!(approx(paid(&mut by_damage(), &patra, ObjectiveKind::Fight, 2), 1.0));
     let mut critic = by_damage();
     let crossing: Vec<f64> = (0..5).map(|_| paid(&mut critic, &patra, ObjectiveKind::Move, 2)).collect();
     assert!(crossing.iter().zip([3.0, 3.0, 3.0, 3.0, 1.0]).all(|(&a, b)| approx(a, b)), "{crossing:?}");
+    // Her children gone she is a boss, whatever their hits did to the room's decay, in a fight or not.
+    let mut critic = by_damage();
+    let circling: Vec<f64> = (0..12).map(|_| paid(&mut critic, &patra, ObjectiveKind::Fight, 2)).collect();
+    assert!(approx(circling[0], 1.0) && approx(circling[11], 0.125), "{circling:?}");
+    let mut alone = armed();
+    alone.enemy(1, enemy::PATRA, 100, 100);
+    for kind in [ObjectiveKind::Fight, ObjectiveKind::Move, ObjectiveKind::Fight] {
+        assert!(approx(paid(&mut critic, &alone, kind, 1), 4.0));
+    }
+    // A worm's segments are one monster's health: never decayed.
+    for worm in [enemy::MOLDORM, enemy::RED_LAMNOLA, enemy::BLUE_LAMNOLA] {
+        let mut ram = armed();
+        ram.enemy(1, worm, 100, 100).enemy(2, worm, 108, 100);
+        let mut critic = by_damage();
+        assert!((0..12).all(|_| approx(paid(&mut critic, &ram, ObjectiveKind::Fight, 2), 1.0)));
+    }
+}
+
+/// A hit of the sword in hand pays the same with any, blocked or not; the wand's and the turn's costs don't grow with it.
+#[test]
+fn a_unit_is_worth_the_sword_in_hand() {
+    for (sword, units) in [(1, 1), (2, 2), (3, 4), (0, 4)] {
+        let mut ram = Ram::new();
+        ram.enemy(1, enemy::STALFOS, 40, 100).set(Var::Sword, sword);
+        for ram in [ram.clone(), ram.with(Var::SwordBlocked, 1)] {
+            let mut change = counted(step(&ram, &ram, "SWORD N"), &[(1, units)], &[]);
+            assert!(approx(critique(&mut by_damage(), &change).value(), UNIT * 4.0), "sword {sword}");
+            change.wand = Some(zelda::wand::WandSwing { direction: zelda::Direction::N, sword: true, split: false });
+            assert!(approx(critique(&mut by_damage(), &change).value(), UNIT * 3.5), "sword {sword} and the wand");
+        }
+    }
 }
 
 #[test]
 fn a_child_a_shot_never_hit_is_none_of_the_four() {
-    let mut patra = Ram::new();
+    let mut patra = armed();
     patra.enemy(1, enemy::PATRA, 100, 100).enemy(2, enemy::PATRA_CHILD1, 60, 100).enemy(3, enemy::PATRA_CHILD1, 80, 100);
     let crossing = Objective { kind: ObjectiveKind::Move, ..objective(&[EAST]) };
     let mut critic = by_damage();
@@ -3806,7 +3841,7 @@ fn a_child_a_shot_never_hit_is_none_of_the_four() {
 
 #[test]
 fn bodies_that_cannot_die_pay_no_swing_and_dodongo_pays_a_blade() {
-    let mut ram = Ram::new();
+    let mut ram = armed();
     ram.enemy(5, enemy::MANHANDLA, 100, 100).enemy(1, enemy::MANHANDLA, 84, 100);
     let r = critique(&mut by_damage(), &counted(step(&ram, &ram, "SWORD N"), &[(5, 4), (1, 1)], &[]));
     assert!(approx(r.value(), UNIT * 4.0), "the hand alone: {}", r.value());
@@ -3821,7 +3856,7 @@ fn bodies_that_cannot_die_pay_no_swing_and_dodongo_pays_a_blade() {
 
 #[test]
 fn a_shot_is_paid_what_it_took_in_the_end() {
-    let mut ram = Ram::new();
+    let mut ram = armed();
     ram.enemy(1, enemy::AQUAMENTUS, 100, 100);
     let back = |frames: f64| PBRS_GAMMA.powf(-frames / 8.0);
     for (landed, units) in [(&[][..], -4.0), (&[(1, 4)][..], 0.0), (&[(1, 6)][..], 2.0)] {
@@ -3841,7 +3876,7 @@ fn a_shot_is_paid_what_it_took_in_the_end() {
 
 #[test]
 fn other_weapons_pay_as_without_the_term() {
-    let mut ram = Ram::new();
+    let mut ram = armed();
     ram.enemy(1, enemy::STALFOS, 40, 100).enemy(2, enemy::STALFOS, 60, 100);
     for action in ["ARROW N", "CANDLE N", "MOVE N 8", "WAIT 8", "BOMB N"] {
         let change = counted(step(&ram, &ram, action), &[], &[(1, 2)]);

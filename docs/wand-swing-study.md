@@ -168,10 +168,10 @@ how often each move is the best one, and how often the wind-up spoils.
 
 ### 5.1 The rule
 
-With D the damage the swing lands, in units:
+With D the damage the swing lands, in units, and S what a hit of the sword Link holds takes (1, 2 or 4; 4 without one):
 
     D   = sum over monsters of min(health it had at the start of the step, damage it took)
-    pay = 0.0625 x W x decay x (D - 1/2 if the wand swung - 1/4 if Link turned)
+    pay = 0.0625 x W x decay x (D x 4 / S - 1/2 if the wand swung - 1/4 if Link turned)
 
 and `penalty-attack-miss` (-0.01) added where the swing hit nothing. One thing is taken off D that is not damage: the
 book's fire where it stands between Link and his next swing (5.5).
@@ -196,19 +196,28 @@ What each kind of step pays in a task with the term:
 So a shot's damage is paid once, to the swing that fired it, and **a swing's net pay is its price times the damage that
 landed**.
 
-- **0.0625** makes a plain magic sword hit pay 0.25, as today, so it keeps its size beside the other terms.
+- **0.0625 x 4 / S** makes a full hit pay 0.25 with any sword, as today. The first form paid 0.0625 a unit whatever the
+  sword. Over 150 recorded any% games (PreFacts, `next-version/pre/3-four-prices.md`) a wooden sword's hit then paid 0.08
+  on average and lost to a 16-frame walk in 3,069 of 36,535 moments. S is the sword held, blocked or not: a Bubble's touch
+  doesn't raise the rod's price.
 - **W** is read from the state before the move:
-  - 4 while a boss is alive, Patra excepted. A magic sword hit on a boss then pays 1.0, as today.
+  - 4 while a boss can be hurt. A full hit on a boss then pays 1.0, as today. Patra can be hurt once none of her children
+    is left (asm:Patra_Update), and nothing else in her room can then.
   - 3 in a Patra room Link only crosses, until four hits on her children have been paid there, then 1. Today such a
-    hit pays 0.75 (`reward-hit` and `reward-orbiter-hit`, the first four); with W = 3 a magic sword hit pays 0.75.
-  - 1 in a fight with Patra, where a child hit pays 0.25 today and with the term, and 1 everywhere else.
-- **decay** is today's room decay (none with a boss, as today).
-- **Anything may go into W and decay as long as it is read before the move:** it is then the same for all 24 moves and
-  cannot change their order. That is the test for any later addition.
+    hit pays 0.75 (`reward-hit` and `reward-orbiter-hit`, the first four); with W = 3 a full hit pays 0.75.
+  - 1 in a fight with Patra while her children live, where a child hit pays 0.25 today and with the term, and 1 everywhere
+    else.
+- **decay** is today's room decay: 1 for the first nine swings that hit in the room, then halved with each. There is none
+  where W is 4, and none while a Moldorm or a Lanmola lives: a worm's segments are one monster's health, and its last hits
+  open the way.
+- **Anything may go into W, S and decay as long as it is read before the move:** it is then the same for all 24 moves and
+  cannot change their order. That is the test for any later addition. It is why Patra has a room of her own and not a
+  price of her own: a hit on her never decayed beside a decayed hit on her children would turn the order round.
 - **The two small costs are the only tie-breaks:** at equal damage the sword before the wand, and a plain swing before
-  a split. Together they are 3/4 of a unit, less than the smallest possible difference in damage, so they can never
-  outweigh damage. They are there because the wand's real costs are not in the pay: the trip to the item screen (124-129
-  frames, which this term doesn't see: 5.6), the arrow's slot, the next beam blocked.
+  a split. Together they are 3/4 of the magic sword's unit, less than the smallest possible difference in damage, so they
+  can never outweigh damage. S doesn't scale them: with the wooden sword a needless split would cost four times as much.
+  They are there because the wand's real costs are not in the pay: the trip to the item screen (124-129 frames, which
+  this term doesn't see: 5.6), the arrow's slot, the next beam blocked.
 
 | Magic sword | D | New pay | Today |
 |---|---|---|---|
@@ -277,7 +286,7 @@ that wholly missed would keep a whole unit, more than the wand's cost. So a sett
 | The beam against the magic shot | by the damage each lands; equal goes to the sword | the blocked next beam is not priced |
 | A live bomb | today's rule stands: a swing on the bomb's target is held, and dropped if it spoils the blast | the owner's Dec 19 rule; the order is claimed only where no bomb is live |
 | A two-weapon kill counting twice toward drops | not paid | the counting itself earns nothing; `keep_fairy` knows of it (5.3) |
-| Zol by the wooden sword | 1 + 2 Gels = 3 units, against 2 for a clean kill | 1 unit in all, only before the magic sword; accepted |
+| Zol by the wooden sword | 1 + 2 Gels = 3 units, against 2 for a clean kill | one hit's pay in all, only before the magic sword; accepted |
 
 **What half a heart is worth.** Losing it costs 0.25, and at least 0.30 more in tasks that price hearts as `d3first`'s
 do; losing the beams with it costs another 0.25.
@@ -385,22 +394,22 @@ nor pushed. Whether any% also takes the whole damage term is a separate decision
   beyond 32 pixels, hit or miss), `reward-beam-distance` 0.05 (a hit beyond 48), a hit worth 0.50 instead of 0.25 when
   a beam leaves with the swing, and the 0.02 charge.
 - **Without them:** a hit pays 0.25, near or far; everything else as today.
-- **The damage term** at 0.0625 a unit, for monsters healthy enough to take the whole hit.
+- **The damage term,** a full hit at 0.25 with any sword, for monsters healthy enough to take the whole hit.
 
 Full hearts, split prices 0.6 and 2.0, no decay, no boss, far monsters lined up and beyond 48 pixels. Worked out from
 the critic's code, not run.
 
-| | One step | Today | Without them | Damage term, wooden / magic sword |
+| | One step | Today | Without them | Damage term |
 |---|---|---|---|---|
-| a | Near hit, the beam flying on | 0.50 | 0.25 | 0.063 / 0.250 |
-| b | Far hit that doesn't kill | 0.65 | 0.25 | 0.063 / 0.250 |
-| c | Far kill | 1.00 (1.15 clamped) | 0.25 | 0.063 / 0.063 to 0.250, by the health it had |
-| d | Two monsters ahead, both hit near | 0.50 | 0.25 | 0.125 / 0.500 |
-| e | Near hit and far kill in one swing | 1.00 (1.15 clamped) | 0.25 | 0.125 / up to 0.500 |
-| f | Split, one hit near on each side | 1.00 | 0.50 | 0.109 / 0.484 |
-| g | Split, two on each side | 1.00 | 0.50 | 0.234 / 0.984 |
-| h | Split, one side near, far kill on the other | 1.65 | 0.50 | 0.109 / up to 0.484 |
-| i | Split that only makes the far kill | 0.95 | 0.15 | 0.047 / up to 0.234 |
+| a | Near hit, the beam flying on | 0.50 | 0.25 | 0.250 |
+| b | Far hit that doesn't kill | 0.65 | 0.25 | 0.250 |
+| c | Far kill | 1.00 (1.15 clamped) | 0.25 | up to 0.250, by the health it had |
+| d | Two monsters ahead, both hit near | 0.50 | 0.25 | 0.500 |
+| e | Near hit and far kill in one swing | 1.00 (1.15 clamped) | 0.25 | up to 0.500 |
+| f | Split, one hit near on each side | 1.00 | 0.50 | 0.484 |
+| g | Split, two on each side | 1.00 | 0.50 | 0.984 |
+| h | Split, one side near, far kill on the other | 1.65 | 0.50 | up to 0.484 |
+| i | Split that only makes the far kill | 0.95 | 0.15 | up to 0.234 |
 | j | Lined-up far shot that misses | +0.09 | -0.01 | -0.01 |
 | k | Moving on with a far shot lined up | -0.02 | 0 | 0 |
 | l | A bomb that hits one monster, for comparison | 0.50 | 0.50 | 0.50 |
@@ -423,8 +432,7 @@ pays as a hit for 1.
   walking pay the same, and only the discount favours the shot: about 5% for a 40-frame walk, plus the hits he avoids.
   The bench keeps counting far kills and lined-up shots not fired.
 - One bomb on one monster (l) now pays twice a beam that does the same, as it already does against a swing with no
-  beam. With the damage term and the wooden sword it pays eight times a hit.
-- With the damage term a wooden sword hit falls from 0.25 to 0.063, so combat pays little until the magic sword.
+  beam.
 
 **In the code:** `beam_kill_reward`, `beam_timed_reward` and `beam_unfired_penalty` are task settings that take 0. The
 distance term and the beam's double have none and need one, unwritten at today's value so that no pinned task changes.
@@ -438,11 +446,32 @@ Both change any%'s numbers, so neither is touched now. The patches are in `~/zel
 | The beam's first frame (section 9) | a lined-up shot is projected one frame late: 261 of 10,997 lined-up decisions in 20 games judged differently, 144 of 8,796 `penalty-beam-unfired` | `beam-first-frame.patch` |
 | A monster that leaves by itself | its slot empties, takes another monster or starts over with less health, with no weapon near it, and the step is paid `reward-hit` or a child's share, whatever the step. Seldom: 3 of 22,845 steps of six recorded games (a `MOVE` paid 0.25 on a Zora's screen, one paid 0.20 beside a Vire). A ringleader's followers (section 10) are paid so too | `leaves-by-itself.patch` |
 
+### 6.4 What the room's decay takes
+
+The decay counts swings that hit, not health: nine at full pay, then each half the one before. PreFacts' 150 recorded any%
+games, a hit at 0.25 with any sword, the decay as it was before Patra's and the worms' rule (5.1):
+
+| Room, monster | Swings that hit, a game | Paid under half | Mean pay, of the full |
+|---|---|---|---|
+| 9x52 and 9x16, Patra herself | 3 | 96%, 98% | 0.02 of 0.23 |
+| 7x1b, Blue Goriyas | 22 | 69% | 0.09 of 0.34 |
+| 5x05, Blue Darknuts | 16 | 65% | 0.10 of 0.26 |
+| 4x32, Like-Likes | 14 | 55% | 0.13 of 0.28 |
+| 7x49, Blue Goriyas | 14 | 54% | 0.12 of 0.27 |
+| 5x66, Gibdos | 16 | 35% | 0.17 of 0.26 |
+| 2x3e, Moldorm | 12 | 21% | 0.41 of 0.53 |
+| 8x5e, 8x3e, 9x14, with the magic sword | 7 to 11 | 1 to 10% | nearly all |
+
+Digdogger's small ones, Manhandla's hands and Gleeok's heads count as bosses and never decayed. In the ordinary rooms the
+same thing happens today (the count is the same), so nothing was changed there. What the decay is for is monsters that
+come back; counting the health taken beyond what the room's monsters came in with would keep that and pay a finite fight
+whole. It is not built.
+
 ## 7. Decided (the owner and the lead, Dec 25)
 
-1. **The unit is 0.0625.**
+1. **The unit is 0.0625 with the magic sword,** and a full hit pays 0.25 with any (5.1; the lead, after PreFacts' 150 games).
 2. **The range terms go,** the owner's decision, with the beam's double pay and `penalty-beam-unfired` (6.2).
-3. **W is 4 in boss rooms,** Patra as in 5.1, with what half a heart is worth stated (5.4).
+3. **W is 4 in boss rooms,** Patra once her children are gone, with what half a heart is worth stated (5.4).
 4. **WAND and WAND SPLIT are offered exactly while the sword is blocked,** and no sword form then; never otherwise. 16
    of the 96 rooms have Bubbles.
 5. **The wand forms are offered when the item screen can open,** like every other B item, so a bomb doesn't lose the
@@ -457,8 +486,8 @@ Both change any%'s numbers, so neither is touched now. The patches are in `~/zel
 11. **A monster that leaves by itself pays nothing,** on any step of a task with the term. Any% keeps paying it until its
     next generation (6.3).
 
-**Open:** whether the fire keeps price C, which S19 leaves to choice (5.5); and when the 100% network trains, whether the
-item screen gets a price, asked for all B items at once.
+**Open:** whether the fire keeps price C, which S19 leaves to choice (5.5); when the 100% network trains, whether the
+item screen gets a price, asked for all B items at once; and the decay in ordinary rooms with a weak sword (6.4).
 
 ## 8. Stages 2 and 3
 
@@ -587,9 +616,9 @@ until its shot and fire are over; what it took is counted from the frames' memor
 
 | Run | Swings | Paid other than what they took | Pairs that differ in damage | Turned round by another term |
 |---|---|---|---|---|
-| 3,000 random scenes, monsters held, a burn at its unit | 72,000 | **0** | 315,225 | 403, all by a dropped heart that fell on Link |
-| The same, a burn in reach at a blade hit | 72,000 | **0** | 314,747 | 451, the same way |
-| 3,000 random scenes, monsters free, Link walking about | 72,000 | **0** | 333,955 | 46,689 |
+| 3,000 random scenes, monsters held, a burn at its unit | 72,000 | **0** | 315,225 | 309, all by a dropped heart that fell on Link |
+| The same, a burn in reach at a blade hit | 72,000 | **0** | 314,747 | 351, the same way |
+| 3,000 random scenes, monsters free, Link walking about | 72,000 | **0** | 333,955 | 33,152 |
 | 10,000 rows of 3 to 5 swings, 0 to 2 steps apart, shots and fires still out | 40,000 | **0** | - | - |
 
 The suite plays 250, 250, 150 and 200 of them. A sweep checks the count alone, in every room the repo has a start state
@@ -598,10 +627,10 @@ plays them. 43 types were hit, Gleeok, Patra, Manhandla and Aquamentus among the
 lost in **every** fight.
 
 - **The swing's own pay never turned a pair.** With the monsters held the whole pay follows the damage but for the
-  dropped heart, about 1 pair in 740: the kill's drop lands on Link and `reward-gained-health` (up to 0.75) outweighs 2
+  dropped heart, about 1 pair in 1,020: the kill's drop lands on Link and `reward-gained-health` (up to 0.75) outweighs 2
   units. That is luck of the drop, not of the swing. Without the health picked up, no pair turns.
-- **With the monsters free the other terms do turn pairs,** as they should: a heart lost to a blow 36,874, a shot parried
-  7,669, a door opened 797, a death 708, a heart gained 622, several together 19. A swing that takes more and costs Link
+- **With the monsters free the other terms do turn pairs,** as they should: a heart lost to a blow 25,529, a shot parried
+  5,748, a door opened 785, a death 579, a heart gained 483, several together 28. A swing that takes more and costs Link
   a heart is still paid less in all.
 - **Two each side and one above takes 28, not 26,** once the monsters may move: the swing shoves one 64 pixels and the
   magic shot catches it as its flash ends. One each side takes the wand's split 6, not 4, the same way.

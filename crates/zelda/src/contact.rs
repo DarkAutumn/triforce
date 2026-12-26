@@ -128,6 +128,12 @@ pub fn touches_while_flashing(ram: &[u8], slot: usize) -> bool {
         || (PATRA.contains(&t) && (2..=9).any(|s| PATRA_CHILDREN.contains(&ram[OBJ_TYPE + s])))
 }
 
+/// Whether one of Patra's children is left that isn't dying, out or still appearing. Without them she is the only one
+/// in her room a weapon can hurt, and with them she can't be (asm:Patra_Update looks for their types in slots 2-9).
+pub fn patra_has_children(ram: &[u8]) -> bool {
+    (2..=9).any(|s| PATRA_CHILDREN.contains(&ram[OBJ_TYPE + s]) && ram[OBJ_METASTATE + s] < 0x10)
+}
+
 /// The clock holds the object in RAM `slot` where it stands (2.0.3.0, the owner, Dec 4: "That should STOP with the
 /// clock, so the agent knows the enemy has paused"): `InvClock` set and a monster whose update the clock stops
 /// (asm:Walker_Move@CheckStunned, asm:Wanderer_Update, each type's own test, zelda-asm items.md "Clock"); not a shot
