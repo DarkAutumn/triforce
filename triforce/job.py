@@ -9,7 +9,7 @@ the exit code is the command's (the wrapper's own lines go to stderr, ``triforce
     triforce job build --agent A --task T [--timeout D] [-- maturin options]
     triforce job test SUITE... --agent A --task T [--build] [--timeout D] [-- one suite's options]
                                                   (SUITE: python, asm, check, rust; all = the four)
-    triforce job setup BRANCH [--from main] [--agent A]
+    triforce job setup BRANCH [--from main] [--agent A] [--frozen-lock]
     triforce job list [--all] [--calibration]
     triforce job history [--since 24h] [--agent A] [--metrics] [--json]
     triforce job run|golden|build|test ... --detach     (start outside this shell; prints the job's id)
@@ -28,8 +28,10 @@ is a result ("no golden path in N minutes", exit 0), and every replay it made is
 (``scripts/archive_replays.py``).  ``build`` and ``test`` use the tools lane (the tools queue of the queues' file,
 first come first served, never behind a training or a chain) at nice ``TOOL_NICE`` with ``CARGO_BUILD_JOBS`` =
 ``CARGO_JOBS``; ``test --build`` is one entry with both steps.  ``setup`` makes a worktree ``../triforce-<branch>``,
-its venv and its build, as one tools-lane entry (with the shared store: no links, the worktree reads the store; before
-it: ``roms``, ``trajectories`` and the harvested states linked from the main checkout).
+its venv with exactly ``uv.lock``'s libraries (``triforce.libraries``; a start whose lock is out of date is refused
+before anything is made, unless ``--frozen-lock``) and its build, as one tools-lane entry (with the shared store: no
+links, the worktree reads the store; before it: ``roms``, ``trajectories`` and the harvested states linked from the
+main checkout).
 Priority and time limits are the queue's: ``nice``, ``ionice``, ``timeout`` or ``CARGO_BUILD_JOBS=`` after ``--`` are
 refused.  ``top`` moves a waiting job to the top of its own line, or back (``jobqueue.move_to_top``; the training
 GUI's right click does the same): the owner's; agents don't use it on their own work.  ``queues`` prints the queues in
@@ -56,7 +58,7 @@ from typing import Callable, Optional, Union
 
 from . import build
 from . import jobqueue as q
-from . import jobs, jobspeed
+from . import jobs, jobspeed, libraries
 from .jobs import JOB_ESTIMATE_ENV, JOB_ID_ENV, JOB_LABEL_ENV
 
 RUN_NICE = 15               # trainings, evaluations, chains, golden races, scripts
@@ -851,6 +853,9 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument('branch')
     setup.add_argument('--from', dest='start', default='main')
     setup.add_argument('--agent', default=None, help="default: the branch")
+    setup.add_argument('--frozen-lock', action='store_true',
+                       help="install the start's uv.lock as it stands though it is behind its pyproject.toml (the tags "
+                            "before 2.0.2.0; those from 2.0.0.16 on then lack pytest-xdist)")
     show = sub.add_parser('list', help="the queue: running, waiting and recently finished jobs")
     show.add_argument('--all', action='store_true', help="every finished job, not only the last hour's")
     show.add_argument('--calibration', action='store_true', help="estimates against actual times, per kind")
@@ -1101,9 +1106,10 @@ def checkout_flags(root: Path, module: bool = True) -> list[dict]:
     checkout's tracked files differing from HEAD beyond ``uv.lock`` (red ``main-edited``, naming them: agents must
     never edit main); then, for a checkout whose tools are this code's (an old version's tree runs its own code in its
     own layout), a worktree behind main (note ``behind-main``), a legacy worktree's data link missing (red
-    ``data-missing``), and with ``module`` a built module that is not the build of its sources (red
-    ``module-stale``, ``triforce.build``; the video's module, which no play or training loads: note
-    ``video-stale``)."""
+    ``data-missing``), a venv whose torch, numpy or CUDA libraries are not ``uv.lock``'s (note ``libraries``,
+    ``triforce.libraries``: its numbers differ in their last bits from a checkout's on the lock), and with ``module`` a
+    built module that is not the build of its sources (red ``module-stale``, ``triforce.build``; the video's module,
+    which no play or training loads: note ``video-stale``)."""
     flags = []
     try:
         main = main_checkout(root)
@@ -1129,6 +1135,15 @@ def checkout_flags(root: Path, module: bool = True) -> list[dict]:
             flags.append({'level': 'red', 'code': 'data-missing',
                           'text': f"{root.name} lacks {', '.join(missing)}: the main checkout's data it reads "
                                   f"through the links triforce job setup makes"})
+    try:
+        others = libraries.computing(libraries.differences(root) or {})
+    except ValueError as error:
+        flags.append({'level': 'note', 'code': 'libraries', 'text': f"{root.name}'s uv.lock can't be read ({error})"})
+    else:
+        if others:
+            flags.append({'level': 'note', 'code': 'libraries',
+                          'text': f"{root.name}'s venv is not uv.lock's: {libraries.described(others)}; once nothing "
+                                  f"runs from it: {' '.join(libraries.sync_command())}"})
     # A tree from before build stamps (no triforce/build.py) cannot have one: its module is not looked at.
     stamped = module and (root / 'triforce' / 'build.py').is_file()
     problem = build.problem(root) if stamped else None
@@ -1156,8 +1171,9 @@ def _fields(args, verb: str, lane: str, kind: str, command: list, cwd: Path, nic
 
 def cmd_doctor(args) -> int:
     """``triforce job doctor [PATH]``: the checks every job start makes (``checkout_flags``, the module's stamp
-    included) for the checkout at PATH (default this one), each one's answer printed, then where the ROM and the
-    networks (``team_lines``) and each data kind (``data_lines``) resolve for it; exit 1 when one is red."""
+    included) for the checkout at PATH (default this one), each one's answer printed, then its libraries against its
+    lock (``library_lines``) and where the ROM and the networks (``team_lines``) and each data kind (``data_lines``)
+    resolve for it; exit 1 when one is red."""
     root = git_root(Path(args.path).resolve())
     if root is None:
         raise JobError(f"{args.path} is in no git checkout")
@@ -1165,9 +1181,23 @@ def cmd_doctor(args) -> int:
     print(f"{root}: {'clean' if not flags else f'{len(flags)} flag(s)'}")
     for entry in flags:
         print(f"  {'RED FLAG' if entry['level'] == 'red' else 'note'} {entry['code']}: {entry['text']}")
-    for line in team_lines(root) + data_lines(root):
+    for line in library_lines(root) + team_lines(root) + data_lines(root):
         print(f"  {line}")
     return 1 if any(entry['level'] == 'red' for entry in flags) else 0
+
+
+def library_lines(root: Path) -> list[str]:
+    """The checkout's libraries against its ``uv.lock``: the same, or every one that differs (the flag names only those
+    that compute)."""
+    try:
+        different = libraries.differences(root)
+    except ValueError as error:
+        return [f"libraries: {root / libraries.LOCK} can't be read ({error})"]
+    if different is None:
+        return ["libraries: no .venv or no uv.lock here to compare"]
+    if not different:
+        return ["libraries: uv.lock's"]
+    return [f"libraries: {len(different)} not uv.lock's: {libraries.described(different)}"]
 
 
 def team_lines(root: Path) -> list[str]:
@@ -1488,6 +1518,11 @@ def cmd_setup(args) -> int:
             if not (target / name).exists() and (main / name).exists():
                 (target / name).symlink_to(main / name)
         return 0
+    if not args.frozen_lock:
+        problem = libraries.lock_problem(main, args.start)
+        if problem:
+            raise JobError(f"{problem}: a worktree gets exactly the lock's libraries. Run `uv lock` there and commit "
+                           f"it, or for an old version give --frozen-lock (its lock as it stands)")
     venv_python = str(target / '.venv' / 'bin' / 'python')
     # The worktree isn't there yet: whether it builds the video's module and tf is read from the start's tree.
     def has(path: str) -> bool:
@@ -1497,14 +1532,13 @@ def cmd_setup(args) -> int:
                   main),
              Step('links', link, main),
              Step('venv', ['uv', 'venv', '--python', '3.12', str(target / '.venv')], main),
-             # The build requirement on its own first: when the editable install's build fails, the venv still has
-             # maturin, so `triforce job build` can be run there (AsmC4a's worktree, Dec 7).
+             # The build requirement on its own: the lock doesn't name it, and the builds below need it.
              Step('build requirement', ['uv', 'pip', 'install', '--python', venv_python, BUILD_REQUIREMENT], target),
-             Step('install', ['uv', 'pip', 'install', '--python', venv_python, '-e', '.[dev]'], target,
-                  {'CARGO_BUILD_JOBS': str(CARGO_JOBS)}),
+             Step('install', libraries.sync_command(args.frozen_lock), target),
              *build_steps(target, [], has(f'{build.VIDEO.project}/pyproject.toml'), has('crates/tools/Cargo.toml'))]
-    fields = _fields(args, 'setup', q.TOOLS_LANE, 'setup', ['triforce', 'job', 'setup', args.branch, '--from',
-                                                           args.start], main, TOOL_NICE, args.branch,
+    fields = _fields(args, 'setup', q.TOOLS_LANE, 'setup',
+                     ['triforce', 'job', 'setup', args.branch, '--from', args.start,
+                      *(['--frozen-lock'] if args.frozen_lock else [])], main, TOOL_NICE, args.branch,
                      f"Worktree {target.name} from {args.start}: links, venv and build.")
     code = run_job(fields, steps)
     if code == 0:

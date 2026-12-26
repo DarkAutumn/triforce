@@ -123,10 +123,18 @@ Needs Linux, Python 3.12 and stable Rust (`rust-toolchain.toml`).
 
 ```bash
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -e '.[dev]'             # builds triforce._native through maturin
+uv sync --locked --inexact --no-install-project --extra dev      # exactly uv.lock's libraries
+uv pip install --python .venv/bin/python 'maturin>=1.9,<2'
+.venv/bin/maturin develop --release                              # builds and installs triforce with triforce._native; again after Rust changes (agents: triforce job build)
 (cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release)   # the video's module trivideo (zelda-map's room pictures, video/)
-.venv/bin/maturin develop --release                              # rebuild the module after Rust changes (agents: triforce job build)
 ```
+
+Every checkout runs the libraries `uv.lock` names: another torch or numpy gives probabilities that differ in their last
+bits, so runs of two checkouts would not compare. `triforce job setup` installs them the same way and refuses a start
+whose lock is behind its `pyproject.toml` (`--frozen-lock` installs an old version's as it stands); `triforce job
+doctor` and every job start say when a venv is not the lock's, and a run's manifest records what it ran on
+(`libraries`). To take a newer one: `uv lock --upgrade-package torch==X`, commit the lock, then the `uv sync` line above
+in each checkout no job runs from.
 
 `triforce job build` (and `job setup`, `job test --build`) builds both modules and stamps each with the sources it was
 built from (`triforce/build.py`); a module built by hand has no stamp. The queued tools refuse a stale
@@ -263,7 +271,7 @@ triforce job run --agent A --task T --subtask S --desc "one sentence" [--express
 triforce job golden --agent A --task T --timeout 10m [-- racer options]  # zelda-headless.py --golden --power-on --clips on --act model --parallel 16
 triforce job build --agent A --task T                                    # maturin develop --release, the native module then trivideo, each stamped
 triforce job test SUITE... --agent A --task T [--build]                 # python, asm, check, rust or all, side by side (--build: build first, one entry)
-triforce job setup BRANCH [--from main]                                  # worktree ../triforce-<branch>: links, venv, build
+triforce job setup BRANCH [--from main] [--frozen-lock]                  # worktree ../triforce-<branch>: links, venv (uv.lock's libraries), build
 triforce job list [--calibration]                                        # what runs, what waits in order, what ended in the last hour
 triforce job queues [--init]                                             # the queues in force, open or closed, what runs and waits (--init: write the file)
 triforce job progress DONE [TOTAL] --unit U                              # progress from a shell script running as a job

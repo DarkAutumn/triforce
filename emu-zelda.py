@@ -70,7 +70,7 @@ try:
     from triforce import emu, emu_view  # noqa: E402  pylint: disable=wrong-import-position
 except ImportError as error:              # the compiled module is not built in this checkout
     sys.exit(f"emu-zelda: cannot load the project's compiled module ({error}); build it with "
-             f"`uv pip install --python .venv/bin/python -e '.[dev]'` or run `.venv/bin/python emu-zelda.py`")
+             f"`triforce job build` (new checkout: README \"Getting started\") or run `.venv/bin/python emu-zelda.py`")
 
 __doc__ = __doc__.replace('{keys}', emu_view.KEYS_HELP)  # pylint: disable=redefined-builtin
 

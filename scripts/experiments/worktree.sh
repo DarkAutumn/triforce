@@ -21,7 +21,8 @@ git -C "$here" worktree add -q "$dest" -b "$base-$name" "$base"
 ln -s "$main/roms" "$dest/roms"
 cd "$dest"
 uv venv -q --python 3.12 .venv
-uv pip install -q --python .venv/bin/python -e '.[dev]' maturin
+uv sync -q --locked --inexact --no-install-project --extra dev
+uv pip install -q --python .venv/bin/python maturin
 .venv/bin/maturin develop --release 2>&1 | tail -n 1
 mkdir -p models
 for pointer in "$from"/models/*/promoted; do

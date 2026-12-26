@@ -123,6 +123,26 @@ def test_another_fitted_table_is_another_recipe_and_an_older_record_says_nothing
     assert manifest.same_recipe(run(2, 'x'), run(2))[0], "a run that reads no table against one that does"
 
 
+def test_other_libraries_are_another_recipe_and_an_older_record_says_nothing_of_its(tmp_path, capsys):
+    import numpy
+    import torch
+    mine = manifest.build('train', arguments_={})
+    assert mine['libraries']['numpy'] == numpy.__version__
+    assert mine['libraries']['torch'] == torch.__version__.split('+')[0]
+    assert 'nvidia-cuda-runtime' in mine['libraries'] and 'nvidia-cublas' in mine['libraries']
+    other = json.loads(json.dumps(mine))
+    assert manifest.same_recipe(mine, other) == ([], [])
+    other['libraries']['torch'] = '2.15.0'
+    # Named apart from the code: an arm on other code (--except code) still hears of other libraries.
+    assert [d['path'] for d in manifest.same_recipe(mine, other, ['code'])[0]] == ['libraries.torch']
+    assert manifest.same_recipe(mine, other, ['libraries']) == ([], [])
+    assert manifest.main(['diff', str(_run_dir(tmp_path, 'a', mine)), str(_run_dir(tmp_path, 'b', other))]) == 0
+    assert f"libraries (1):\n  libraries.torch: {mine['libraries']['torch']} -> 2.15.0" in capsys.readouterr().out
+    older = {key: value for key, value in mine.items() if key != 'libraries'} | {'schema': 2}
+    differences, unknown = manifest.same_recipe(mine, older)
+    assert not differences and {d['path'].split('.')[0] for d in unknown} == {'libraries'}
+
+
 def _run_dir(tmp_path, name, recipe):
     folder = tmp_path / name
     folder.mkdir()

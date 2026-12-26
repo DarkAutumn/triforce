@@ -45,8 +45,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402  pylint: disable=wrong-
 try:
     from triforce import emu, emu_view, reward_play, reward_play_view  # noqa: E402  pylint: disable=wrong-import-position
 except ImportError as error:              # the compiled module is not built in this checkout
-    sys.exit(f"reward-play: cannot load the project's compiled module ({error}); build it with "
-             f"`uv pip install --python .venv/bin/python -e '.[dev]'` or run `.venv/bin/python reward-play.py`")
+    sys.exit(f"reward-play: cannot load the project's compiled module ({error}); build it with `triforce job build` "
+             f"(new checkout: README \"Getting started\") or run `.venv/bin/python reward-play.py`")
 
 __doc__ = __doc__.replace('{keys}', reward_play_view.KEYS_HELP)  # pylint: disable=redefined-builtin
 

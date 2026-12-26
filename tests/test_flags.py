@@ -112,6 +112,43 @@ def test_every_job_start_looks_at_main_and_its_worktree(tmp_path, monkeypatch):
     assert job.main(['doctor', str(tree)]) == 0
 
 
+def test_a_venv_that_is_not_the_locks_is_said(tmp_path, monkeypatch, capsys):
+    """Dec 26: every worktree trained on torch 2.16.0 while main played on the lock's 2.15.0.  A job start names the
+    libraries that compute; the doctor names every other one too."""
+    root = tmp_path / 'triforce'
+    (root / 'triforce').mkdir(parents=True)
+    (root / 'triforce' / 'jobs.py').write_text(f"{jobs.JOB_ESTIMATE_ENV}\n")
+    _git(root, 'init', '-q', '-b', 'main')
+    packages = root / '.venv' / 'lib' / 'python3.12' / 'site-packages'
+
+    def installed(**versions):
+        for name, version in versions.items():
+            for old in packages.glob(f'{name}-*.dist-info'):
+                (old / 'METADATA').unlink()
+                old.rmdir()
+            folder = packages / f'{name}-{version}.dist-info'
+            folder.mkdir(parents=True)
+            (folder / 'METADATA').write_text(f'Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n')
+    locked = {'torch': '2.16.0', 'nvidia-cublas': '13.4', 'markdown': '3.11', 'colorama': '0.4.6'}
+    (root / 'uv.lock').write_text('version = 1\n[[package]]\nname = "triforce"\nversion = "2"\n'
+                                  'source = { editable = "." }\n' + ''.join(
+                                      f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+                                      f'source = {{ registry = "https://pypi.org/simple" }}\n'
+                                      for name, version in locked.items()))
+    # colorama is Windows' and maturin no library of the lock's: neither is a difference; nor is the project's version.
+    installed(torch='2.16.0', nvidia_cublas='13.4', Markdown='3.12', maturin='1.17', triforce='1')
+    assert job.checkout_flags(root, module=False) == []
+    assert job.library_lines(root) == ["libraries: 1 not uv.lock's: markdown 3.12 (lock 3.11)"]
+    installed(torch='2.15.0', Markdown='3.11')
+    (flag,) = job.checkout_flags(root, module=False)
+    assert (flag['code'], flag['level']) == ('libraries', 'note') and 'torch 2.15.0 (lock 2.16.0)' in flag['text']
+    monkeypatch.setattr(build, 'problem', lambda root, module=None: None)
+    assert job.main(['doctor', str(root)]) == 0
+    assert "libraries: 1 not uv.lock's: torch 2.15.0 (lock 2.16.0)" in capsys.readouterr().out
+    (root / 'uv.lock').write_text('<<<<<<< HEAD\n')
+    assert "can't be read" in job.checkout_flags(root, module=False)[0]['text']
+
+
 def test_a_training_flags_what_its_promoted_run_drew_and_it_does_not(tmp_path, monkeypatch):
     """``train.recipe_flags``: a continuation without --sil-coeff 0.1 is a note; a data set the family's promoted run
     drew and this training draws none of is red (Nov 23: 0 harvested states where the reference drew 3396); a count

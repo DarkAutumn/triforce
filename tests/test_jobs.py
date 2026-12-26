@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from triforce import jobqueue as q
-from triforce import job, jobs, land
+from triforce import job, jobs, land, libraries
 
 NOW = 1_800_000_000.0
 
@@ -1272,6 +1272,7 @@ def test_setup_makes_the_worktree_its_links_venv_and_build_as_one_tools_entry(tm
     for name in ('roms', 'trajectories', 'models', 'triforce/states/harvested'):
         (main / name).mkdir(parents=True)
     monkeypatch.setattr(job, 'main_checkout', lambda cwd: main)
+    monkeypatch.setattr(libraries, 'lock_problem', lambda repo, commit: None)
     seen = {}
 
     def run_job(fields, steps, timeout=None, **_):
@@ -1283,13 +1284,13 @@ def test_setup_makes_the_worktree_its_links_venv_and_build_as_one_tools_entry(tm
     assert seen['fields']['lane'] == q.TOOLS_LANE and seen['fields']['nice'] >= job.TOOL_NICE
     assert [step.name for step in seen['steps']] == ['worktree', 'links', 'venv', 'build requirement', 'install',
                                                      'build', 'stamp']
-    # maturin goes in on its own before the editable install, whose build may fail (Dec 7: a venv without maturin,
-    # where `triforce job build` could not run); it is pyproject.toml's build requirement.
+    # maturin goes in on its own (the lock doesn't name it, and without it `triforce job build` can't run): it is
+    # pyproject.toml's build requirement.
     (need,) = [step for step in seen['steps'] if step.name == 'build requirement']
     pyproject = tomllib.loads((Path(job.__file__).parents[1] / 'pyproject.toml').read_text())
     assert need.command[-1] == job.BUILD_REQUIREMENT and pyproject['build-system']['requires'] == [need.command[-1]]
     (install,) = [step for step in seen['steps'] if step.name == 'install']
-    assert 'maturin' not in ' '.join(install.command)
+    assert install.command[:3] == ['uv', 'sync', '--locked'] and install.cwd == tmp_path / 'triforce-r41-x'
     assert seen['steps'][0].command[-3:] == ['-b', 'r41-x', 'main']
     target = tmp_path / 'triforce-r41-x'
     assert all((target / name).resolve() == main / name
@@ -1297,6 +1298,33 @@ def test_setup_makes_the_worktree_its_links_venv_and_build_as_one_tools_entry(tm
     assert not (target / 'models').exists()       # a worktree's runs and pointers stay its own
     (build,) = [step for step in seen['steps'] if step.name == 'build']
     assert build.env['CARGO_BUILD_JOBS'] == str(job.CARGO_JOBS)
+
+
+def test_setup_refuses_a_start_whose_lock_is_out_of_date(tmp_path, monkeypatch, capsys):
+    """The lock of the commit it starts from, before a worktree is made or a job joins; --frozen-lock installs it."""
+    main = tmp_path / 'triforce'
+    main.mkdir()
+    monkeypatch.chdir(main)
+
+    def git(*args):
+        subprocess.run(['git', '-c', 'user.email=t@t', '-c', 'user.name=t', *args], check=True, capture_output=True)
+    project = '[project]\nname = "x"\nversion = "{}"\nrequires-python = ">=3.12"\n'
+    (main / 'pyproject.toml').write_text(project.format('1.0'))
+    subprocess.run(['uv', 'lock', '--offline'], check=True, capture_output=True)
+    git('init', '-q', '-b', 'main')
+    git('add', '.')
+    git('commit', '-qm', 'locked')
+    (main / 'pyproject.toml').write_text(project.format('2.0'))
+    git('commit', '-qam', 'the lock left behind')
+    steps = []
+    monkeypatch.setattr(job, 'run_job', lambda fields, planned, *_, **__: steps.extend(planned) or 0)
+    assert job.main(['setup', 'old', '--from', 'main']) == 2
+    said = capsys.readouterr().err
+    assert "main's uv.lock is not its pyproject.toml's" in said and '--frozen-lock' in said and not steps
+    assert job.main(['setup', 'old', '--from', 'main', '--frozen-lock']) == 0
+    assert [step.command[:3] for step in steps if step.name == 'install'] == [['uv', 'sync', '--frozen']]
+    steps.clear()
+    assert job.main(['setup', 'good', '--from', 'main~1']) == 0 and steps
 
 
 def test_the_record_keeps_every_job_and_says_what_the_lanes_really_ran(tmp_path):

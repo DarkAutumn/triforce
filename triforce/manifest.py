@@ -9,6 +9,8 @@ checkout, the main checkout or the home directory):
 - ``code``: the commit, ``git describe``, the tracked files that differ from HEAD (``dirty``), the branch, the
   version, and the built module (``triforce.build``'s stamp: the fingerprint of the sources it was built from, the
   module's SHA-1, ``problem`` when it is not the build of those sources);
+- ``libraries``: the versions of numpy, torch and the CUDA libraries this process runs on (``triforce.libraries``;
+  cuBLAS is ``nvidia-cublas``): another one gives probabilities that differ in their last bits;
 - ``rom``: the ROM's SHA-1;
 - ``task`` (a training, an evaluation): the family, the yaml (label and SHA-256) and the effective config after
   defaults (and its SHA-256);
@@ -35,12 +37,14 @@ from typing import Iterable, Optional
 
 from . import __version__, jobs
 from . import build as module_build
+from . import libraries as python_libraries
 from .paths import ROOT
 
-SCHEMA = 2                  # 2 (Dec 25): a training's fitted tables (``tables``)
-TABLES_SCHEMA = 2           # the first schema whose records hold them: an older one says nothing about its tables
+SCHEMA = 3                  # 2 (Dec 25): a training's fitted tables (``tables``); 3 (Dec 26): the libraries
+# The first schema whose records hold a part: an older record says nothing about it.
+SINCE = {'tables': 2, 'libraries': 3}
 # What ``group`` sorts a difference into (``training``: a lab run's resolved PPO, auxiliary and teacher settings).
-GROUPS = ('code', 'task', 'data', 'networks', 'training', 'arguments')
+GROUPS = ('code', 'libraries', 'task', 'data', 'networks', 'training', 'arguments')
 RUN_FIELDS = ('seeds', 'job', 'kind', 'schema', 'output')         # differ from run to run of one recipe
 
 
@@ -116,6 +120,12 @@ def code() -> dict:
             'version': __version__, 'zcore': _native.ZCORE_ENGINE, 'timing': _native.ZCORE_TIMING,
             'module': {'sources': stamp.get('sources'), 'sha1': stamp.get('module_sha1'), 'built': stamp.get('built'),
                        'problem': module_build.problem(ROOT)}}
+
+
+@lru_cache(maxsize=1)
+def libraries() -> dict:
+    """The libraries this process computes with, by name: numpy, torch and torch's CUDA ones."""
+    return python_libraries.computing(python_libraries.installed())
 
 
 def rom() -> dict:
@@ -275,9 +285,10 @@ def arguments(values: dict) -> dict:
 
 
 def build(kind: str, *, arguments_: dict, seeds: Optional[dict] = None, **parts) -> dict:
-    """The manifest of a run of ``kind`` (``train``, ``chain``, ``evaluate``): ``code``, ``rom`` and ``job`` of
-    this process, the given ``parts`` (``task``, ``data``, ``networks``, ``models``, ...), the arguments and seeds."""
-    return {'schema': SCHEMA, 'kind': kind, 'code': code(), 'rom': rom(), **parts,
+    """The manifest of a run of ``kind`` (``train``, ``chain``, ``evaluate``): ``code``, ``libraries``, ``rom`` and
+    ``job`` of this process, the given ``parts`` (``task``, ``data``, ``networks``, ``models``, ...), the arguments and
+    seeds."""
+    return {'schema': SCHEMA, 'kind': kind, 'code': code(), 'libraries': libraries(), 'rom': rom(), **parts,
             'arguments': arguments(arguments_), 'seeds': seeds or {}, 'job': job()}
 
 
@@ -365,8 +376,8 @@ def group(path: str) -> str:
 
 # What a record made before manifests cannot say (``legacy_train``, ``legacy_chain``).
 UNKNOWN_TRAIN = ('code', 'rom', 'task.effective', 'task.yaml_sha256', 'data.start_states', 'data.harvested.sha256',
-                 'data.curriculum.sha256', 'networks.warm_start.checkpoint_sha1', 'job')
-UNKNOWN_CHAIN = ('code.commit', 'code.dirty', 'code.module', 'rom', 'data.start_state.sha256', 'job')
+                 'data.curriculum.sha256', 'networks.warm_start.checkpoint_sha1', 'job', 'libraries')
+UNKNOWN_CHAIN = ('code.commit', 'code.dirty', 'code.module', 'rom', 'data.start_state.sha256', 'job', 'libraries')
 
 
 def legacy_train(record: dict) -> dict:
@@ -456,7 +467,7 @@ def same_recipe(mine: dict, reference: dict, excepted=()) -> tuple[list, list]:
     """(differences, unknown) of ``mine`` against ``reference``: every difference but the run's own (``RUN_PATHS``)
     and the ``excepted`` keys (``matches``); a difference where a record from before manifests (``schema`` 0) has
     nothing to say (the part it lists in ``unknown``, or a field it never recorded) is unknown, not a difference, and so
-    are the fitted tables of a record from before they were recorded (``TABLES_SCHEMA``)."""
+    are the parts a record was made too early to hold (``SINCE``: the fitted tables, the libraries)."""
     differences, unknown = [], []
     for entry in diff({k: v for k, v in mine.items() if k != 'unknown'},
                       {k: v for k, v in reference.items() if k != 'unknown'}):
@@ -466,7 +477,7 @@ def same_recipe(mine: dict, reference: dict, excepted=()) -> tuple[list, list]:
         silent = [side for side, value in (('mine', mine), ('reference', reference)) if value.get('schema') == 0 and (
             any(path == p or path.startswith(p + '.') for p in value.get('unknown') or ())
             or entry['a' if side == 'mine' else 'b'] is None)
-            or value.get('schema', SCHEMA) < TABLES_SCHEMA and matches(path, 'tables')]
+            or any(value.get('schema', SCHEMA) < since and matches(path, part) for part, since in SINCE.items())]
         (unknown if silent else differences).append(entry)
     return differences, unknown
 

@@ -627,7 +627,9 @@ Other agents can skip this section: these rules are the lead's own duties.
     (`max-suites`), and above load 45 (`busy-load`) they wait for the load, never more than 15 minutes; nice 10 and
     `CARGO_BUILD_JOBS=4`. Every build and every suite goes through them (`--timeout 60m` replaces `timeout 3600`).
   - `triforce job setup BRANCH [--from main]`: the worktree `../triforce-<branch>` with `roms` and `trajectories` linked
-    (never `models`: a worktree's runs and pointers are its own), its venv and its build.
+    (never `models`: a worktree's runs and pointers are its own), its venv with exactly `uv.lock`'s libraries and its
+    build. A start whose lock is behind its `pyproject.toml` is refused; `--frozen-lock` installs it as it stands (the
+    tags before 2.0.2.0).
   - `triforce job history [--since 24h] [--agent A] [--metrics] [--json]`: **every job's row is kept for good** (the
     owner, Nov 23): when it queued, started and ended, its place, estimate, exit and command.
   - **Every training's steps a second is on record, and SLOW is reported at once** (the owner, Nov 25: "I want the
@@ -769,9 +771,13 @@ Other agents can skip this section: these rules are the lead's own duties.
 
 ## Environment
 
-- Setup (README "Getting started"): `uv venv --python 3.12 .venv`, then `uv pip install --python .venv/bin/python -e
-  '.[dev]'` (pytest, pytest-xdist, pyyaml, PySide6, pygame). Python 3.12; RTX 4090, 10 cores / 20 threads. ROM at
-  `roms/zelda.nes`, `$TRIFORCE_ROM` or the shared store's `rom/zelda.nes`; `triforce job setup BRANCH` makes a
+- Setup (README "Getting started"): `uv venv --python 3.12 .venv`, then `uv sync --locked --inexact
+  --no-install-project --extra dev` (exactly `uv.lock`'s libraries, pytest and PySide6 among them; never `uv pip install
+  -e`, which takes the newest of each) and maturin's build. **Every checkout runs the lock's torch, numpy and CUDA
+  libraries** (Dec 26: another version's probabilities differ in their last bits): a venv that doesn't is the note
+  `libraries` at job starts and in `triforce job doctor`, a manifest records them, and a new version comes in by a
+  commit of the lock (`uv lock --upgrade-package`), never into one venv. Python 3.12; RTX 4090, 10 cores / 20 threads.
+  ROM at `roms/zelda.nes`, `$TRIFORCE_ROM` or the shared store's `rom/zelda.nes`; `triforce job setup BRANCH` makes a
   worktree that reads the store. After changing
   any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`, niced; then
   the video's module `trivideo` in `video/py`, which zelda-map's room pictures and `video/`'s tools need; then
