@@ -5,8 +5,8 @@
   "route": "d3first",
   "fitted": "2026-12-26",
   "code": {
-   "commit": "08c74e0624c1b415deb7ec695952c3e83107dd5a",
-   "describe": "v2.0.6.1-32-g08c74e06",
+   "commit": "090fe61803e7c6fca95d078eb0ce41a506871503",
+   "describe": "v2.0.6.1-41-g090fe618-dirty",
    "version": "2.0.6.1"
   },
   "chains": [
@@ -38,7 +38,7 @@
   "identity": {
    "route": "d3first",
    "route_steps_sha256": "6533cd4fac4835cde589c9277805667afc5968a4bea4b5e45b03a8f4dfbc83f5",
-   "entry_states_sha256": "698681e5c31829597d41e6b22b7c33f66dbcf9a2d88f9f2d50cba54fbc66146d",
+   "entry_states_sha256": "087791e162609141eb9de918cd4d7d9044c7b7690e8d5700409a6601de561457",
    "tfzstate": 7
   },
   "arrivals": 758535,

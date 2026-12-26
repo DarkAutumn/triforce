@@ -102,10 +102,14 @@ def route_identity(route: str) -> str:
     return hashlib.sha256(json.dumps(steps).encode()).hexdigest()
 
 
-def walk_identity(states_dir=None) -> str:
-    """The walk the checkout's start states were made by: the SHA-256 of ``entry_states.json`` ('' without one)."""
+def walk_identity(route: str, states_dir=None) -> str:
+    """The walk ``route``'s start states were made by: the SHA-256 of its entries in ``entry_states.json`` ('' without
+    any). Another route's walk changes nothing here: the 100% route's landing made any%'s harvest and table stale
+    while the whole file was the identity (Dec 26)."""
     path = Path(states_dir or paths.STATES_DIR) / 'entry_states.json'
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ''
+    entries = json.loads(path.read_bytes()) if path.is_file() else []
+    own = sorted((e for e in entries if e.get('route') == route), key=lambda e: e['file'])
+    return hashlib.sha256(json.dumps(own, sort_keys=True).encode()).hexdigest() if own else ''
 
 
 def state_format(data: bytes) -> Optional[int]:
@@ -119,10 +123,10 @@ def identity(route: str, states_dir=None) -> dict:
     same machine (a version 6 start state on version 7 code), so a harvest made by this code stands beside them, and
     one made by code writing another format is refused."""
     return {'route': route, 'route_steps_sha256': route_identity(route),
-            'entry_states_sha256': walk_identity(states_dir), 'tfzstate': _native.STATE_VERSION}
+            'entry_states_sha256': walk_identity(route, states_dir), 'tfzstate': _native.STATE_VERSION}
 
 
-IDENTITY_WORDS = {'route_steps_sha256': "the route's steps", 'entry_states_sha256': 'the walk (entry_states.json)',
+IDENTITY_WORDS = {'route_steps_sha256': "the route's steps", 'entry_states_sha256': "the route's walk (entry_states.json)",
                   'tfzstate': 'the state file format'}
 
 

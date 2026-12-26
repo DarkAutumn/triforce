@@ -1262,9 +1262,9 @@ visit's choices kept; `--data demos=261219-gen14`.
 
 **2.1.0.0's data** (Dec 26), all of it from 2.0.6.1's official games on seeds 40000-42999 (43000-44999 are held out,
 `scripts/training_set.py`). None of the snapshots is the store's current one: the tracks are pinned in
-`triforce/data_pins.yaml`, a launch names the other two (`--data harvested=261226-gen8h --data demos=261226-gen16`):
+`triforce/data_pins.yaml`, a launch names the other two (`--data harvested=261226-gen8h2 --data demos=261226-gen16`):
 
-- `harvested/261226-gen8h`: 79,772 arrivals at 266 doors. They were played on the console's first timing and checked
+- `harvested/261226-gen8h2`: 79,772 arrivals at 266 doors. They were played on the console's first timing and checked
   against the walk of the second.
 - `demos/261226-gen16`: 150 qualifying visits a route step, rewritten, with 0x31's wrap and 9x10's push by script.
 - `trajectories/261226-gen16`: `261219-gen15d` with 159 of its 219 stale plain tracks explored again from the new walk. A

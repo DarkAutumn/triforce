@@ -381,10 +381,23 @@ def test_a_door_is_named_as_its_start_state_is_and_the_route_has_one_identity():
         named = _native.state_name(f"{arrivals.door_of_step(step)}_0")
         assert named == (step['level'], step['room'], step['in_cave'], step['entry'], step['visit']), step['index']
     assert arrivals.route_identity(ROUTE) == arrivals.route_identity(ROUTE) != arrivals.route_identity('d2first')
-    assert len(arrivals.walk_identity(REPO_STATES_DIR)) == 64 and arrivals.walk_identity(REPO_STATES_DIR / 'x') == ''
+    assert len(arrivals.walk_identity(ROUTE, REPO_STATES_DIR)) == 64
+    assert arrivals.walk_identity(ROUTE, REPO_STATES_DIR / 'x') == ''
     assert arrivals.state_format(b'TFZSTATE\x06\x00rest') == 6
     assert arrivals.state_format(b'not a state') is None
     assert arrivals.stale({}, arrivals.identity(ROUTE)) == list(arrivals.IDENTITY_WORDS.values())
+
+
+def test_another_routes_walk_leaves_a_routes_harvest_and_table_as_they_are(tmp_path):
+    """Dec 26: the 100% route's walk landed and every any% training would have been refused its own harvest."""
+    entries = [{'file': 'd3first_1_0.state', 'route': ROUTE, 'steps': 5}, {'file': 'hundred_1_0.state', 'route': 'hundred'}]
+    manifest = tmp_path / 'entry_states.json'
+    manifest.write_text(json.dumps(entries), encoding='utf-8')
+    before = arrivals.walk_identity(ROUTE, tmp_path)
+    manifest.write_text(json.dumps([{**entries[1], 'steps': 9}, entries[0]]), encoding='utf-8')
+    assert arrivals.walk_identity(ROUTE, tmp_path) == before != ''
+    manifest.write_text(json.dumps([{**entries[0], 'steps': 6}, entries[1]]), encoding='utf-8')
+    assert arrivals.walk_identity(ROUTE, tmp_path) != before
 
 
 def test_a_lab_training_reads_the_snapshots_its_data_options_name(harvested, tmp_path, monkeypatch):
