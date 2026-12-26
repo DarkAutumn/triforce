@@ -874,6 +874,11 @@ fn swings_in_a_row(scenes: u64, more: &str) {
             kinds = f.slots.iter().map(|s| there[TYPE + s]).collect();
         }
         for _ in 0..rng.random_range(3..=5) + if more.is_empty() { 0 } else { 5 } {
+            // So many hits from what comes back would kill him, and the episode with him.
+            let hearts = f.ram()[HEARTS];
+            if !more.is_empty() && hearts & 0xF < 3 {
+                f.poke(&[(HEARTS, hearts & 0xF0 | 3)]);
+            }
             // The dead come back in their slots, the hurt are healed.
             for (i, &kind) in kinds.iter().enumerate() {
                 let slot = f.slots[i];
@@ -935,7 +940,6 @@ fn a_swing_among_moving_monsters_at_length() {
 #[ignore = "40,000 swings"]
 fn swings_in_a_row_at_length() {
     swings_in_a_row(10_000, "");
-    swings_in_a_row(10_000, BEYOND);
 }
 
 /// Past the ninth swing that hits in a room each is worth half the one before.

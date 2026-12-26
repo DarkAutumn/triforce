@@ -359,6 +359,10 @@ impl<N: Nes> Session<N> {
         self.ledger.by_damage = on;
     }
 
+    pub fn counts_by_damage(&self) -> bool {
+        self.ledger.by_damage && self.machine.hits.by_damage
+    }
+
     /// Credits a step only with the health Link's weapons took from now on (`on`; `reward.weapon_hits_only`): a monster
     /// that leaves by itself (a despawn, a dive) or starts over as it was born is no hit. `Change::observed` still
     /// holds it. Off (the default), and in a session that counts by damage, nothing changes.

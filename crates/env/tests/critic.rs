@@ -4243,6 +4243,24 @@ fn the_bomb_price_takes_the_packs_out_of_the_left_drop_penalty() {
     }
 }
 
+/// `reward.swing_damage_with_rod`: without the rod the critic is the task's as if it named neither the pay by damage nor
+/// the decay by health; with it the terms that pay a swing's hit otherwise are out.
+#[test]
+fn before_the_rod_the_tasks_own_hit_terms_pay() {
+    let mut config = (*common::game_data().specialist("goriya").unwrap()).clone();
+    config.reward.orbiter_hit = 0.5;
+    let plain = GameplayCritic::for_config(&config).unwrap();
+    config.reward.swing_damage = 0.0625;
+    config.reward.burn_in_reach = Some(1.0);
+    config.reward.swing_damage_with_rod = true;
+    config.reward.decay_beyond_health = true;
+    let at = |rod: u8| GameplayCritic::for_state(&config, &Ram::new().with(Var::MagicRod, rod).view()).unwrap();
+    let hit_terms = |c: &GameplayCritic| [c.beam_kill_reward, c.beam_timed_reward, c.beam_unfired_penalty, c.orbiter_hit];
+    assert!(hit_terms(&plain).iter().all(|&v| v > 0.0));
+    assert_eq!((hit_terms(&at(0)), at(0).pays_by_damage(), at(0).fights.is_some()), (hit_terms(&plain), false, false));
+    assert_eq!((hit_terms(&at(1)), at(1).pays_by_damage(), at(1).fights.is_some()), ([0.0; 4], true, true));
+}
+
 /// `reward.weapon_bomb_miss` (Manhandla's task, 0.25): a bomb that hurt nothing in a `bomb_weapon` room costs it beside
 /// `penalty-bomb-used`, 0.50 in all, whatever the route needs ahead; one that hurt something costs its use alone; a bomb
 /// in any other room keeps the route's price.

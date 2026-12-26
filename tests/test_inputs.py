@@ -650,13 +650,13 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         assert all('100% game' in draws['reasons'][key] for key in ('chain_hp', 'chain_bombs')), family
         assert {key for key in draws.keys() | their_draws.keys() if draws.get(key) != their_draws.get(key)} \
             <= {'chain_hp', 'chain_bombs', 'reasons'}, family
-        # The reward: the heart price off (it reads a table); a swing paid by its damage alone, sword and wand alike
-        # (docs/wand-swing-study.md 7), so no term for its range or for Patra's orbiters; every other term d3first's.
+        # The reward: the heart price off (it reads a table); a swing paid by its damage where he holds the rod
+        # (docs/wand-swing-study.md 7; trial T6), by d3first's own terms before it; every other term d3first's.
         price = own['reward']['heart_value']
         assert (price.get('exit', False), price.get('potential', 0), price.get('min_per_heart', 0)) == (False, 0, 0)
-        assert (own['reward']['swing_damage'], own['reward']['burn_in_reach']) == (0.0625, 1.0), family
-        swing = {'heart_value', 'swing_damage', 'burn_in_reach', *route_tasks.SWING_TERMS}
-        assert not any(own['reward'].get(key) for key in route_tasks.SWING_TERMS), family
+        assert {key: own['reward'][key] for key in route_tasks.SWING_PAY} == {
+            'swing_damage': 0.0625, 'burn_in_reach': 1, 'swing_damage_with_rod': True, 'decay_beyond_health': True}, family
+        swing = {'heart_value', *route_tasks.SWING_PAY}
         assert {key: value for key, value in own['reward'].items() if key not in swing} \
             == {key: value for key, value in theirs['reward'].items() if key not in swing}, family
         # The rooms: each tagged with the family on the route's own map, every room of the route's steps of the

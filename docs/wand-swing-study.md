@@ -466,7 +466,7 @@ games, a hit at 0.25 with any sword, the decay as it was before Patra's and the 
 Digdogger's small ones, Manhandla's hands and Gleeok's heads count as bosses and never decayed. In the ordinary rooms the
 same thing happens today: the count is the same.
 
-**The decay by health** (`reward.decay_beyond_health`, off everywhere; `env::fight`). What the decay is for is monsters that
+**The decay by health** (`reward.decay_beyond_health`, in the 100% tasks alone; `env::fight`). What the decay is for is monsters that
 come back. With the setting it counts the health Link's weapons took in the room, by whatever weapon, and leaves the pay
 whole until that is all its monsters came in with. From there it is a half, and half of that again for every further hit
 of the sword he holds. So a finite fight is paid whole, however weak the sword.
@@ -490,6 +490,15 @@ of the sword he holds. So a finite fight is paid whole, however weak the sword.
   In units of health; a hit of that sword takes 4, so all that comes back is worth one hit at most there. A swing that
   starts just short of the budget is paid whole, so a wand swing through several monsters can go further over, once.
 
+- **Measured (Dec 26).** Over 10,000 rows of 8 to 10 swings at monsters set alive again between them, 6 rows are paid otherwise
+  than what was taken, by 0.6 units at the most; with the old decay it is 9 of the same rows, so it is the monsters brought
+  back under a shot in flight, not the decay. Over 150 of 2.0.6.1's games the pay by damage with this decay changes 95,224 of 575,567 steps
+  (16.5%); 7x1b gains most, 3.8 a game, then 4x13 3.5 and 5x05 2.4.
+- **Trial T6 (Dec 26):** any%'s Goriyas, all with the wooden sword, trained on from one network by damage with this decay and on
+  the settled pay, two seeds. Hits a visit, damage less settled, summed over 18 doors: +0.48 ± 0.09 and +0.28 ± 0.09; time turned round between
+  the seeds. Any% stays on the settled pay, and the 100% tasks pay by damage only from the magic rod on
+  (`reward.swing_damage_with_rod`), where he has sword, wand and split to choose from.
+
 ## 7. Decided (the owner and the lead, Dec 25)
 
 1. **The unit is 0.0625 with the magic sword,** and a full hit pays 0.25 with any (5.1; the lead, after PreFacts' 150 games).
@@ -510,7 +519,7 @@ of the sword he holds. So a finite fight is paid whole, however weak the sword.
     next generation (6.3).
 
 **Open:** whether the fire keeps price C, which S19 leaves to choice (5.5); and when the 100% network trains, whether the
-item screen gets a price, asked for all B items at once, and whether its tasks take the decay by health (6.4).
+item screen gets a price, asked for all B items at once.
 
 ## 8. Stages 2 and 3
 
