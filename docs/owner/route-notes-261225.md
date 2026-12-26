@@ -25,3 +25,11 @@ using them allow us to skip 8x3f. How much faster is clearing 8x3f vs patra 1 (a
 vs not), etc. How much faster or slower do we clear blue lagoons without bombs (taking into account we can't always use 4) and stack that
 against the 'wrong exit' in blue lagoon 2 is always because we accidentally bombed the north wall and then accidentally walked through it
 while fighting."
+
+## How he plays the Blue Lagoons (the same evening)
+
+"I actually only bomb blue lagoon 2 if I think I'll catch 3+ in it. (Usually it's less but a real chance of catching 3+). Because the
+magic sword is so powerful, the main strategy is to fight in that top middle to try to get them to clump...hopefully never having to chase
+darknuts to the west side of the room, but you can't control that. Mostly you are trying to breeze through 8 with only 1 bomb spent, but
+picking up time with a single lucky blast catching 3-4 darknuts in 2 would be amazing. We are basically deciding between none at all and as
+it plays today."
