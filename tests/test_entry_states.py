@@ -776,6 +776,35 @@ def test_a_door_whose_step_changed_its_exit_waits_for_the_walk(tmp_path):
     assert pending({'exit': 'N'}) is None
 
 
+def test_a_walk_and_an_installed_route_are_of_one_console_timing(tmp_path):
+    """A walk is not resumed on the other timing (its machine is carried from door to door), nor are doors of two
+    timings installed side by side. A record that names none is of ``V1``."""
+    here = native.ZCORE_TIMING
+    other = 'V2' if here == 'V1' else 'V1'
+
+    def record(folder, door, timing):
+        folder.mkdir(exist_ok=True)
+        name = f'd3first_{door}_0.state'
+        walk = {'commit': door, **({} if timing == 'V1' else {'timing': timing})}
+        entry_states.write_json_atomic(folder / 'walk.json', {
+            'route': 'd3first', 'current': door, 'walks': {door: walk},
+            'doors': {name: {'walk': door, 'route_step': 1, 'sha256': 'x'}}})
+        entry_states.write_json_atomic(folder / 'build.json', {'failed': []})
+        (folder / name).write_bytes(b'state')
+        return name
+
+    record(tmp_path / 'walk', '1_45w', other)
+    with pytest.raises(ValueError, match=f'was walked on a {other} console'):
+        entry_states.walk('d3first', str(tmp_path / 'walk'), 1, 1, start_step=1, source='carry/x.state')
+    states = tmp_path / 'states'
+    first = record(tmp_path / 'first', '1_44w', other)
+    entry_states.install(str(tmp_path / 'first'), str(states))
+    second = record(tmp_path / 'second', '1_43n', here)
+    with pytest.raises(RuntimeError, match='two timings'):
+        entry_states.install(str(tmp_path / 'second'), str(states), partial=True)
+    assert (states / first).is_file() and not (states / second).exists()
+
+
 def test_doors_after_a_crossing_the_route_changed_wait_for_the_walk(tmp_path):
     """2.0.5.0 (the owner, Dec 13: 1:0x44 crossed without its kills): a door whose walk record says it was reached by a
     crossing (``clear`` of its ``from_step``) other than the route's now waits for the walk, and so does every door at

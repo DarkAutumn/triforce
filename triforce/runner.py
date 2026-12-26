@@ -1150,8 +1150,8 @@ class Runner:
     def provenance(self, route: Route) -> dict:
         """What plays ``route``: per policy its name, checkpoint, the run's own family and run id (the checkpoint's;
         a run linked into another family's folder keeps its own), ``ckpt.pt`` sha1, Rust network hash, act mode and
-        config hash; the specialists without a model; the route, start, end and step cap; the code version and the
-        game data hash (``replay``).  Stored with every chain result (``chain_summary``, ``eval-chain``'s
+        config hash; the specialists without a model; the route, start, end and step cap; the code version, the
+        console's timing and the game data hash (``replay``).  Stored with every chain result (``chain_summary``, ``eval-chain``'s
         ``<output>.meta.json``)."""
         policies = self.policies
         models = models_header(policies.names, policies.policies, policies.checkpoints, policies.modes(self.act))
@@ -1163,7 +1163,7 @@ class Runner:
             model['config_sha256'] = hashlib.sha256(config.to_json().encode()).hexdigest()
         return {**route_header(route), 'max_steps': self.max_steps, 'models': models,
                 'missing': dict(sorted(policies.missing.items())), 'version': __version__, 'code': code_version(),
-                'data': data_hash(), **self.limits}
+                'timing': _native.ZCORE_TIMING, 'data': data_hash(), **self.limits}
 
     def run_many(self, route: Route, seeds: Sequence[int],
                  on_result: Optional[Callable[[RunResult], None]] = None, record: Optional[dict] = None,

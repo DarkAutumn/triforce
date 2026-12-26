@@ -44,7 +44,9 @@ from .paths import ROOT
 
 SCHEMA = 4                  # 2 (Dec 25): a training's fitted tables (``tables``); 3 (Dec 26): libraries; 4: ``math``
 # The first schema whose records hold a part: an older record says nothing about it.
-SINCE = {'tables': 2, 'libraries': 3, 'math': 4}
+SINCE = {'tables': 2, 'libraries': 3}
+# What a record of schema 1 to 3 does not say and is known: PyTorch's defaults were in force.
+MATH_BEFORE = {'convolution_tf32': True, 'matmul_tf32': False}
 # What ``group`` sorts a difference into (``training``: a lab run's resolved PPO, auxiliary and teacher settings).
 GROUPS = ('code', 'libraries', 'math', 'task', 'data', 'networks', 'training', 'arguments')
 RUN_FIELDS = ('seeds', 'job', 'kind', 'schema', 'output')         # differ from run to run of one recipe
@@ -474,7 +476,10 @@ def same_recipe(mine: dict, reference: dict, excepted=()) -> tuple[list, list]:
     """(differences, unknown) of ``mine`` against ``reference``: every difference but the run's own (``RUN_PATHS``)
     and the ``excepted`` keys (``matches``); a difference where a record from before manifests (``schema`` 0) has
     nothing to say (the part it lists in ``unknown``, or a field it never recorded) is unknown, not a difference, and so
-    are the parts a record was made too early to hold (``SINCE``: the fitted tables, the libraries, the math)."""
+    are the parts a record was made too early to hold (``SINCE``: the fitted tables, the libraries).
+    The math of a record before schema 4 is known (``MATH_BEFORE``): TF32 was on."""
+    mine, reference = ({'math': MATH_BEFORE, **record} if 0 < record.get('schema', SCHEMA) < 4 else record
+                       for record in (mine, reference))
     differences, unknown = [], []
     for entry in diff({k: v for k, v in mine.items() if k != 'unknown'},
                       {k: v for k, v in reference.items() if k != 'unknown'}):

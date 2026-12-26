@@ -11,11 +11,12 @@ use env::curriculum::{Curriculum, CurriculumSpec, StuckRule};
 use env::specialist_env::{EnvOptions, EnvSnapshot, SpecialistEnv, StepInfo};
 use numpy::PyArray1;
 use parking_lot::Mutex;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use zcore::{MachineState, ZCore};
+use zcore::{MachineState, Timing, ZCore};
 use zelda::swing_check::{Judgement, SwingTry};
 
 /// Backward-curriculum settings (`curriculum.CurriculumSpec`): `trajectories` is one specialist's explore
@@ -188,11 +189,12 @@ impl PyEnv {
     /// or banked kills: `EnvOptions::exact_starts`), so a recording's decisions replayed from a state it cut play as
     /// recorded (the 7x1b scout's rescoring of 2.0.2.0's visits). The config's `ram_randomization` still applies
     /// (hearts, bombs, room values, the drop state; `forced_drops`' bomb drop and planted clock): a caller wanting the
-    /// file's RAM as saved clears it, as the scout's rescoring did (FableRules82 P3).
+    /// file's RAM as saved clears it, as the scout's rescoring did (FableRules82 P3). `timing` (`'V1'`, `'V2'`): the
+    /// console it plays on, for the recorded actions of a game of that one; by default the process's.
     #[new]
     #[pyo3(signature = (config, start_state=None, strict_actions=true, curriculum=None,
                         seed=0, states_dir=None, render=false, explicit_starts=false,
-                        staged_kills=false, forced_drops=false, track_visits=false, exact_starts=false))]
+                        staged_kills=false, forced_drops=false, track_visits=false, exact_starts=false, timing=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -208,7 +210,13 @@ impl PyEnv {
         forced_drops: bool,
         track_visits: bool,
         exact_starts: bool,
+        timing: Option<&str>,
     ) -> PyResult<Self> {
+        let timing = match timing {
+            None => Timing::default(),
+            Some(name) => Timing::from_name(name)
+                .ok_or_else(|| PyValueError::new_err(format!("no console timing {name:?} (V1, V2)")))?,
+        };
         let config = extract_config(py, config)?;
         let rom = context::rom(py)?;
         let data = context::data(py, states_dir.as_deref())?;
@@ -229,7 +237,7 @@ impl PyEnv {
             natural_items: false,
         };
         let store = TfzStore::new(&data, rom.clone());
-        let mut env = SpecialistEnv::new(config.clone(), data, ZCore::power_on(rom), store, opts)
+        let mut env = SpecialistEnv::new(config.clone(), data, ZCore::power_on_as(rom, timing), store, opts)
             .map_err(env_err)?;
         env.session_mut().set_render(render);
         Ok(PyEnv {

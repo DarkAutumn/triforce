@@ -73,7 +73,7 @@ def write(name: str, row: dict, replay: dict, notes: dict) -> None:
     case = {'row': {**row, 'state': {**row['state'], 'path': f'{name}.state'}},
             'replay': {'frames': [int(f) for f in replay['frames'][lo:hi]],
                        'actions': [[int(x) for x in a] for a in replay['actions'][lo:hi]],
-                       'table': replay['table'], 'visits': visits},
+                       'table': replay['table'], 'timing': replay['timing'], 'visits': visits},
             **notes}
     (HERE / f'{name}.json').write_text(json.dumps(case, indent=1) + '\n')
     print(f"{name}: {row['set']} seed {row['seed']} step {row['step']} {row['room']}: {notes}", flush=True)

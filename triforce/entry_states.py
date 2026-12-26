@@ -1139,6 +1139,8 @@ def install(staged: str, states_dir: str = STATES_DIR, partial: bool = False) ->
     if record['failed'] and not partial:
         raise RuntimeError(f"{staged}: the build failed at {', '.join(record['failed'])}; --partial installs the "
                            "states it wrote anyway")
+    if os.path.exists(os.path.join(staged, WALK_RECORD)):
+        _merged_walk(staged, states_dir)        # refused before a file is copied
     staged_manifest = read_manifest(staged)
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(staged, '*.state')))
     os.makedirs(states_dir, exist_ok=True)
@@ -1167,29 +1169,41 @@ def read_walk_record(namespace: str, states_dir: str = STATES_DIR) -> Optional[d
         return json.load(file)
 
 
-def _install_walk(staged: str, states_dir: str, partial: bool):
-    """``install``'s part for a walk (round 44): its record merged into ``<ns>_walk.json`` (a door from this build
-    replaces the door of that name; a walk no door names any more is dropped) and, unless ``partial``, the route's
-    other states removed: what remains is one state per door, each from a walk the record names.  A door of an
-    earlier walk whose name is no step of the route any more (2.0.3.0: ``pending_walk``'s ``retired``) leaves the
-    record with its file and manifest entry, on a segment's install too."""
+def _merged_walk(staged: str, states_dir: str) -> tuple:
+    """A staged walk's record merged into the installed one (a door from this build replaces the door of that name; a
+    walk no door names any more is dropped), and the doors whose name is no step of the route any more, left out of it.
+    Refuses walks of two console timings: a route's states come from one real walk."""
     with open(os.path.join(staged, WALK_RECORD), encoding='utf-8') as file:
         walked = walk_record_v2(json.load(file))
-    namespace = route_namespace(walked['route'])
-    old = read_walk_record(namespace, states_dir)
+    old = read_walk_record(route_namespace(walked['route']), states_dir)
     merged = walk_record_v2(old) if old is not None else {'route': walked['route'], 'walks': {}, 'doors': {}}
     merged['doors'].update(walked['doors'])
     steps = RouteIndex(walked['route']).by_name
     retired = sorted(name for name in merged['doors'] if state_label(name).rsplit('_', 1)[0] not in steps)
     for name in retired:
         del merged['doors'][name]
-        if os.path.exists(os.path.join(states_dir, name)):
-            os.remove(os.path.join(states_dir, name))
     merged['walks'].update(walked['walks'])
     used = {door['walk'] for door in merged['doors'].values()}
     merged['walks'] = {key: value for key, value in merged['walks'].items() if key in used}
+    timings = {walk.get('timing', 'V1') for walk in merged['walks'].values()}
+    if len(timings) > 1:
+        raise RuntimeError(f"{staged}: the installed doors it leaves and its own were walked on consoles of two "
+                           f"timings ({', '.join(sorted(timings))}): install the whole route's walk")
     merged.pop('current', None)
     merged['hearts'] = walked.get('hearts', merged.get('hearts'))
+    return merged, retired
+
+
+def _install_walk(staged: str, states_dir: str, partial: bool):
+    """``install``'s part for a walk (round 44): its record merged into ``<ns>_walk.json`` (``_merged_walk``) and,
+    unless ``partial``, the route's other states removed: what remains is one state per door, each from a walk the
+    record names.  A door of an earlier walk whose name is no step of the route any more (2.0.3.0: ``pending_walk``'s
+    ``retired``) leaves the record with its file and manifest entry, on a segment's install too."""
+    merged, retired = _merged_walk(staged, states_dir)
+    namespace = route_namespace(merged['route'])
+    for name in retired:
+        if os.path.exists(os.path.join(states_dir, name)):
+            os.remove(os.path.join(states_dir, name))
     write_json_atomic(walk_record_path(namespace, states_dir), merged, indent=1)
     manifest_path = os.path.join(states_dir, MANIFEST)
 

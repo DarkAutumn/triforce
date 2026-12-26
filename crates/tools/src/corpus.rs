@@ -5,7 +5,8 @@
 //! - `corpus/states/<origin>.tfzstate` — the start states of the chain-run movies.
 //! - `corpus/manifest.toml` — `[[movie]]` entries rebuilt by `tf corpus sync`.
 //! - `corpus/golden/<name>.tfgolden` — committed zcore goldens (all 11 domains) for the movies tagged
-//!   `short`: the reference a fresh clone diffs against (`tf ladder-diff`).
+//!   `short`: the reference a fresh clone diffs against (`tf ladder-diff`); `corpus/golden_v1/`, the console's first
+//!   timing's.
 //!
 //! `$TF_CORPUS` points every command at another corpus directory (tests).
 

@@ -353,6 +353,7 @@ tf ladder-golden -o target/ladder/hardware      # before the change: goldens of 
 # ... change zcore ...
 tf ladder-diff target/ladder/hardware           # after: "0 of N movies diverge", or each movie's first bad frame
 tf ladder-diff                                  # the committed goldens of the seven short movies (corpus/golden/)
+TRIFORCE_ZCORE_TIMING=1 tf ladder-diff corpus/golden_v1   # and those of the console's first timing
 ```
 
 A change meant to be invisible (refactor, speed-up) must leave `ladder-diff` at 0. A deliberate behaviour change

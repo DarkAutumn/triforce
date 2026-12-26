@@ -952,7 +952,8 @@ def main(argv=None) -> Path:
     else:
         run = resume.record
         entry = {'iteration': start_iteration, 'steps': start_steps, 'job': recipe['job'],
-                 'commit': recipe['code']['commit'], 'seeds': recipe['seeds'], 'time': round(time.time(), 1),
+                 'commit': recipe['code']['commit'], 'timing': recipe['code']['timing'], 'math': recipe['math'],
+                 'seeds': recipe['seeds'], 'time': round(time.time(), 1),
                  # What --except let this resume change from the recorded recipe (``manifest.same_recipe``'s
                  # differences, all excepted once ``check_same`` passed): the rest trains under these.
                  'except': list(args.except_),

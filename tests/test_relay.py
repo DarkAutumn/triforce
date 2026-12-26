@@ -93,6 +93,19 @@ def test_a_leg_ends_where_a_dungeon_does():
     assert all(a[1] == b[0] for a, b in zip(found, found[1:]))
 
 
+def test_a_relay_goes_on_and_is_harvested_on_its_own_timing_alone(folder, tmp_path):
+    here = relay._native.ZCORE_TIMING
+    assert folder.state['timing'] == here
+    folder.check_timing()
+    other = 'V2' if here == 'V1' else 'V1'
+    folder.state['timing'] = other
+    folder.save()
+    with pytest.raises(relay.RelayError, match=f'timing {other}, this process plays {here}'):
+        folder.go(1.0, 1)
+    with pytest.raises(relay.RelayError, match=f'timing {other}, this process plays {here}'):
+        folder.harvest(tmp_path / 'out')
+
+
 def test_every_finisher_is_a_parent_equally_often(folder):
     assert played(folder, first(0.3))['name'] == 'leg1'
     second = folder.next_piece()

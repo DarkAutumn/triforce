@@ -48,6 +48,8 @@ pub struct Recorder {
     cheat_items: usize,
     /// META names the wand's forms ([`Recorder::name_wand_forms`]).
     wand: bool,
+    /// The console's timing META names ([`Recorder::name_timing`]); None: this process's.
+    timing: Option<&'static str>,
     states: Stream,
     events: Stream,
     rewards: Stream,
@@ -118,6 +120,7 @@ impl Recorder {
             loads: 0,
             cheat_items: crate::format::EVERY_ROUTE_CHEAT_ITEMS,
             wand: false,
+            timing: None,
         }
     }
 
@@ -228,6 +231,11 @@ impl Recorder {
     /// four forms ([`actions::WAND_FORMS`]). Without it a replay is what it was before they existed.
     pub fn name_wand_forms(&mut self) {
         self.wand = true;
+    }
+
+    /// The run plays on a console of `timing` (`zcore::Timing::name`), not on one of this process's.
+    pub fn name_timing(&mut self, timing: &'static str) {
+        self.timing = Some(timing);
     }
 
     pub fn event(&mut self, event: Event) {
@@ -391,10 +399,9 @@ impl Recorder {
         }
         meta.insert("actions".into(), actions_meta(self.distribution.unwrap_or(actions::DISTRIBUTION), self.wand));
         meta.extend(std::mem::take(&mut self.meta));
-        // The console a run from power on needs again: this process's, as every one that is recorded
-        // (`ZCore::power_on`; only the player powers another on).
+        // The console a run from power on needs again.
         #[cfg(feature = "zcore")]
-        meta.insert("timing".into(), json!(zcore::Timing::default().name()));
+        meta.insert("timing".into(), json!(self.timing.unwrap_or(zcore::Timing::default().name())));
         let meta = serde_json::to_vec(&Value::Object(meta)).expect("JSON serializes");
 
         let mut runs = Runs::default();

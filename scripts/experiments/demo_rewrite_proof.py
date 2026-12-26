@@ -103,7 +103,8 @@ def after_replay(row: dict, replay: dict, game, actions: list, frames: int) -> b
     with tempfile.TemporaryDirectory() as links:
         lo = int(np.searchsorted(replay['frames'], row['frame_in']))
         link = V.visit_start(row, 'd3first', int(replay['frames'][lo]), game, Path(links), replay['set_dir'])
-        env, _ = V.reset_visit(row, 'd3first', link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
+        env, _ = V.reset_visit(row, 'd3first', link, bool(replay['visits'][row['index']].get('clips_allowed', True)),
+                                 replay['timing'])
         start = bytes(env.snapshot().state_file())
         env.record_inputs(True)
         info = {}

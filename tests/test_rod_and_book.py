@@ -143,7 +143,7 @@ def test_in_a_chain_and_in_its_replay_the_item_s_column_turns_on_with_the_item(d
         with _native.EnvPool(cellar, num_envs=1, threads=1, seed=0,
                              record=record_options(meta('chain', [], route=ROUTE))) as pool:
             assert pool.wand
-            start = demo_env('equipment-room', ROUTE)
+            start = demo_env('equipment-room', ROUTE, _native.ZCORE_TIMING)
             room = int(start.reset(seed=0, options={'start_state': str(REPO_STATES_DIR / f'{door}.state')})[0]['room_id'][0])
             other = Server(device='cpu').policy(Walker(item, room))
             with pytest.raises(ValueError, match="the pool's observations have the wand's keys"):
@@ -171,7 +171,7 @@ def test_in_a_chain_and_in_its_replay_the_item_s_column_turns_on_with_the_item(d
     rows = np.flatnonzero(~in_cellar)
     state = tmp_path / f"{after.rsplit('_', 1)[0]}_h0_0.state"
     state.write_bytes(game.state_at(int(decisions['frame'][rows[0]]) - START_LEAD))
-    env = demo_env(family, ROUTE)
+    env = demo_env(family, ROUTE, _native.ZCORE_TIMING)
     obs, _ = env.reset(seed=0, options={'start_state': str(state)})
     compared = 0
     for row in rows:

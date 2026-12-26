@@ -777,8 +777,9 @@ Other agents can skip this section: these rules are the lead's own duties.
 - **The console's timing: `V2` is every default since 2.1.0.0** (Dec 26; `zcore::Timing`,
   `TRIFORCE_ZCORE_TIMING=1|2`; docs/architecture.md, "The console's timing"). `V2` starts and runs as MesenCE 2.2.1, so
   a run plays there as the plain movie it is (`tf replay to-mmo`). A replay names its timing (version 9; older ones are
-  `V1`) and plays on that console; a state holds none. A tool that plays the recorded actions of 2.0.6.1's or older games
-  through today's env needs `TRIFORCE_ZCORE_TIMING=1`. A change to a chip is judged on both timings and both engines.
+  `V1`) and plays on that console; a state holds none. A change to a chip is judged on both timings and both engines:
+  `corpus/golden/` is `V2`'s, `corpus/golden_v1/` `V1`'s, and a whole game's lag frames and end are Mesen's
+  (`corpus/replays/v9-mesen-2682.tfreplay`), never to be written anew.
 - **No TF32 anywhere** (the owner, Dec 26): `triforce/model.py` turns it off as it is imported, before any network is
   built; a manifest says so (`math`); `tests/test_full_precision.py` fails when it is on.
 - Tests: `triforce job test SUITE... --agent A --task T [--build] [--timeout 60m]`, the suites `python` (`pytest -q -n 8

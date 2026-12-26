@@ -255,6 +255,50 @@ fn the_committed_goldens_match_this_build() {
     assert!(stdout(&out).contains(&format!("0 of {} movies diverge", shorts.len())), "{}", stdout(&out));
 }
 
+/// The first timing keeps its own goldens, the seven of before the second was the default: recordings to 2.0.6.1 play
+/// on it.
+#[test]
+fn the_first_timings_goldens_match_this_build() {
+    if !have_rom() {
+        return;
+    }
+    let out = tf_command().env("TRIFORCE_ZCORE_TIMING", "1").args(["ladder-diff", "corpus/golden_v1"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}{}", stdout(&out), stderr(&out));
+    assert!(stdout(&out).contains("0 of 7 movies diverge"), "{}", stdout(&out));
+}
+
+/// The second timing's outside truth: a whole game that MesenCE 2.2.1 played from power on by the same buttons (Dec 26;
+/// docs/architecture.md, "Emulator verification"). Mesen had 1,202 lag frames, at these frames, and Link beside Zelda at
+/// frame 121,718.
+/// (Written from this emulator that day, when the two lists of lag frames were equal.) A failure means `V2` no longer plays
+/// as Mesen does: the numbers are not to be written anew.
+#[test]
+fn a_whole_game_lags_and_ends_as_on_mesen() {
+    if !have_rom() {
+        return;
+    }
+    let rom = Rom::from_ines(&test_rom::bytes().unwrap()).unwrap();
+    let replay = Replay::parse(std::fs::read(repo().join("corpus/replays/v9-mesen-2682.tfreplay")).unwrap()).unwrap();
+    let mut player = tfreplay::Player::open(rom, replay, &|_| Err(std::io::Error::other("no state files"))).unwrap();
+    assert_eq!(player.nes().timing(), zcore::Timing::V2);
+    // The game's own frame counter stands still in a frame that lags. A replay's frame n is Mesen's picture n.
+    let (mut lags, mut frame) = (Vec::<u32>::new(), 1);
+    player.step(false).unwrap();
+    let mut counter = player.nes().ram()[0x15];
+    while player.step(false).unwrap() {
+        frame += 1;
+        let now = player.nes().ram()[0x15];
+        if now == counter {
+            lags.push(frame);
+        }
+        counter = now;
+    }
+    let bytes: Vec<u8> = lags.iter().flat_map(|frame| frame.to_le_bytes()).collect();
+    assert_eq!((lags.len(), movie::digest8(&bytes)), (1202, 14_267_227_359_018_879_577));
+    // Level 9, room 0x32, the mode that begins beside her ($13), and not one frame sooner.
+    assert_eq!((frame, [0x10, 0xEB, 0x12].map(|at| player.nes().ram()[at])), (121_718, [0x09, 0x32, 0x13]));
+}
+
 /// `corpus check` measures coverage by replaying the movies: a corpus of only the short movies and
 /// one tagged `power-on-to-d2` that never gets there has no gameplay in Dungeons 2 and 3 and fails.
 #[test]
@@ -465,7 +509,8 @@ fn the_replay_corpus_still_verifies() {
         .collect();
     files.sort();
     for needed in ["golden-d2first-to-dungeon3-triforce", "v0-power-on", "v0-state", "golden-d2first-34-networks",
-                   "golden-d3first-51-networks", "golden-d3first-single-network", "v6-power-on-load", "v7-up-a-continue"] {
+                   "golden-d3first-51-networks", "golden-d3first-single-network", "v6-power-on-load", "v7-up-a-continue",
+                   "v9-mesen-2682"] {
         assert!(files.contains(&format!("corpus/replays/{needed}.tfreplay")), "{needed} is missing: {files:?}");
     }
     let out = tf(&["replay", "verify", "corpus/replays"]);         // the folder: every *.tfreplay in it
@@ -531,8 +576,7 @@ fn movie_import_refuses_a_replay_that_presses_controller_2() {
 }
 
 /// A power-on replay crosses to an `.fm2` and back with every frame of both controllers (the corpus's Up+A run) and
-/// ends in the same machine, on the console's timing it was recorded in (an `.fm2` names none); a RESET crosses too;
-/// TFMOVIEs cross both ways.
+/// ends in the same machine, on the console's timing it was recorded in; a RESET crosses too; TFMOVIEs cross both ways.
 #[test]
 fn fm2_movies_round_trip() {
     if !have_rom() {
@@ -540,7 +584,7 @@ fn fm2_movies_round_trip() {
     }
     let tmp = TempDir::new("fm2");
     let ok = |args: &[&str]| {
-        let out = tf_command().env("TRIFORCE_ZCORE_TIMING", "1").args(args).output().expect("tf runs");
+        let out = tf(args);
         assert_eq!(out.status.code(), Some(0), "{args:?}: {}{}", stdout(&out), stderr(&out));
     };
     let replay = |path: &Path| Replay::parse(std::fs::read(path).unwrap()).unwrap();
@@ -589,6 +633,9 @@ fn mmo_movies_are_of_the_second_timing() {
     let first = |args: &[&str]| tf_command().env("TRIFORCE_ZCORE_TIMING", "1").args(args).output().expect("tf runs");
     let ok = |out: Output| assert_eq!(out.status.code(), Some(0), "{}{}", stdout(&out), stderr(&out));
     ok(first(&["replay", "to-fm2", "corpus/replays/v7-up-a-continue.tfreplay", "-o", &tmp.arg("run.fm2")]));
+    // Its line that names the first timing taken out, it plays on the process's console, as another program's movie.
+    let text = std::fs::read_to_string(tmp.join("run.fm2")).unwrap().replace("comment zcore timing V1\n", "");
+    std::fs::write(tmp.join("run.fm2"), &text).unwrap();
     ok(second(&["replay", "from-fm2", &tmp.arg("run.fm2"), "-o", &tmp.arg("v2.tfreplay")]));
     ok(first(&["replay", "verify", &tmp.arg("v2.tfreplay")]));
     let out = first(&["replay", "info", &tmp.arg("v2.tfreplay")]);
@@ -604,7 +651,6 @@ fn mmo_movies_are_of_the_second_timing() {
         assert!(!tmp.join("refused.mmo").exists());
     }
 
-    let text = std::fs::read_to_string(tmp.join("run.fm2")).unwrap();
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let start = lines.iter().position(|l| l.starts_with('|')).unwrap();
     lines[start + 700].replace_range(1..2, "1");

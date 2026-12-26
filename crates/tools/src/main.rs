@@ -220,8 +220,7 @@ enum ReplayCmd {
     /// An FCEUX movie (`.fm2`, text) of our ROM from power on, played on zcore and written as a TFREPLAY (or, with
     /// an output named `*.tfmovie`, as a TFMOVIE, which has neither controller 2 nor RESET). Emulators boot a
     /// frame or so apart: a movie that goes wrong at once wants an input line added or taken away at its start.
-    /// An `.fm2` names no timing of the console: one made of a run of 2.0.6.1 or older (`to-fm2`) wants
-    /// `TRIFORCE_ZCORE_TIMING=1`.
+    /// It plays on the console timing `to-fm2` wrote into it, one of another program's on this process's.
     FromFm2 {
         file: PathBuf,
         #[arg(short, long)]

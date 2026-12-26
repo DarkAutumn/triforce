@@ -139,9 +139,9 @@ def check_output(output, provenance: Optional[dict], append: bool) -> Optional[d
         return None
     existing = json.loads(meta.read_text(encoding='utf-8'))
     batch = {k: v for k, v in provenance.items() if k not in BATCH_FIELDS}
-    if existing['provenance'] != batch:
-        differ = sorted(k for k in existing['provenance'].keys() | batch.keys()
-                        if existing['provenance'].get(k) != batch.get(k))
+    played = {'timing': 'V1', **existing['provenance']}         # a set from before the second timing names none
+    if played != batch:
+        differ = sorted(k for k in played.keys() | batch.keys() if played.get(k) != batch.get(k))
         raise RunnerError(f"--append: {output} was played by different inputs ({', '.join(differ)} differ; "
                           f"see {meta}); write a new --output")
     seeds = set(range(provenance['first_seed'], provenance['first_seed'] + provenance['runs']))

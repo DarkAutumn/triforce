@@ -1273,15 +1273,16 @@ def demos_file(door: str) -> str:
 _DEMO_ENVS: dict = {}
 
 
-def demo_env(family: str, route: str):
+def demo_env(family: str, route: str, timing: str):
     """The family's task on ``route`` as training plays it (``specialists/<route>/<family>.yaml``: its observation,
     mask and executor, the split swing as the task has it), but every reset loads its state exactly
     (``exact_starts``: no RNG, spawn, entry-rule or fresh-room draw) and draws no RAM (``ram_randomization`` off):
-    the machine the replay recorded, as it recorded it. One a process, reused."""
-    key = (family, route)
+    the machine the replay recorded, as it recorded it, on a console of its ``timing``: on the other a game's recorded
+    actions part from it at a sample fetch. One a process, reused."""
+    key = (family, route, timing)
     if key not in _DEMO_ENVS:
         _DEMO_ENVS[key] = _native.Env(demo_task(family, route).replace(ram_randomization={}), explicit_starts=True,
-                                      exact_starts=True)
+                                      exact_starts=True, timing=timing)
     return _DEMO_ENVS[key]
 
 
@@ -1360,10 +1361,10 @@ def visit_start(row: dict, route: str, first: int, game: GamePlayer, links: Path
     return link
 
 
-def reset_visit(row: dict, route: str, link: Path, clips_allowed: bool):
+def reset_visit(row: dict, route: str, link: Path, clips_allowed: bool, timing: str):
     """The visit's family env (``demo_env``) reset from ``link`` (``visit_start``): (env, first observation). Raises
     ``Dropped`` (``error``) when the env refuses it."""
-    env = demo_env(row['specialist'], route)
+    env = demo_env(row['specialist'], route, timing)
     env.set_clips_allowed(clips_allowed)
     try:
         obs, _ = env.reset(seed=0, options={'start_state': str(link)})
@@ -1397,7 +1398,8 @@ def play_recorded(row: dict, route: str, replay: dict, game: GamePlayer, links: 
         raise Dropped('record', f"{hi - lo} decisions in frames {row['frame_in']}-{row['frame_out']}, the record "
                                 f"{row['decisions']}")
     link = visit_start(row, route, int(frames[lo]), game, links, replay['set_dir'])
-    env, obs = reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
+    env, obs = reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)),
+                           replay['timing'])
     start = int(frames[lo])
     observations, actions = [], []
     info, ended = {}, False
@@ -1453,12 +1455,13 @@ def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: 
 
 def game_replay(set_dir, replay: str) -> tuple[dict, GamePlayer]:
     """A game's replay (``replay``: its path under the set's folder ``set_dir``) as ``play_recorded`` reads it (its
-    decisions' frames and actions, its action table, its visits' records) and its ``GamePlayer``."""
+    decisions' frames and actions, its action table, its visits' records, the console's timing it was recorded in) and
+    its ``GamePlayer``."""
     data = (Path(set_dir) / replay).read_bytes()
     parsed = _native.Replay(data)
     decisions = parsed.decisions()
     return ({'set_dir': Path(set_dir), 'frames': np.asarray(decisions['frame']), 'actions': decisions['action'],
-             'table': parsed.meta['actions'],
+             'table': parsed.meta['actions'], 'timing': parsed.meta.get('timing', 'V1'),
              'visits': [e['record'] for e in parsed.events() if e['type'] == 'visit']}, GamePlayer(data))
 
 

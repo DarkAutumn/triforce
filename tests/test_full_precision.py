@@ -1,8 +1,10 @@
 """Networks compute in full 32-bit floats on the card, never in TF32 (the owner, Dec 26; ``triforce/model.py``)."""
 import copy
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,14 +26,23 @@ def test_a_process_that_can_load_a_network_has_tf32_off():
     assert out.stdout.split() == ['False', 'False']
 
 
-def test_a_manifest_says_so_and_an_older_one_is_silent():
+def test_a_manifest_says_so_and_an_older_one_had_it_on():
     mine = manifest.build('train', arguments_={})
     assert mine['math'] == {'convolution_tf32': False, 'matmul_tf32': False}
     rough = {**mine, 'math': {**mine['math'], 'convolution_tf32': True}}
     assert [d['path'] for d in manifest.same_recipe(mine, rough)[0]] == ['math.convolution_tf32']
     older = {key: value for key, value in mine.items() if key != 'math'} | {'schema': 3}
     differences, unknown = manifest.same_recipe(mine, older)
-    assert not differences and {d['path'].split('.')[0] for d in unknown} == {'math'}
+    assert [(d['path'], d['a'], d['b']) for d in differences] == [('math.convolution_tf32', False, True)]
+    assert not unknown
+    assert manifest.same_recipe(mine, older, ['math']) == ([], [])
+
+
+def test_nothing_else_of_the_package_sets_it():
+    sets = re.compile(r'allow_tf32\s*=[^=]|set_float32_matmul_precision|fp32_precision')
+    package = Path(manifest.__file__).parent
+    assert {str(path.relative_to(package)) for path in package.rglob('*.py')
+            if sets.search(path.read_text(encoding='utf-8'))} == {'model.py'}
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs the GPU")

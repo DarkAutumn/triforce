@@ -152,7 +152,7 @@ class Relay:
         Path(root).mkdir(parents=True, exist_ok=True)
         write_json_atomic(Path(root) / RELAY, {
             'format': 1, 'route': route, 'model': model, 'runs': runs, 'code': code(), 'identity': identity(route),
-            'driver': driver, 'seconds': 0.0, 'finished': None,
+            'timing': _native.ZCORE_TIMING, 'driver': driver, 'seconds': 0.0, 'finished': None,
             'pieces': [{'name': 'leg1', 'kind': 'plain', 'from': first, 'to': last, 'after': None, 'at': None,
                         'walked': None, 'behind': None, 'first_seed': 0, 'runs': runs}]}, indent=1)
         return Relay(root)
@@ -169,6 +169,14 @@ class Relay:
 
     def save(self):
         write_json_atomic(self.root / RELAY, self.state, indent=1)
+
+    def check_timing(self):
+        """Refuses to go on, or to harvest, on another console timing than the relay's games were begun on: they would be
+        no unbroken game of either (a relay that names none: ``V1``'s)."""
+        begun = self.state.get('timing', 'V1')
+        if begun != _native.ZCORE_TIMING:
+            raise RelayError(f"{self.root} was begun on the console's timing {begun}, this process plays "
+                             f"{_native.ZCORE_TIMING}: TRIFORCE_ZCORE_TIMING={begun.removeprefix('V')}")
 
     def piece(self, name: str) -> dict:
         """The piece ``name``."""
@@ -447,6 +455,7 @@ class Relay:
         """Plays on for about ``minutes`` (whole batches, sized by the piece's rate so far); ``until``: no piece after
         this one is begun. A relay out of machine time is finished as it stands."""
         with self.clock() as (began, tick):
+            self.check_timing()
             if identity(self.route) != self.state['identity']:
                 raise RelayError(f"{self.root} was started on another route, walk or state format than this checkout's")
             if self.state['finished'] is None and self.state['seconds'] >= HOURS * 3600:
@@ -610,6 +619,7 @@ class Relay:
     def harvest(self, out, per_door: int = PER_DOOR) -> dict:
         """The arrivals of unbroken games as start states under ``out``, with the manifest a training checks
         (``triforce.arrivals``); at most ``per_door`` a door, each checked against today's route."""
+        self.check_timing()
         self.check_lineage()
         out = Path(out)
         if out.exists() and any(out.iterdir()):
@@ -657,6 +667,7 @@ class Relay:
         behind = self.check_lineage()
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
         return {'folder': self.root.name, 'driver': self.state['driver'], 'code': self.state['code'],
+                'timing': self.state.get('timing', 'V1'),
                 'identity': self.state['identity'], 'finished': self.state['finished'],
                 'pieces': [{**{key: piece[key] for key in ('name', 'kind', 'from', 'to', 'after', 'at', 'walked')},
                             'behind': behind[piece['name']], 'games': len(self.counted(piece)),

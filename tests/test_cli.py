@@ -181,6 +181,14 @@ def test_eval_chain_writes_provenance_and_appends_only_the_same_team(models_dir,
     # Another act mode is another team: refused even with --append.
     assert cli.main([*chain, '--runs', '1', '--first-seed', '5', '--append', '--act', 'argmax']) == 2
     assert 'models differ' in capsys.readouterr().err
+    # So is a set of games of the console's other timing; one that names none is the first's.
+    here = meta['provenance'].pop('timing')
+    other = {**meta, 'provenance': {**meta['provenance'], 'timing': 'V2' if here == 'V1' else 'V1'}}
+    for changed in [other] + ([meta] if here != 'V1' else []):
+        cli.meta_path(output).write_text(json.dumps(changed))
+        assert cli.main([*chain, '--runs', '1', '--first-seed', '5', '--append']) == 2
+        assert 'timing differ' in capsys.readouterr().err
+    cli.meta_path(output).write_text(json.dumps({**meta, 'provenance': {**meta['provenance'], 'timing': here}}))
     assert cli.main([*chain, '--runs', '1', '--first-seed', '1', '--append']) == 2
     assert 'seeds [1] are already in' in capsys.readouterr().err
     assert cli.main([*chain, '--runs', '1', '--first-seed', '5', '--append']) == 0

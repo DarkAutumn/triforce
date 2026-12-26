@@ -4796,25 +4796,24 @@ use, as the plain movie it is (`tf replay to-mmo`).
   is the same on `V2` and MesenCE 2.2.1, lag frame for lag frame. 2.0.6.0 wins as often on either: 882 and 880 of the
   same 1,000 seeds.
 
-**How 2.1.0.0 switched to `V2`** (Dec 26), and what a later change of the default asks for again:
+**How 2.1.0.0 switches to `V2`** (from Dec 26), and what a later change of the default asks for again:
 
 1. `Timing::default` names it: every console a process powers on is one, in training, chains, play and recordings.
 2. The power-on idle states: `python -m triforce.entry_states idle` wrote the 65 files of `power_on_v2/`.
 3. The start states: both walks anew, `d3first`'s and the 100% route's, each from power on, for the rule that a route's
-   states come from one real walk. Harvested states and tracks can stay as starts: a state holds no timing.
-   A state file doesn't say which console walked it; the walk's record does (`timing`; none: `V1`), and a walk is not
-   resumed on the other.
+   states come from one real walk (**to do**: the installed ones are `V1`'s until the walks land). Harvested states and tracks can stay as starts: a state holds no timing.
+   A state file doesn't say which console walked it; the walk's record does (`timing`; none: `V1`), a walk is not
+   resumed on the other, and doors of two timings are not installed side by side.
 4. The committed goldens (`corpus/golden/`) and the pinned digests of tests that power on: written anew, once, in the
    commit that turned the default. A TFMOVIE names no timing and plays on the process's console: each corpus movie was
-   looked at on `V2` (all 84 play the game they played on `V1`: of 1,226,472 frames 18 end with another byte in RAM, none a
+   looked at on `V2` (`scripts/experiments/timing_movies.py`: all 84 play the game they played on `V1`: of 1,226,472 frames 18 end with another byte in RAM, none a
    movie's last, and every movie ends on the same RAM).
 5. Tests that mean one timing name it; the others follow the default.
-6. Runs in flight: a chain begun on one timing is finished on it. A continuation on the other can't be joined to it.
+6. Runs in flight: a chain, a relay begun on one timing is finished on it. `eval-chain --append`, `relay go` and
+   `relay harvest` refuse the other (a set or relay that names none is of `V1`), `stitch` too.
 7. Nothing for old recordings: a replay of version 8 or older, or one that names `V1`, plays on a `V1` console. That needs
-   `V1`'s code for as long as they are to play. **Recorded actions are another matter:** a tool that plays a game's
-   actions again through today's env (`visit_index`, `demo_rewrite`) powers on the process's console, so give it
-   `TRIFORCE_ZCORE_TIMING=1` for games of 2.0.6.1 and older; else a visit whose sample fetches fall otherwise leaves the
-   recording and is dropped.
+   `V1`'s code for as long as they are to play. A tool that plays a game's recorded actions
+   again through today's env (`visit_index demos`, `demo_rewrite`) does it on the replay's console too (`Env(timing=...)`).
 8. The networks needed no training for it.
 
 The evidence for each rule, and where the chips and Mesen disagree: `~/zelda/movie-check.md`, "The Mesen difference,
@@ -4827,7 +4826,13 @@ explained".
 (scripts in `corpus/scripts/`, movies in `corpus/movies/`, `corpus/manifest.toml`); `ladder-golden [--short] -o DIR`
 writes `TFGOLDEN` digests of all 11 domains per frame and `ladder-diff [DIR]` replays each golden's movie and reports
 the first diverging frame and domains (no DIR: the committed `corpus/golden/` of the seven `short` movies); this
-self-diff is zcore's regression suite (README, "Emulator regression suite"). `trace MOVIE --frame K [--count N]`
+self-diff is zcore's regression suite (README, "Emulator regression suite"). The first timing keeps its own seven
+(`corpus/golden_v1/`, `TRIFORCE_ZCORE_TIMING=1 tf ladder-diff corpus/golden_v1`). **What ties the second to something
+outside zcore** is `corpus/replays/v9-mesen-2682.tfreplay`: the buttons of a whole uncheated game of 2.0.6.0 (seed
+2682) recorded on `V2`, which MesenCE 2.2.1 played from power on beside it: 1,202 lag frames at the same places, Link
+beside Zelda at frame 121,718 on both, the game's memory the same but in 9 frames where a byte was changing at the
+moment of looking (`~/zelda/research/movie-check/v2/mesen-proof.txt`, 22 such runs). A test holds the lag frames and
+the end (`a_whole_game_lags_and_ends_as_on_mesen`); they are Mesen's numbers, never to be written anew. `trace MOVIE --frame K [--count N]`
 prints every instruction of records K..K+N-1 for diffing two builds; `corpus {sync,check}` rebuilds the manifest
 and checks its frame counts, the 1M-frame total and the presence of a `power-on-to-d2` movie; `bench` reports
 frames/s with render on and off.
