@@ -940,7 +940,7 @@ Each stops the run before the queue gives it a place (exit 2), with what to chan
   refused as the arguments are read): use `-` or `_`;
 - a task with no `state_routes` and no `--state-route` (it would draw `d2first`'s states beside `d3first`'s):
   `--state-route d3first` (`--group` sets it), or `--all-routes` for a run meant to;
-- a task of a route without a fitted arrival table (the 100% route's: `inputs.check_route_tables`): fit it first;
+- a task of a route without a fitted arrival table or a reset rule (`inputs.check_route_tables`): build them first;
 - a task's `warm_start` (the lab never loads one: `--load` names the start, and the generation trains from scratch):
   set it to null, or `--allow-warm-start` to train without it;
 - tasks that set an `obs.` switch differently (one network reads one observation);

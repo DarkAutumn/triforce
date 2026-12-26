@@ -276,14 +276,12 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
     refit = 'doors' in table and (table.get('provenance') or {}).get('model') == GENERATION_MODEL
-    refused, awaited, untrainable = [], [], []
+    refused, awaited = [], []
     for path in task_files():
         config = load_specialist(str(path))
         if path.parent.name == 'hundred':
-            # The 100% route's tasks: no arrival table, no training (check_route_tables), states installed or not.
-            with pytest.raises(MissingInput, match='no arrival table, no training'):
-                check_task(config, REPO_STATES_DIR, None)
-            untrainable.append(path.name)
+            # The 100% route's tasks: the relay's table is there and its harvest a launch input; no track is yet.
+            check_task(config.replace(harvested_fraction=0.0), REPO_STATES_DIR, None)
             continue
         if config.arrivals_from == GENERATION_MODEL:
             # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this
@@ -314,7 +312,6 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     assert refit or (generation <= set(refused) and all(p.startswith(('d3first/', 'experiments/')) for p in refused))
     waiting = {f'd3first/{family}.yaml' for family in ('ow-ghini', 'ow-zora', 'wizzrobe')}
     assert set(awaited) <= waiting | {'experiments/heart-scale/wizzrobe-57.yaml'}, awaited
-    assert sorted(untrainable) == sorted(p.name for p in (ROOT / 'specialists' / 'hundred').glob('*.yaml'))
 
 
 # Round 40 (Tracks40): the seed states whose stale tracks left the generation's curricula and that the explorer did
@@ -812,15 +809,17 @@ def test_no_other_routes_task_draws_the_hundred_routes_states(tmp_path):
 
 def test_no_arrival_table_no_training(tmp_path, monkeypatch):
     """A task that draws a route's own states trains only once that namespace's arrival table exists
-    (`inputs.check_route_tables`, the first table check of `check_task`): the 100% route's `hundred` has none, so a
-    task naming `hundred` is refused whatever shares it draws; the bare names' and `d3first`'s tables exist, and
-    no task of theirs is stopped there."""
+    (`inputs.check_route_tables`, the first table check of `check_task`): without `hundred`'s a task naming it is refused
+    whatever shares it draws, and without its reset rule too; no task of the bare names or `d3first` is stopped."""
     require_rom()
     states = tmp_path / 'states'
     states.mkdir()
     for path in REPO_STATES_DIR.glob('d3first_5_*.state'):
         os.symlink(path, states / f"hundred_{path.name[len('d3first_'):]}")
-    assert not Path(chain_hp.table_path('hundred')).exists(), "the 100% route has a table: rewrite this test"
+    shipped = chain_hp.table_path
+    inputs.check_route_tables(load_specialist('darknut').replace(state_routes=['hundred']), str(states))
+    monkeypatch.setattr(chain_hp, 'table_path',
+                        lambda namespace: tmp_path / 'chain_hp.hundred.json' if namespace == 'hundred' else shipped(namespace))
     named = load_specialist('darknut').replace(state_routes=['hundred'])
     assert named.resolve_start_states(str(states))
     refusal = r"namespace 'hundred' and .*chain_hp\.hundred\.json is not there: no arrival table, no training"
@@ -834,6 +833,11 @@ def test_no_arrival_table_no_training(tmp_path, monkeypatch):
         with pytest.raises(MissingInput, match=refusal):
             inputs.check_route_tables(config, str(states), start)
     assert inputs.check_route_tables(d3first, str(states), 'd3first_3_59n_0') is None
+    # The table alone is not enough.
+    (tmp_path / 'chain_hp.hundred.json').write_text('{}')
+    with pytest.raises(MissingInput, match='entry_rule.hundred.json is not there: no reset rule, no training'):
+        inputs.check_route_tables(named, str(states))
+    (tmp_path / 'chain_hp.hundred.json').unlink()
     with pytest.raises(MissingInput, match=refusal):
         train.main(['--specialist', str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'), '--iterations', '1',
                     '--parallel', '1', '--no-curriculum', '--no-task-demos', '--models-dir', str(tmp_path), '--device', 'cpu',

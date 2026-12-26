@@ -572,6 +572,10 @@ The route's start states are `hundred_*` files in the one states folder, and onl
   every arrival goes back to power on. It holds 339 doors; the 15 of the plain way, which no clip game enters, are declared
   in it. The games were played on the console's first timing and the table and the harvest say so (`relay.timing: V1`); it
   was taken over onto the second timing's walk by `chain_hp --stamp`, for hearts and bombs on arrival don't depend on it.
+- **No reset rule, no training** either: `triforce/entry_rule.hundred.json`, the monster layouts a door may be entered with
+  (307 doors). In the dungeons they are every value the game's maps bring there (`scripts/experiments/r43_seeds.py reach
+  --harvest`), on the overworld those the relay's games and the walk brought (`harvested`); `python -m triforce.start_audit
+  --route hundred` reads every start against it.
 - **The audit** (`python -m triforce.entry_states audit [--route hundred]`) reads each route's own tasks for
   the states they configure, so a `hundred_*` state is no orphan.
 
