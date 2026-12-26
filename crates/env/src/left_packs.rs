@@ -4,7 +4,8 @@
 //! A dropped pack is **owed** from the first decision at which he can walk to it by the target rule's own reach test
 //! ([`walk_distance`]) with ticks enough for that walk and a margin; how long the walk is then is kept with it. It stays
 //! owed until he takes it, whether it still lies when he leaves or has gone by itself: waiting it out buys nothing, and
-//! walking away does not make it far. A pack he never could reach (behind water or a block) or that falls in the step he
+//! walking away does not make it far. One that goes by itself while the room is still to be fought for costs the price alone,
+//! never the room: nothing he does after it could win the room back. A pack he never could reach (behind water or a block) or that falls in the step he
 //! leaves by is not owed. Live monsters and traps are not read. What an owed pack costs as he leaves by the right exit
 //! goes by his own bombs then ([`LeftPacks::ends`], [`LeftPacks::priced`]).
 
@@ -12,7 +13,7 @@ use crate::objective::{packs_left, walk_distance};
 use zelda::Change;
 use zelda::enums::{MapLocation, item};
 use zelda::game::{GameView, Item};
-use zelda::objectives::Objective;
+use zelda::objectives::{Objective, ObjectiveKind};
 use zelda::room::Target;
 
 /// The most of his own bombs Link may hold for an owed pack to end the episode unless the task names another number
@@ -41,6 +42,8 @@ struct Pack {
     walk: i32,
     /// It went by itself.
     expired: bool,
+    /// It did so in a fight.
+    fought: bool,
 }
 
 /// The packs owed in the room Link is in. [`LeftPacks::step`] sees every step.
@@ -48,14 +51,15 @@ struct Pack {
 pub struct LeftPacks {
     rule: NarrowDrops,
     room: Option<MapLocation>,
-    /// His bombs at the last state seen, all and his own: a rise as a pack goes is a pack taken.
+    /// His bombs at the last state seen, all and his own, and the frames since.
     bombs: (i32, i32),
+    frames: f64,
     packs: Vec<Pack>,
 }
 
 impl LeftPacks {
     pub fn new(rule: NarrowDrops) -> LeftPacks {
-        LeftPacks { rule, room: None, bombs: (0, 0), packs: Vec::new() }
+        LeftPacks { rule, room: None, bombs: (0, 0), frames: 0.0, packs: Vec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -72,49 +76,59 @@ impl LeftPacks {
             self.room = Some(room);
             self.packs.clear();
         }
-        let took = bombs.0 > self.bombs.0 || bombs.1 > self.bombs.1;
+        let rose = bombs.0 > self.bombs.0 || bombs.1 > self.bombs.1;
+        let frames = std::mem::replace(&mut self.frames, f64::from(change.frames));
         self.bombs = bombs;
         self.packs.retain_mut(|pack| {
             if pack.expired {
                 return true;
             }
             let lies = |it: &&Item| it.id == item::BOMBS && it.index == pack.slot && it.timer <= pack.timer;
-            match state.items.iter().find(lies) {
-                Some(it) => pack.timer = it.timer,
-                None => pack.expired = true,
+            if let Some(it) = state.items.iter().find(lies) {
+                pack.timer = it.timer;
+                return true;
             }
-            !(pack.expired && took)
+            // Gone with life left it was taken, whatever his bag shows; in its last ticks only if his bombs rose.
+            if rose || f64::from(pack.timer) * FRAMES_PER_ITEM_TICK > frames {
+                return false;
+            }
+            (pack.expired, pack.fought) = (true, objective.kind == ObjectiveKind::Fight);
+            true
         });
         for it in packs_left(state, objective.own_bombs) {
             if self.packs.iter().any(|p| !p.expired && p.slot == it.index) {
                 continue;
             }
             if let Some(walk) = reach(state, objective, it) {
-                self.packs.push(Pack { slot: it.index, timer: it.timer, walk, expired: false });
+                self.packs.push(Pack { slot: it.index, timer: it.timer, walk, expired: false, fought: false });
             }
         }
+        // Taken on the way out: the one nearest him.
         if change.state.full_location() != room && change.state.bombs() > bombs.0 {
-            self.packs.retain(|p| p.expired);
+            let near = state.items.iter().filter(|it| self.packs.iter().any(|p| !p.expired && p.slot == it.index));
+            if let Some(slot) = near.min_by(|a, b| a.distance.total_cmp(&b.distance)).map(|it| it.index) {
+                self.packs.retain(|p| p.expired || p.slot != slot);
+            }
         }
     }
 
     /// Whether leaving the room now ends the episode.
     pub fn ends(&self) -> bool {
-        self.bombs.1 <= self.rule.bag && self.packs.iter().any(|p| !self.beyond(p))
+        self.bombs.1 <= self.rule.bag && self.packs.iter().any(|p| !self.lets_by(p))
     }
 
     /// The packs `drops_left_price` charges for if he leaves now: at one bomb more than the bag every one owed, below that
-    /// those that were beyond `far`.
+    /// those that were beyond `far` or went in a fight.
     pub fn priced(&self) -> usize {
         match self.bombs.1 - self.rule.bag {
-            ..=0 => self.packs.iter().filter(|p| self.beyond(p)).count(),
+            ..=0 => self.packs.iter().filter(|p| self.lets_by(p)).count(),
             1 => self.packs.len(),
             _ => 0,
         }
     }
 
-    fn beyond(&self, pack: &Pack) -> bool {
-        self.rule.far.is_some_and(|far| pack.walk > far)
+    fn lets_by(&self, pack: &Pack) -> bool {
+        pack.fought || self.rule.far.is_some_and(|far| pack.walk > far)
     }
 }
 

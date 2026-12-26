@@ -4099,6 +4099,11 @@ fn owed_config(far: Option<i32>) -> SpecialistConfig {
 
 /// `states` one after another (his own bombs with each), then out E: the last step's score.
 fn walked_out(config: &SpecialistConfig, states: &[(Ram, i32)]) -> env::rewards::Scored {
+    walked_out_after(config, states, 0)
+}
+
+/// [`walked_out`] with a fight for the objective of the first `fight` states.
+fn walked_out_after(config: &SpecialistConfig, states: &[(Ram, i32)], fight: usize) -> env::rewards::Scored {
     let mut critic = GameplayCritic::for_config(config).unwrap();
     let mut ends = EndConditions::for_config(config);
     let held = |(ram, own): &(Ram, i32)| ram.with(Var::Bombs, *own as u8);
@@ -4107,7 +4112,9 @@ fn walked_out(config: &SpecialistConfig, states: &[(Ram, i32)]) -> env::rewards:
     for (i, before) in states.iter().enumerate() {
         let after = states.get(i + 1).unwrap_or(&out);
         let change = step(&held(before), &held(after), "MOVE E 8");
-        let (prev_objective, objective) = (bag_objective(before.1), bag_objective(after.1));
+        let kind = |i: usize| if i < fight { ObjectiveKind::Fight } else { bag_objective(0).kind };
+        let prev_objective = Objective { kind: kind(i), ..bag_objective(before.1) };
+        let objective = Objective { kind: kind(i + 1), ..bag_objective(after.1) };
         let c = Critique {
             change: &change,
             map: &MAP,
@@ -4157,20 +4164,54 @@ fn a_pack_is_judged_where_it_fell_not_at_the_door() {
     let left = Some(env::end_conditions::DROPS_LEFT);
     let won = Some(EXIT_CORRECT);
     for (case, states, ending, price) in [
-        ("waited out", vec![(lies(0xFF), 1), (lies(20), 1), (room.clone(), 1)], left, None),
-        ("waited out at 6", vec![(lies(0xFF), 6), (room.clone(), 6)], won, Some(-3.0)),
+        ("waited out", vec![(lies(0xFF), 1), (lies(2), 1), (room.clone(), 1)], left, None),
+        ("waited out at 6", vec![(lies(0xFF), 6), (lies(2), 6), (room.clone(), 6)], won, Some(-3.0)),
         ("walked away from", vec![(lies(0xFF), 1), (away(&lies(0xC0)), 1)], left, None),
         ("fell while he stood at the door", vec![(away(&room), 1), (away(&lies(0xFF)), 1)], won, Some(-3.0)),
         ("taken", vec![(lies(0xFF), 1), (room.clone(), 5)], won, None),
         ("taken in its last ticks", vec![(lies(0xFF), 1), (lies(2), 1), (room.clone(), 5)], won, None),
-        ("one gone, one taken", vec![(lies(0xFF), 1), (room.clone(), 1), (lies(0xFF), 1), (room.clone(), 5)], left, None),
+        ("one gone, one taken", vec![(lies(0xFF), 1), (lies(2), 1), (room.clone(), 1), (lies(0xFF), 1), (room.clone(), 5)], left, None),
         ("one gone, then the bag past the limit",
-            vec![(lies(0xFF), 3), (room.clone(), 3), (lies(0xFF), 3), (room.clone(), 7)], won, None),
-        ("a longer life in the same slot is another pack", vec![(lies(40), 1), (lies(0xFF), 5), (room.clone(), 5)], left, None),
+            vec![(lies(0xFF), 3), (lies(2), 3), (room.clone(), 3), (lies(0xFF), 3), (room.clone(), 7)], won, None),
+        ("taken with the bag full", vec![(lies(0xC0), 4), (room.clone(), 4)], won, None),
+        ("a longer life in the same slot is another pack", vec![(lies(40), 1), (lies(2), 1), (lies(0xFF), 1), (room.clone(), 5)], left, None),
     ] {
         let scored = walked_out(&config, &states);
         assert_eq!(scored.ending.as_deref(), ending, "{case}");
         assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{case}");
+    }
+}
+
+/// Two packs: one taken, inside the room or on the way out, leaves the other owed.
+#[test]
+fn one_pack_taken_of_two_leaves_the_other_owed() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let second = |ram: &Ram| {
+        let mut r = pack(ram, PACK_NEAR, 0xF0);
+        for table in [tables::OBJ_ID, tables::OBJ_STATUS, tables::ITEM_TIMER, tables::OBJ_POS_X, tables::OBJ_POS_Y] {
+            r.0[table.0 + 0xA] = r.0[table.0 + 0xB];
+        }
+        r.0[tables::OBJ_ID.0 + 0xB] = 0;
+        r
+    };
+    let both = pack(&second(&room), PACK_FAR, 0xF0);
+    let config = owed_config(None);
+    let left = Some(env::end_conditions::DROPS_LEFT);
+    assert_eq!(walked_out(&config, &[(both.clone(), 0), (second(&room), 4)]).ending.as_deref(), left);
+    assert_eq!(walked_out(&config, &[(both, 0), (second(&room), 4), (room, 8)]).ending.as_deref(), Some(EXIT_CORRECT));
+}
+
+/// A pack that runs out while the room's monsters are still to be killed costs the price and never the room; one that
+/// runs out after the fight, or falls in it and still lies at its end, is owed in full.
+#[test]
+fn a_pack_that_runs_out_in_the_fight_costs_the_price_alone() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let lies = |ticks| pack(&room, PACK_NEAR, ticks);
+    for (fight, ending, price) in [(3, EXIT_CORRECT, Some(-3.0)), (2, env::end_conditions::DROPS_LEFT, None)] {
+        let states = [(lies(0xFF), 1), (lies(2), 1), (room.clone(), 1), (room.clone(), 1)];
+        let scored = walked_out_after(&owed_config(None), &states, fight);
+        assert_eq!(scored.ending.as_deref(), Some(ending), "{fight} states of fight");
+        assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{fight} states of fight");
     }
 }
 
@@ -4180,9 +4221,9 @@ fn a_pack_shut_in_is_owed_once_the_way_is_open() {
     let room = Ram::new().with(Var::BombMax, 8);
     let (open, shut) = (pack(&room, PACK_FAR, 0xFF), pack(&water_wall(&room), PACK_FAR, 0xFF));
     let config = owed_config(None);
-    let gone = |ram: &Ram| (ram.clone(), 1);
-    assert_eq!(walked_out(&config, &[(shut.clone(), 1), gone(&room)]).ending.as_deref(), Some(EXIT_CORRECT));
-    let opened = walked_out(&config, &[(shut, 1), (open, 1), gone(&room)]);
+    let last = pack(&room, PACK_FAR, 2);
+    assert_eq!(walked_out(&config, &[(shut.clone(), 1), (last.clone(), 1), (room.clone(), 1)]).ending.as_deref(), Some(EXIT_CORRECT));
+    let opened = walked_out(&config, &[(shut, 1), (open, 1), (last, 1), (room, 1)]);
     assert_eq!(opened.ending.as_deref(), Some(env::end_conditions::DROPS_LEFT));
 }
 

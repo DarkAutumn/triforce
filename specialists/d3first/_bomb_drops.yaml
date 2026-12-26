@@ -7,7 +7,8 @@
 # still does when it has gone by itself, so waiting it out or walking off changes nothing. Leaving by the right exit with
 # one owed and not taken:
 #   0 to 5 of his own bombs   the room is failed (`drops-left`, training only: a chain goes on); 3 off the step instead
-#                             if it fell over 16 path tiles (8 blocks) away: one from a shot across the room may lie
+#                             if it fell over 16 path tiles (8 blocks) away (one from a shot across the room may lie) or
+#                             ran out in the middle of the room's fight (after that nothing could win the room back)
 #   6                         3 off the step, the room still won
 #   7, 8                      nothing
 # 2.0.6.1 failed it to 4, in goriya's and Digdogger's rooms alone, over 100 iterations from 2.0.6.0's network: packs

@@ -76,7 +76,7 @@ reward:
 # with no hit dealt or taken, or the whole budget (`max_steps`), end the room as lost: the 20 of any failure, and
 # where hearts are priced the capped price of the killing blow too, so standing off never comes cheaper than the same
 # hearts lost at the same moment (gen4-rooms learned to stall when a death cost 40 and a stall 20: the cap of 1, above).
-# In frames, as the discount goes: an action is 4 to 70 of them. The number, from every visit of 2.0.6.1's 5,000 games that
+# In frames with Link in control (Ganon's scene is not his stall), as the discount goes: an action is 4 to 70 of them. The number, from every visit of 2.0.6.1's 5,000 games that
 # left its room rightly (1,267,814; `~/zelda/research/tasks210/stall.md`): 2,400, 40 seconds, but 1,800 for the overworld
 # and the rooms he only crosses or clears at once (their longest quiet stretch is about 1,470), and 1,440 for Gleeok. It would
 # have cut 18 of those visits, all long past their room's usual time: no good play. The Wallmasters keep the old cutoff

@@ -2198,7 +2198,7 @@ existing nonbootstrapping behavior. Runner uses the per-visit tail for
 Nearby-item shaping and the measured cutoff remain disabled in promoted configs until their experiments.
 
 `no_damage_steps` (positive or null, **default 600**) ends an episode `no-damage` after that many actions, and
-`no_damage_frames` (default off) after that many console frames, in one room without damage dealt (an observed enemy hit, on the step it lands) or taken: a soft-failure truncation with
+`no_damage_frames` (default off) after that many frames with Link in control, in one room without damage dealt (an observed enemy hit, on the step it lands) or taken: a soft-failure truncation with
 `bootstrap_truncation=True`, like `no-room-progress`, so attack loops that never connect stop without a penalty.
 It is checked after the other conditions and coexists with the legacy timeout (50 still non-hitting steps →
 `stuck`). Chains use the same counter: `RoomRecord.no_damage_max` is each visit's longest such stretch, and
@@ -2220,7 +2220,8 @@ critic). Leaving a carrier alive where the route step says `carriers: fight` end
 `drops-left` named) narrows that ending to the packs Link owed a walk to (`env::left_packs`,
 `~/zelda/research/reward-hunt/DROPS.md` §6). A pack is judged where it falls: it is owed from the first decision at which he
 can walk to it by the target rule's own reach test (`objective::walk_distance`) with ticks for that walk and a margin
-(ticks × 2 ≥ tiles × 6 + 30 frames), and until he takes it, also once it has gone by itself. The ending fires while his own
+(ticks × 2 ≥ tiles × 6 + 30 frames), and until he takes it, also once it has gone by itself (in the middle of the room's fight that
+costs the price alone). The ending fires while his own
 bombs are 4 or fewer as he leaves, or `drops_left_bag: N` or fewer where the task says so. Live monsters are not read.
 A per-task overlay turns it on in one file: `{"endings": {"drops-left": "soft-failure"}, "drops_left_narrow": true}`.
 `drops_left_far: N` leaves out a pack that was more than N tiles' walk away when it came to be owed. `drops_left_price` beside

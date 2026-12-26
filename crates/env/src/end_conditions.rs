@@ -202,7 +202,7 @@ pub enum EndCondition {
     },
     /// The shared linger tracker's tail reached the limit (a bootstrapping truncation).
     NoRoomProgress { no_progress_steps: u32 },
-    /// `steps` actions in one room, or `frames` console frames of them, without damage dealt (an observed hit: on the step
+    /// `steps` actions in one room, or `frames` of them with Link in control, without damage dealt (an observed hit: on the step
     /// it lands) or taken (a bootstrapping truncation): ends attack loops that never connect.
     NoDamage { steps: Option<u32>, frames: Option<u64>, quiet: u32, quiet_frames: u64 },
 }
@@ -322,7 +322,7 @@ impl EndCondition {
                     (*quiet, *quiet_frames) = (0, 0);
                 } else {
                     *quiet += 1;
-                    *quiet_frames += v.change.frames as u64;
+                    *quiet_frames += u64::from(v.change.control_frames.saturating_sub(v.change.menu_frames));
                 }
                 let over = steps.is_some_and(|n| *quiet >= n) || frames.is_some_and(|n| *quiet_frames >= n);
                 over.then(|| NO_DAMAGE.to_owned())

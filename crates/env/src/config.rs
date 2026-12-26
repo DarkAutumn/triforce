@@ -1728,7 +1728,7 @@ pub struct SpecialistConfig {
     /// `null` turns the no-damage cutoff off.
     #[serde(default = "default_no_damage_steps")]
     pub no_damage_steps: Option<i64>,
-    /// The same cutoff in console frames, beside the one in actions (whichever comes first): an action is anything from 4
+    /// The same cutoff in the frames Link has control in, beside the one in actions (whichever comes first): an action is anything from 4
     /// frames to 70, and what a stall costs goes by frames. None (the default, absent from the JSON): off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_damage_frames: Option<i64>,
