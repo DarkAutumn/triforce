@@ -5410,11 +5410,13 @@ the 100% relay; then the training. Three or four agents at a time. He says when 
 3. **The Contra project shares the machine again:** slow trainings are not looked into until the owner says Contra is finished.
 4. The graphics card's link stays at 2 lanes for now ("We'll just ignore it for now").
 
-## 2026-12-26 — TF32 goes off when the network plays, with the switch to the second timing (the owner)
+## 2026-12-26 — TF32 goes off everywhere, with the switch to the second timing (the owner)
 
 He doesn't like rough math at inference and asked what it costs to turn it off "so we don't forget again". Measured on 2.0.6.1's network against 64-bit math:
 by PyTorch's default (`torch.backends.cudnn.allow_tf32`) cuDNN computes the second and third tile convolutions in TF32 at every batch size to 64 (errors of
 1e-3; 2e-6 without it), and changes method at the largest sizes, which is what made 36 of 500 games differ. Off, every size agrees and the three layers take
 0.23 to 0.25 ms a batch against 0.27 to 0.31: **no cost in speed.** The one cost: his choice changes where two moves are nearly tied, so games played before
 can't be used to prove code played after. So it goes off for play together with `zcore::Timing::V2`, which changes every game anyway, with a test that fails
-if it is on; the cap of 64 rows a batch may go then. A learner's update keeps it (the owner: fine for training).
+if it is on; the cap of 64 rows a batch may go then.
+**In training too** (the owner: "if it doesn't cost anything why leave it for training?"): our three tile layers forward and backward take 2.95 ms against
+4.92 at 1,024 rows and 10.8 against 18.9 at 4,096 (`~/zelda/research/speed-pass/`). PyTorch allows it for convolutions by default; nobody had chosen it.
