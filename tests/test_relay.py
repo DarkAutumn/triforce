@@ -146,9 +146,9 @@ def test_a_room_that_starves_the_leg_is_the_planners_at_once(folder):
     assert len(set(folder.parents(piece).values())) == 50
 
 
-def stop_leg_two(folder, planner=0.0) -> dict:
-    """Step ``STOPPED`` of leg 2 stops its games; ``planner`` of the planner's tries get through. Returns the planner's
-    piece."""
+def stop_leg_two(folder, planner=0.0, loose=0.0) -> dict:
+    """Step ``STOPPED`` of leg 2 stops its games; ``planner`` of the planner's tries get through, and where it is
+    stopped ``loose`` of those with the choices drawn evenly. Returns the planner's piece."""
     played(folder, first(0.5), hearts=2.5, bombs=2)
     # 70 of the leg's games get to the door, one of them through it, and it dies behind it: under two in a hundred.
     played(folder, lambda n, seed: STOPPED + 1 if n < 1 else STOPPED if n < 70 else SECOND + 1, bombs=2, hearts=1.5)
@@ -157,6 +157,10 @@ def stop_leg_two(folder, planner=0.0) -> dict:
     assert (room['after'], room['at'], room['name']) == ('leg2', STOPPED, f'leg2-planner-{STOPPED}')
     reached = [seed for n, seed in enumerate(folder.seeds(folder.piece('leg2'))) if n < 70]
     assert set(folder.parents(room).values()) == set(reached)
+    if not planner:
+        last = played(folder, first(loose, STOPPED))
+        assert (last['kind'], last['from'], last['to']) == ('loose', STOPPED, STOPPED + 1)
+        assert (last['after'], last['at']) == ('leg2', STOPPED)
     return room
 
 
@@ -180,6 +184,15 @@ def test_a_door_the_planner_seldom_opens_is_played_until_it_has_the_parents(fold
     onward = folder.next_piece()
     assert (onward['walked'], onward['after']) == (None, again['name'])
     assert len(set(folder.parents(onward).values())) == 8
+
+
+def test_a_door_the_planner_never_opens_is_tried_with_the_choices_drawn_evenly(folder):
+    """0:0x52 from N (Dec 26): one step S and the recorder, and all 2,000 games went back N."""
+    stop_leg_two(folder, loose=0.3)
+    onward = folder.next_piece()
+    assert (onward['walked'], onward['behind'], onward['after']) == (None, None, f'leg2-loose-{STOPPED}')
+    row = next(row for row in folder.doors() if row['step'] == STOPPED)
+    assert (row['tries'], row['planner']['passed'], row['loose']) == (70, 0, {'tries': 100, 'passed': 30, 'died': 70})
 
 
 def test_behind_a_door_nothing_opens_the_walk_goes_on_with_real_bags(folder, tmp_path):

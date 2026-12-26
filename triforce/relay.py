@@ -31,12 +31,13 @@ by itself:
   leg short of finishers, its worst door: at once where fewer than ``STARVE_SHARE`` got through (a room any% leaves
   another way starves all behind it), else after ``MAX_RUNS`` games. The honest planner (``registry.PLAN_ACT``)
   plays that one room from the games that reached it, up to ``MAX_RUNS`` games too; if the share is still under
-  ``STOP_SHARE`` or the finishers too few, the rest of the leg starts from the walk's own state behind the door, with the hearts, bombs, keys and rupees of the games that reached it.
+  ``STOP_SHARE`` or the finishers too few, the network plays it with its choices drawn nearly evenly (``HELPERS``);
+  and if they are still, the rest of the leg starts from the walk's own state behind the door, with the hearts, bombs, keys and rupees of the games that reached it.
 - **Machine time:** after ``HOURS`` in all it refuses to go on.
 
 **What counts.** Arrivals behind a walked start have no unbroken line to power on: they are left out of the arrival table
 (``python -m triforce.chain_hp --relay DIR``) and of the harvest, their doors declared unfitted, and written apart as
-estimates (``estimates.json``, which no loader reads). The planner's tries at its room are counted apart too.
+estimates (``estimates.json``, which no loader reads). The helpers' tries at their room are counted apart too.
 """
 
 import argparse
@@ -68,6 +69,10 @@ STARVE_SHARE = 0.6      # ... or, the worst of a leg short of finishers, when fe
 STOP_TRIES = 200        # ... of at least this many
 MAX_ERRORS = 0.05       # a piece's games that may end in an error of the code before nothing is made of it
 HOURS = 12.0            # machine time of a relay, all pieces together
+# Who plays a stopped door's room for the network, one after the other (a piece's ``kind``): the honest planner
+# (``registry.PLAN_ACT``, None here), and the network's own choices drawn nearly evenly, for a room of few steps it is
+# sure to leave another way (0:0x52 from N: one step S and the recorder, and out N in 2,000 games of 2,000).
+HELPERS = {'planner': None, 'loose': 'temperature:4'}
 SEEDS = 100_000         # each piece's seeds start this far after the piece's before
 FIRST_BATCH_SECONDS = 240       # a job begins a piece of unknown speed only with this much of its time left
 CLOCK_SECONDS = 30      # how often the machine time is written while games play
@@ -351,8 +356,8 @@ class Relay:
         few = piece['to'] is not None and finished < MIN_PARENTS
         if stopped is None and few:
             worst = min(shares, key=shares.get)         # the first step was tried by all
-            # The planner is at the worst door already: what it gets through, however seldom, are games from power on.
-            if shares[worst] < STARVE_SHARE and piece['kind'] != 'planner' or piece['runs'] >= MAX_RUNS:
+            # A helper is at the worst door already: what it gets through, however seldom, are games from power on.
+            if shares[worst] < STARVE_SHARE and piece['kind'] not in HELPERS or piece['runs'] >= MAX_RUNS:
                 stopped = worst
         if stopped is not None:
             self.stop_at(piece, stopped)
@@ -379,16 +384,19 @@ class Relay:
                             'runs': self.state['runs']})
 
     def stop_at(self, piece: dict, step: int):
-        """Step ``step`` stops the games of ``piece``: the planner plays it, from the games that got to it. Where the
-        planner was stopped, the leg goes on from the walk's state of the step behind, with what those games held."""
+        """Step ``step`` stops the games of ``piece``: the next of the ``HELPERS`` plays it, from the games that got to
+        it. Where the last was stopped, the leg goes on from the walk's state of the step behind, with what those games
+        held."""
         # At a piece's own first step its games are its parents'.
         source = ({'after': piece['name'], 'at': step} if step > piece['from'] else
                   {'after': piece['after'], 'at': piece['at'], 'walked': piece['walked']})
         if source['after'] is None:
             raise RelayError(f"{piece['name']}: the route's first step stops the games")
         steps, behind = self.steps, following(self.route, step)
-        if piece['kind'] != 'planner':
-            self.add('planner', step, behind, behind=piece['behind'], **source)
+        order = [*HELPERS, None]
+        helper = order[order.index(piece['kind']) + 1] if piece['kind'] in HELPERS else order[0]
+        if helper:
+            self.add(helper, step, behind, behind=piece['behind'], **source)
             return
         door = door_of_step(steps[step])
         if behind is None:
@@ -429,7 +437,7 @@ class Relay:
         from .runner import write_jsonl  # pylint: disable=import-outside-toplevel
         name = piece['name']
         runner.keep, runner.harvest = self.root / 'kept' / name, self.root / 'harvest' / name
-        runner.act = registry.PLAN_ACT if piece['kind'] == 'planner' else registry.DEFAULT_ACT
+        runner.act = HELPERS[piece['kind']] or registry.PLAN_ACT if piece['kind'] in HELPERS else registry.DEFAULT_ACT
         route = self.route_of(piece, seeds)
         write_json_atomic(self.root / f'{name}.meta.json', runner.provenance(route), indent=1)
         paths = {errors: self.games_file(piece, errors) for errors in (False, True)}
@@ -559,9 +567,9 @@ class Relay:
             for step, n in self.tries(piece).items():
                 row = rows.setdefault(step, {'step': step, 'door': door_of_step(steps[step]),
                                              'family': steps[step]['specialist'], 'tries': 0, 'passed': 0, 'died': 0,
-                                             'strayed': 0, 'stuck': 0, 'planner': None, 'behind': None})
-                if piece['kind'] == 'planner':
-                    row['planner'] = {'tries': n['tries'], 'passed': n['passed'], 'died': n['died']}
+                                             'strayed': 0, 'stuck': 0, **dict.fromkeys(HELPERS), 'behind': None})
+                if piece['kind'] in HELPERS:
+                    row[piece['kind']] = {'tries': n['tries'], 'passed': n['passed'], 'died': n['died']}
                 else:
                     row['behind'] = piece['behind']
                     for key in ('tries', 'passed', 'died', 'strayed', 'stuck'):
@@ -633,7 +641,7 @@ class Relay:
                   'No bombs | Rupees | Off kit | |', '|---:|---|---|' + '---:|' * 11 + '---|']
         for row in self.doors():
             share = f"{100 * row['passed'] / row['tries']:.1f}%" if row['tries'] else ''
-            notes = [f"planner {row['planner']['passed']} of {row['planner']['tries']}"] if row['planner'] else []
+            notes = [f"{kind} {row[kind]['passed']} of {row[kind]['tries']}" for kind in HELPERS if row[kind]]
             notes += [f"estimated: behind {row['behind']}"] if row['behind'] else []
             held = [f"{row['hearts']['median']:g}", f"{row['bombs']['mean']:.1f}", f"{100 * row['no_bombs']:.0f}%",
                     f"{row['rupees']['median']:g}" if row['rupees'] else '', str(row['off_kit'])] \
