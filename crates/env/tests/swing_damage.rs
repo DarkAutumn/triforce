@@ -22,6 +22,7 @@ use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use zelda::actions::Form;
 use zelda::enums::enemy;
 use zelda::objectives::{Objective, ObjectiveKind};
@@ -62,6 +63,10 @@ const GORIYAS: &str = "7_19w_0";
 const GELS: &str = "9_26e_0";
 /// The pay of one unit.
 const UNIT: f64 = 0.0625;
+/// The setting that decays by health taken (`env::fight`).
+const BEYOND: &str = ", decay_beyond_health: true";
+/// Rooms of the overworld whose monsters come back: a Zora's lake, Leevers, Peahats, Moblins, Octoroks.
+const RETURNING: [&str; 5] = ["0_38s_0", "0_34s_0", "0_28s_0", "0_3ds_0", "0_44c_0"];
 /// The terms that pay a hit without `reward.swing_damage`.
 const HIT_TERMS: [&str; 11] = [
     "reward-hit",
@@ -231,6 +236,11 @@ struct Fight<'a> {
     steps: Vec<(Do, f64)>,
     /// Another weapon's hits are part of the scene.
     bombs: bool,
+    /// The task decays by health (`reward.decay_beyond_health`), and the first monster seen in each slot ([`Fight::see`]).
+    beyond: bool,
+    first: [Option<(u8, i32, bool)>; 12],
+    /// All the health the monsters lost so far, by the memory.
+    lost: i32,
 }
 
 impl Lab {
@@ -356,6 +366,9 @@ impl<'a> Fight<'a> {
             terms: BTreeMap::new(),
             steps: Vec::new(),
             bombs: false,
+            beyond: config.reward.decay_beyond_health,
+            first: [None; 12],
+            lost: 0,
         }
     }
 
@@ -380,6 +393,23 @@ impl<'a> Fight<'a> {
         self.poke(&[(X, at.0), (Y, at.1), (0x394, 0), (DOORWAY, 0), (FLASH, 0), (0xC0, 0), (0xD3, 0)]);
     }
 
+    /// Notes the first monster of every slot: its type, the most health it was seen with (one at the least), and whether
+    /// it is gone. A Vire's Keese and a Zol's Gel are none.
+    fn see(&mut self) {
+        let r = self.ram();
+        for slot in 1..0xC {
+            let id = r[TYPE + slot];
+            let there = (1..0x49).contains(&id) && !(0x10..0x14).contains(&r[SPARKLE + slot]);
+            let health = i32::from(r[HP + slot] >> 4).max(1);
+            match &mut self.first[slot] {
+                Some(m) if there && !m.2 && m.0 == id => m.1 = m.1.max(health),
+                Some(m) => m.2 = true,
+                none if there && ![0x1C, 0x14].contains(&id) => *none = Some((id, health, false)),
+                _ => {}
+            }
+        }
+    }
+
     /// What a unit is worth in the room as the next swing begins: 4 with a boss, Patra only once none of her children is
     /// left; 1 with a worm; else the decay, 1 for the first nine swings that hit in it and halved with each after, times
     /// 3 where Patra or her children circle and the task is no fight, until four of the children were hit.
@@ -394,7 +424,14 @@ impl<'a> Fight<'a> {
             return 1.0;
         }
         let hits = self.swings.iter().filter(|s| s.units > 0).count() as i32;
-        let decay = 0.5f64.powi((hits - 8).max(0));
+        let mut decay = 0.5f64.powi((hits - 8).max(0));
+        if self.beyond {
+            // By health: what was taken of all that came in, then half with every hit of the blade.
+            let came: i32 = self.first.iter().flatten().map(|m| m.1).sum();
+            let taken = self.lost;
+            let blade = f64::from([4, 1, 2, 4][usize::from(r[SWORD])]);
+            decay = if taken < came || taken == 0 { 1.0 } else { 0.5f64.powf(1.0 + f64::from(taken - came) / blade) };
+        }
         let children: usize = self
             .swings
             .iter()
@@ -406,6 +443,7 @@ impl<'a> Fight<'a> {
 
     fn step(&mut self, what: Do) -> (Change, Vec<(&'static str, f64)>) {
         let before = self.ram();
+        self.see();
         let weight = self.weight();
         self.lab.frames.lock().clear();
         let s = &mut self.lab.s;
@@ -440,6 +478,7 @@ impl<'a> Fight<'a> {
                 hits: Vec::new(),
             });
         }
+        let lost = self.lost;
         let frames = std::mem::take(&mut *self.lab.frames.lock());
         let mut last = before;
         for r in frames {
@@ -469,6 +508,9 @@ impl<'a> Fight<'a> {
         self.steps.push((what, paid));
         self.discount *= 0.99f64.powf(f64::from(change.frames) / 8.0);
         self.played += change.frames;
+        // What decays a room by health: the step's own report of what landed, against the memory's losses.
+        let landed: i32 = change.observed.enemies_hit.iter().map(|&(_, units)| units.max(1)).sum();
+        assert!(!self.beyond || landed == self.lost - lost, "{what:?}: {landed} landed, the memory lost {}", self.lost - lost);
         (change, terms)
     }
 
@@ -514,6 +556,7 @@ impl<'a> Fight<'a> {
             if left <= 0 {
                 continue;
             }
+            self.lost += left;
             // (owner, units, a burn, touching as the frame ends) of each weapon near it on either frame, in the order the
             // game tests them. Aquamentus stands in the fire unhurt: his mask holds what can't hurt him.
             let near = |live: &dyn Fn(&Ram) -> bool, touch: &dyn Fn(&Ram, &Ram) -> bool| {
@@ -790,9 +833,11 @@ fn a_swing_among_moving_monsters_is_paid_what_it_took() {
 /// `scenes` random scenes of three to five swings one after another on one episode, up to two waits between, the last
 /// ones' shots and fires still out: each is paid what it took, on its own step. In half of the scenes the monsters are
 /// healthy, the book is held and every monster is back in its place before each swing, so that fires still stand where
-/// the next swing lands.
-fn swings_in_a_row(scenes: u64) {
-    let config = config(1.0, "");
+/// the next swing lands. `more`: further settings; with [`BEYOND`] every monster is back alive and healed before each
+/// swing, so that Link takes more than the room came in with.
+fn swings_in_a_row(scenes: u64, more: &str) {
+    let config = config(1.0, more);
+    let worn = AtomicU32::new(0);
     on_threads(scenes, |lab, seed| {
         let mut rng = ChaCha8Rng::seed_from_u64(1_000_000 + seed);
         let (loose, back) = (seed % 2 == 1, seed % 4 < 2);
@@ -801,8 +846,31 @@ fn swings_in_a_row(scenes: u64) {
             scene.book = true;
             scene.monsters.iter_mut().for_each(|m| m.1 = 15);
         }
+        if !more.is_empty() {
+            scene.monsters.iter_mut().for_each(|m| m.1 = m.1.min(3));
+        }
         let mut f = lab.fight(&scene, &config);
-        for _ in 0..rng.random_range(3..=5) {
+        let mut kinds = Vec::new();
+        if !more.is_empty() {
+            // The scene's own monsters alone are what the room came in with.
+            f.slots.truncate(scene.monsters.len());
+            let there = f.ram();
+            let others: Vec<usize> = (1..0xC).filter(|s| !f.slots.contains(s) && there[TYPE + s] != 0).collect();
+            for slot in others {
+                f.poke(&[(TYPE + slot, 0)]);
+            }
+            kinds = f.slots.iter().map(|s| there[TYPE + s]).collect();
+        }
+        for _ in 0..rng.random_range(3..=5) + if more.is_empty() { 0 } else { 5 } {
+            // The dead come back in their slots, the hurt are healed.
+            for (i, &kind) in kinds.iter().enumerate() {
+                let slot = f.slots[i];
+                // Already set up (asm:ObjUninitialized): else the game gives it its health again inside the step.
+                f.poke(&[(TYPE + slot, kind), (SPARKLE + slot, 0), (0x492 + slot, 0)]);
+                if scene.state != GELS {
+                    f.poke(&[(HP + slot, scene.monsters[i].1 << 4)]);
+                }
+            }
             for (i, m) in scene.monsters.iter().enumerate().filter(|_| back) {
                 let (slot, r) = (f.slots[i], f.ram());
                 if r[TYPE + slot] != 0 && r[SPARKLE + slot] == 0 {
@@ -814,15 +882,20 @@ fn swings_in_a_row(scenes: u64) {
             for _ in 0..rng.random_range(0..=2) {
                 f.step(Do::Wait);
             }
+            worn.fetch_add(u32::from(f.beyond && f.weight() < 1.0), Ordering::Relaxed);
         }
         f.rest(0, || Do::Wait);
         f.check(1.0).err().map(|e| format!("{scene:?}\n  {e}")).into_iter().collect()
     });
+    let worn = worn.into_inner();
+    println!("{scenes} rows{more}: {worn} times a swing began in a decay by health");
+    assert!(more.is_empty() || u64::from(worn) > scenes / 4, "{worn}");
 }
 
 #[test]
 fn swings_in_a_row_are_each_paid_what_they_took() {
-    swings_in_a_row(200);
+    swings_in_a_row(200, "");
+    swings_in_a_row(200, BEYOND);
 }
 
 // The full runs, a quarter of a million swings in four parts, by hand: `cargo test -p env --release --test swing_damage
@@ -849,7 +922,8 @@ fn a_swing_among_moving_monsters_at_length() {
 #[test]
 #[ignore = "40,000 swings"]
 fn swings_in_a_row_at_length() {
-    swings_in_a_row(10_000);
+    swings_in_a_row(10_000, "");
+    swings_in_a_row(10_000, BEYOND);
 }
 
 /// Past the ninth swing that hits in a room each is worth half the one before.
@@ -868,6 +942,88 @@ fn a_rooms_swings_are_worth_less_with_every_hit() {
     let weights: Vec<f64> = f.swings.iter().map(|s| s.weight).collect();
     assert_eq!(weights, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.25, 0.125]);
     f.check(1.0).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// `reward.decay_beyond_health`: six Blue Goriyas and the wooden sword, thirty hits and more, one after another till the
+/// last is dead. Every one is paid in full, the last as the first; without the setting all but the first nine decay.
+#[test]
+fn a_long_fights_last_monster_pays_as_its_first() {
+    let Some(mut lab) = Lab::new() else { return };
+    for (more, full) in [(BEYOND, true), ("", false)] {
+        let config = config(1.0, more);
+        lab.enter(GORIYAS);
+        let mut f = Fight::new(&mut lab, &config, ObjectiveKind::Fight);
+        f.poke(&[(DOORWAY, 0), (SWORD, 1), (CLOCK, 1), (HEARTS, 0x74), (HEARTS + 1, 0xFF), (DIR, 1)]);
+        f.stand(LINK);
+        let alive = |r: &Ram, s: usize| ![0, 0x5D].contains(&r[TYPE + s]) && r[SPARKLE + s] == 0;
+        for slot in f.slots.clone() {
+            while alive(&f.ram(), slot) {
+                assert!(f.swings.len() < 60, "{:?}", f.swings);
+                f.put(slot, off(LINK, (16, 0)));
+                f.stand(LINK);
+                f.step(Do::Swing(swing(With::Sword, Direction::E)));
+                f.step(Do::Wait);
+            }
+        }
+        f.rest(0, || Do::Wait);
+        f.check(1.0).unwrap_or_else(|e| panic!("{e}"));
+        let hits: Vec<f64> = f.swings.iter().filter(|s| s.units > 0).map(|s| s.weight).collect();
+        assert!(hits.len() > 20 && f.slots.iter().all(|&s| !alive(&f.ram(), s)), "{hits:?}");
+        assert_eq!(hits.iter().all(|&w| w == 1.0), full, "{hits:?}");
+    }
+}
+
+/// The same setting where monsters come back, in rooms of the overworld fought on and on in one episode with everything
+/// loose: the Zora up again, and each time the room is empty the whole of it entered anew. What comes after the first wave
+/// pays less in all than one hit more, however long Link stays.
+#[test]
+fn what_comes_back_pays_no_more_than_a_hit_beyond_the_first_wave() {
+    let Some(mut lab) = Lab::new() else { return };
+    let config = config(1.0, BEYOND);
+    for state in RETURNING {
+        let mut rng = ChaCha8Rng::seed_from_u64(23);
+        lab.enter(state);
+        let mut f = Fight::new(&mut lab, &config, ObjectiveKind::Fight);
+        f.slots = (1..0xC).collect();
+        let (mut waves, mut quiet) = (1, 0);
+        while f.swings.len() < 400 && waves < 5 {
+            f.poke(&[(DOORWAY, 0), (SWORD, 3), (HEARTS, 0xF8), (HEARTS + 1, 0xFF)]);
+            let enemies = &f.lab.s.state().enemies;
+            let up = enemies.iter().find(|e| e.is_active() && !e.is_dying());
+            let Some((x, y)) = up.map(|e| (e.position.x as u8, e.position.y as u8)) else {
+                quiet += 1;
+                if enemies.is_empty() || quiet > 40 {
+                    f.lab.enter(state);
+                    (waves, quiet) = (waves + 1, 0);
+                } else {
+                    f.step(Do::Wait);
+                }
+                continue;
+            };
+            quiet = 0;
+            let (to, behind) = [
+                (Direction::N, (0, 14)),
+                (Direction::S, (0, -14)),
+                (Direction::W, (14, 0)),
+                (Direction::E, (-14, 0)),
+            ][rng.random_range(0..4)];
+            let at = off((x, y), behind);
+            f.stand((at.0.clamp(0x18, 0xD8), (at.1.clamp(0x4D, 0xC5) & 0xF8) | 5));
+            let (change, _) = f.step(Do::Swing(swing(With::Sword, to)));
+            if change.entered_room() || change.state.game_over() {
+                f.lab.enter(state);
+                waves += 1;
+            }
+        }
+        let came: i32 = f.first.iter().flatten().map(|m| m.1).sum();
+        let taken: i32 = f.swings.iter().map(|s| s.units).sum();
+        let paid: f64 = f.steps.iter().map(|(_, paid)| paid).sum();
+        println!("{state}: came in with {came}, {taken} taken in {} swings and {waves} waves: paid {paid:.2}", f.swings.len());
+        assert!(taken > 2 * came, "{state}: {taken} taken of {came}: too little came back");
+        // The hit that crosses the line is paid whole; from there a half, a quarter and so on of a hit.
+        assert!(paid < f64::from(came) + 8.0 && paid > f64::from(came) - 1.0, "{state}: {paid} paid for {came}");
+        f.check(1.0).unwrap_or_else(|e| panic!("{state}: {e}"));
+    }
 }
 
 /// Aquamentus, free and spitting: a unit is worth 4 while he lives, swing after swing, whatever the count of hits.

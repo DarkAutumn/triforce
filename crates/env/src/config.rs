@@ -342,6 +342,12 @@ pub struct RewardConfig {
     /// advance the shared count, so hits and kills pay as without it.
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub block_own_decay: bool,
+    /// A room's combat rewards decay by the health taken beyond what its monsters came in with ([`crate::fight`],
+    /// docs/wand-swing-study.md 6.4), not by the hits made: a long fight pays its last monster as its first, and what
+    /// splits off or comes back pays less with every hit. Parries then decay on their own count, as with
+    /// `block_own_decay`. Absent from the JSON while off, the default.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub decay_beyond_health: bool,
     #[serde(default, deserialize_with = "de_bool")]
     pub nearby_items: bool,
     #[serde(default)]
@@ -527,6 +533,7 @@ impl Default for RewardConfig {
             pbrs: true,
             block_reward: 1.0,
             block_own_decay: false,
+            decay_beyond_health: false,
             nearby_items: false,
             quiet_enemy_penalty: 0.0,
             fixed_pickup_reward: false,
@@ -3579,6 +3586,15 @@ mod tests {
         for bad in ["reward: {key_waste: -1.5}", "reward: {key_waste: .nan}", "reward: {key_waste: .inf}"] {
             assert!(minimal(bad).is_err(), "{bad} should be rejected");
         }
+    }
+
+    #[test]
+    fn the_decay_beyond_health_is_off_unless_named() {
+        // docs/wand-swing-study.md 6.4: absent from the JSON while off (the pinned task hashes); named, it loads.
+        let off = minimal("").unwrap();
+        assert!(!off.reward.decay_beyond_health && off.to_json()["reward"].get("decay_beyond_health").is_none());
+        let on = minimal("reward: {decay_beyond_health: true}").unwrap();
+        assert!(on.reward.decay_beyond_health && on.to_json()["reward"]["decay_beyond_health"] == serde_json::json!(true));
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub mod curriculum;
 pub mod end_conditions;
 pub mod error;
 pub mod explore;
+pub mod fight;
 pub mod heart_value;
 pub mod kept;
 pub mod objective;

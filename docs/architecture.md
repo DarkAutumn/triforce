@@ -1857,6 +1857,10 @@ projectile transition signature, shield eligibility/facing/proximity and this fr
 Delayed `$605` audio, Darknut/immunity clinks, natural boomerang returns and unrelated disappearance are not enough.
 The executor does not replace the user's frame callback, change inputs/timing, or collect speculative look-ahead.
 
+`reward.decay_beyond_health` (default off, absent from the JSON then; `env::fight`, docs/wand-swing-study.md 6.4) has
+every combat reward of a room decay by the health taken beyond what the first monster of each object slot came in with,
+not by the hits made. Parries then decay on their own count, as with `block_own_decay`.
+
 `reward.quiet_enemy_penalty` (nonnegative, default 0) adds that cost per action after the shared quiet tail exceeds
 the existing room-stall grace, only while living targetable enemies remain. `critique_gameplay` requires the
 caller's measured `quiet_steps`; the env passes its already-updated tracker, without a second progress counter.

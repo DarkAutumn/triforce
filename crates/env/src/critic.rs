@@ -11,7 +11,8 @@ use crate::rewards::{
     REWARD_LARGE, REWARD_MANHANDLA_HAND, REWARD_SPLIT_SWING_HIT, REWARD_SPLIT_SWING_SECOND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
-use crate::swing_pay::SwingPay;
+use crate::fight::Fights;
+use crate::swing_pay::{SwingPay, sword_units};
 use std::collections::{HashMap, HashSet};
 use zelda::enums::{ActionKind, AnimationKind, AnimationState, Direction, MapLocation, enemy};
 use zelda::game::GameView;
@@ -322,6 +323,9 @@ pub struct GameplayCritic {
     pub block_reward: f64,
     /// `reward.block_own_decay`: blocks decay on their own count a room ([`GameplayCritic::critique_block`]).
     pub block_own_decay: bool,
+    /// `reward.decay_beyond_health` (None off): the room's combat decay counts the health taken beyond what its monsters
+    /// came in with, in place of the hits.
+    pub fights: Option<Fights>,
     pub quiet_enemy_penalty: f64,
     /// `reward.fixed_pickup_reward`: health gained pays `REWARD_MAXIMUM` instead of the urgency scale.
     pub fixed_pickup_reward: bool,
@@ -382,6 +386,8 @@ pub struct GameplayCritic {
     /// The maze steps (room, `MazeStep` after the loop) correct maze loops reached, rewarded like new rooms.
     correct_loops: HashSet<(MapLocation, u8)>,
     room_combat_counts: HashMap<MapLocation, i32>,
+    /// The units a hit of Link's sword takes as the step begins ([`Fights::decay`]).
+    hit: i32,
     room_steps: u32,
     stunned_enemies: HashSet<(MapLocation, u8)>,
     puzzles_rewarded: HashSet<(MapLocation, String)>,
@@ -414,6 +420,8 @@ impl GameplayCritic {
             quiet_enemy_penalty,
             fixed_pickup_reward: false,
             block_own_decay: false,
+            fights: None,
+            hit: 1,
             boss_ate_bomb_penalty: REWARD_MEDIUM,
             left_drop_penalty: 0.0,
             sword_blocked_penalty: crate::config::SWORD_BLOCKED_PENALTY,
@@ -466,6 +474,7 @@ impl GameplayCritic {
             config.reward.quiet_enemy_penalty,
         );
         critic.block_own_decay = config.reward.block_own_decay;
+        critic.fights = config.reward.decay_beyond_health.then(Fights::default);
         critic.fixed_pickup_reward = config.reward.fixed_pickup_reward;
         critic.boss_ate_bomb_penalty = config.reward.boss_ate_bomb_penalty;
         critic.left_drop_penalty = config.reward.left_drop_penalty;
@@ -501,6 +510,9 @@ impl GameplayCritic {
         self.correct_locations.clear();
         self.correct_loops.clear();
         self.room_combat_counts.clear();
+        if let Some(fights) = &mut self.fights {
+            fights.clear();
+        }
         self.room_steps = 0;
         self.stunned_enemies.clear();
         self.puzzles_rewarded.clear();
@@ -532,7 +544,18 @@ impl GameplayCritic {
 
     /// Decay multiplier for combat rewards in a room (counts the event).
     fn combat_decay(&mut self, location: MapLocation) -> f64 {
-        Self::decay(&mut self.room_combat_counts, location)
+        let decay = self.room_decay(location);
+        *self.room_combat_counts.entry(location).or_insert(0) += 1;
+        decay
+    }
+
+    /// The decay of a combat reward in `location` as the step begins: by its events ([`GameplayCritic::decay_after`]),
+    /// or by the health taken there ([`Fights`]).
+    fn room_decay(&self, location: MapLocation) -> f64 {
+        match &self.fights {
+            Some(fights) => fights.decay(location, self.hit),
+            None => Self::decay_after(self.room_combat_counts.get(&location).copied().unwrap_or(0)),
+        }
     }
 
     /// The decay of the next event `counts` holds for `location` (counts it): 1 up to [`COMBAT_DECAY_THRESHOLD`]
@@ -554,6 +577,11 @@ impl GameplayCritic {
         let change = c.change;
         if change.gained_triforce() {
             rewards.add(Outcome::reward("reward-gained-triforce", REWARD_MAXIMUM));
+        }
+        // The state before the step alone: every action from there is paid in the same decay.
+        if let Some(fights) = &mut self.fights {
+            self.hit = sword_units(&change.previous);
+            fights.see(&change.previous);
         }
         self.critique_swing(c, rewards);
         self.critique_attack(c, rewards);
@@ -597,6 +625,9 @@ impl GameplayCritic {
             // a swing's damage: of two swings that both leave Link hurt, or one of them, the pay follows the damage.
             rewards.scale_rewards(0.5, &["reward-gained-", "reward-pbrs-", "reward-swing-"]);
         }
+        if let Some(fights) = &mut self.fights {
+            fights.take(change.previous.full_location(), &change.observed.enemies_hit);
+        }
     }
 
     /// `reward.swing_damage` ([`SwingPay`]): the step's own swing by the damage it does, in the room's combat decay as
@@ -605,7 +636,7 @@ impl GameplayCritic {
     fn critique_swing(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let Some(mut pay) = self.swing.take() else { return };
         let room = c.change.previous.full_location();
-        let decay = Self::decay_after(self.room_combat_counts.get(&room).copied().unwrap_or(0));
+        let decay = self.room_decay(room);
         let base = |slot| slot == MANHANDLA_BASE_SLOT && Self::kind_of(c.change, slot) == Some(enemy::MANHANDLA);
         let events = pay.step(c, decay, |slot| base(slot) || self.withheld(c, slot), rewards);
         if events != 0 {
@@ -820,7 +851,8 @@ impl GameplayCritic {
 
     /// `reward-block-projectile`: `REWARD_MEDIUM` × `block_reward` a parried shot, decayed by the room's combat count,
     /// which every block advances; with `block_own_decay` the value decays by the room's count of blocks instead (the
-    /// combat count still advances, so hits and kills pay as without the switch).
+    /// combat count still advances, so hits and kills pay as without the switch), and so it does with
+    /// `decay_beyond_health`, whose count is of health taken, which a parry takes none of.
     fn critique_block(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let blocks = &c.change.projectile_blocks;
         if blocks.is_empty() {
@@ -829,7 +861,8 @@ impl GameplayCritic {
         let mut value = 0.0;
         for event in blocks {
             let shared = self.combat_decay(event.full_location);
-            let decay = if self.block_own_decay { Self::decay(&mut self.blocks, event.full_location) } else { shared };
+            let own = self.block_own_decay || self.fights.is_some();
+            let decay = if own { Self::decay(&mut self.blocks, event.full_location) } else { shared };
             value += REWARD_MEDIUM * decay * self.block_reward;
         }
         if value != 0.0 {
@@ -1008,10 +1041,9 @@ impl GameplayCritic {
             }
         }
         if children != 0 && !curr.in_cave() {
-            let events = self.room_combat_counts.get(&curr.full_location()).copied().unwrap_or(0);
             rewards.add(Outcome {
                 name: "reward-split-child",
-                value: SPLIT_CHILD_REWARD * Self::decay_after(events) * f64::from(children),
+                value: SPLIT_CHILD_REWARD * self.room_decay(curr.full_location()) * f64::from(children),
                 count: children,
             });
         }
@@ -1132,7 +1164,10 @@ impl GameplayCritic {
             if far_kill {
                 // `reward-beam-hit` (a split's `reward-split-swing-hit`) counted this step's event already.
                 let events = self.room_combat_counts.get(&location).copied().unwrap_or(1);
-                let decay = Self::decay_after(events - 1);
+                let decay = match &self.fights {
+                    Some(fights) => fights.decay(location, self.hit),
+                    None => Self::decay_after(events - 1),
+                };
                 rewards.add(Outcome::reward("reward-beam-kill", self.beam_kill_reward * decay));
             }
         }

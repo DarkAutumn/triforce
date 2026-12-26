@@ -207,7 +207,8 @@ landed**.
     hit pays 0.75 (`reward-hit` and `reward-orbiter-hit`, the first four); with W = 3 a full hit pays 0.75.
   - 1 in a fight with Patra while her children live, where a child hit pays 0.25 today and with the term, and 1 everywhere
     else.
-- **decay** is today's room decay: 1 for the first nine swings that hit in the room, then halved with each. There is none
+- **decay** is today's room decay: 1 for the first nine swings that hit in the room, then halved with each; by health
+  instead with `decay_beyond_health` (6.4). There is none
   where W is 4, and none while a Moldorm or a Lanmola lives: a worm's segments are one monster's health, and its last hits
   open the way.
 - **Anything may go into W, S and decay as long as it is read before the move:** it is then the same for all 24 moves and
@@ -463,9 +464,31 @@ games, a hit at 0.25 with any sword, the decay as it was before Patra's and the 
 | 8x5e, 8x3e, 9x14, with the magic sword | 7 to 11 | 1 to 10% | nearly all |
 
 Digdogger's small ones, Manhandla's hands and Gleeok's heads count as bosses and never decayed. In the ordinary rooms the
-same thing happens today (the count is the same), so nothing was changed there. What the decay is for is monsters that
-come back; counting the health taken beyond what the room's monsters came in with would keep that and pay a finite fight
-whole. It is not built.
+same thing happens today: the count is the same.
+
+**The decay by health** (`reward.decay_beyond_health`, off everywhere; `env::fight`). What the decay is for is monsters that
+come back. With the setting it counts the health Link's weapons took in the room, by whatever weapon, and leaves the pay
+whole until that is all its monsters came in with. From there it is a half, and half of that again for every further hit
+of the sword he holds. So a finite fight is paid whole, however weak the sword.
+
+- **What a room came in with** is the health of the first monster in each of its object slots, over the whole episode. One
+  that comes back in its slot adds nothing: a Leever, a Zora, a Moblin from the edge, a room left and entered again. Nor
+  does what splits off a Vire or a Zol.
+- **It covers every combat reward of the room,** as the count of hits does, so a task may take it with or without
+  `swing_damage`. Parries take no health; they decay on their own count then.
+- **The order of 5.1 holds:** the decay is read before the move, so it is the same for all 24.
+- **What a returning crowd is worth,** played with the magic sword until four or five waves were dead:
+
+| Screen | Came in with | Taken in all | Paid | Beyond the first wave |
+|---|---|---|---|---|
+| 0x38, a Zora's lake | 9 | 36 | 12.2 | 3.2 |
+| 0x34, Leevers | 16 | 64 | 20.0 | 4.0 |
+| 0x28, Peahats | 14 | 44 | 17.4 | 3.4 |
+| 0x3d, Moblins | 12 | 48 | 15.7 | 3.7 |
+| 0x44, Octoroks | 6 | 24 | 9.1 | 3.1 |
+
+  In units of health; a hit of that sword takes 4, so all that comes back is worth one hit at most there. A swing that
+  starts just short of the budget is paid whole, so a wand swing through several monsters can go further over, once.
 
 ## 7. Decided (the owner and the lead, Dec 25)
 
@@ -486,8 +509,8 @@ whole. It is not built.
 11. **A monster that leaves by itself pays nothing,** on any step of a task with the term. Any% keeps paying it until its
     next generation (6.3).
 
-**Open:** whether the fire keeps price C, which S19 leaves to choice (5.5); when the 100% network trains, whether the
-item screen gets a price, asked for all B items at once; and the decay in ordinary rooms with a weak sword (6.4).
+**Open:** whether the fire keeps price C, which S19 leaves to choice (5.5); and when the 100% network trains, whether the
+item screen gets a price, asked for all B items at once, and whether its tasks take the decay by health (6.4).
 
 ## 8. Stages 2 and 3
 
