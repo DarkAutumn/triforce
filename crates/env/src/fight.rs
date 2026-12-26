@@ -1,10 +1,11 @@
 //! `reward.decay_beyond_health` (docs/wand-swing-study.md 6.4): a room's combat rewards decay by the health Link took
 //! beyond what its monsters came in with, not by the hits he made. A long fight pays its last monster as its first; what
-//! splits off a monster or comes back after it pays less with every hit, all of it together about one hit more.
+//! comes back after it pays less with every hit, all of it together about one hit more.
 //!
 //! What a room came in with is the health of the **first monster in each of its object slots**, over the whole episode:
-//! one that comes back in its slot (a Leever, a Zora, a Moblin from the edge, a room entered again) adds nothing, nor does
-//! a Vire's Keese or a Zol's Gel. A monster of health 0 counts as one unit, as a swing's pay counts it.
+//! one that comes back in its slot (a Leever, a Zora, a Moblin from the edge, a room entered again) adds nothing.
+//! What splits off a Vire or a Zol adds its own health as it appears: its hits count as taken, so without that a room of
+//! Zols would run out of pay two thirds of the way through. A monster of health 0 counts as one unit, as a swing's pay counts it.
 
 use std::collections::HashMap;
 use zelda::enums::{MapLocation, enemy};
@@ -25,6 +26,10 @@ struct First {
 #[derive(Clone, Debug, Default)]
 struct Room {
     first: [Option<First>; SLOTS],
+    /// The Keese or Gel that split off a monster and stands in a slot now, by type (0 none), and the health all of them so
+    /// far appeared with.
+    child: [u8; SLOTS],
+    split: i32,
     /// The health Link's weapons took there, in units.
     taken: i32,
 }
@@ -44,6 +49,11 @@ impl Fights {
         let room = self.0.entry(state.full_location()).or_default();
         for (slot, first) in room.first.iter_mut().enumerate().skip(1) {
             let there = state.enemy_by_index(slot as u8).filter(|e| !e.is_dying());
+            let child = there.filter(|e| enemy::is_split_child(e.id));
+            if let Some(e) = child && room.child[slot] != e.id {
+                room.split += e.health.max(1);
+            }
+            room.child[slot] = child.map_or(0, |e| e.id);
             match (first, there) {
                 (Some(first), Some(e)) if !first.gone && first.id == e.id => first.health = first.health.max(e.health),
                 (Some(first), _) => first.gone = true,
@@ -65,7 +75,7 @@ impl Fights {
     /// that again for every further `hit` units, a hit of the sword Link holds.
     pub fn decay(&self, room: MapLocation, hit: i32) -> f64 {
         let Some(room) = self.0.get(&room) else { return 1.0 };
-        let beyond = room.taken - room.first.iter().flatten().map(|m| m.health).sum::<i32>();
+        let beyond = room.taken - room.split - room.first.iter().flatten().map(|m| m.health).sum::<i32>();
         if beyond < 0 || room.taken == 0 { 1.0 } else { 0.5f64.powf(1.0 + f64::from(beyond) / f64::from(hit)) }
     }
 }

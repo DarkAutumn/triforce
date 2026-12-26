@@ -472,8 +472,8 @@ whole until that is all its monsters came in with. From there it is a half, and 
 of the sword he holds. So a finite fight is paid whole, however weak the sword.
 
 - **What a room came in with** is the health of the first monster in each of its object slots, over the whole episode. One
-  that comes back in its slot adds nothing: a Leever, a Zora, a Moblin from the edge, a room left and entered again. Nor
-  does what splits off a Vire or a Zol.
+  that comes back in its slot adds nothing: a Leever, a Zora, a Moblin from the edge, a room left and entered again. What
+  splits off a Vire or a Zol adds its own health as it appears, or its hits would use up what the others came in with.
 - **It covers every combat reward of the room,** as the count of hits does, so a task may take it with or without
   `swing_damage`. Parries take no health; they decay on their own count then.
 - **The order of 5.1 holds:** the decay is read before the move, so it is the same for all 24.

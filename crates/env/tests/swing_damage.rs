@@ -61,6 +61,8 @@ const LINK: (u8, u8) = (0x78, 0x8D);
 const GORIYAS: &str = "7_19w_0";
 /// The room of eight Gels, whose health is 0.
 const GELS: &str = "9_26e_0";
+/// Zols, which split into Gels.
+const ZOLS: &str = "3_7be_0";
 /// The pay of one unit.
 const UNIT: f64 = 0.0625;
 /// The setting that decays by health taken (`env::fight`).
@@ -239,6 +241,9 @@ struct Fight<'a> {
     /// The task decays by health (`reward.decay_beyond_health`), and the first monster seen in each slot ([`Fight::see`]).
     beyond: bool,
     first: [Option<(u8, i32, bool)>; 12],
+    /// The Keese or Gel of a split now in each slot (0 none), and the health all of them so far came with.
+    child: [u8; 12],
+    split: i32,
     /// All the health the monsters lost so far, by the memory.
     lost: i32,
 }
@@ -368,6 +373,8 @@ impl<'a> Fight<'a> {
             bombs: false,
             beyond: config.reward.decay_beyond_health,
             first: [None; 12],
+            child: [0; 12],
+            split: 0,
             lost: 0,
         }
     }
@@ -394,13 +401,18 @@ impl<'a> Fight<'a> {
     }
 
     /// Notes the first monster of every slot: its type, the most health it was seen with (one at the least), and whether
-    /// it is gone. A Vire's Keese and a Zol's Gel are none.
+    /// it is gone. A Vire's Keese and a Zol's Gel are none: they add the health they appear with.
     fn see(&mut self) {
         let r = self.ram();
         for slot in 1..0xC {
             let id = r[TYPE + slot];
             let there = (1..0x49).contains(&id) && !(0x10..0x14).contains(&r[SPARKLE + slot]);
             let health = i32::from(r[HP + slot] >> 4).max(1);
+            let child = if there && [0x1C, 0x14].contains(&id) { id } else { 0 };
+            if child != 0 && self.child[slot] != child {
+                self.split += health;
+            }
+            self.child[slot] = child;
             match &mut self.first[slot] {
                 Some(m) if there && !m.2 && m.0 == id => m.1 = m.1.max(health),
                 Some(m) => m.2 = true,
@@ -427,7 +439,7 @@ impl<'a> Fight<'a> {
         let mut decay = 0.5f64.powi((hits - 8).max(0));
         if self.beyond {
             // By health: what was taken of all that came in, then half with every hit of the blade.
-            let came: i32 = self.first.iter().flatten().map(|m| m.1).sum();
+            let came: i32 = self.split + self.first.iter().flatten().map(|m| m.1).sum::<i32>();
             let taken = self.lost;
             let blade = f64::from([4, 1, 2, 4][usize::from(r[SWORD])]);
             decay = if taken < came || taken == 0 { 1.0 } else { 0.5f64.powf(1.0 + f64::from(taken - came) / blade) };
@@ -971,6 +983,35 @@ fn a_long_fights_last_monster_pays_as_its_first() {
         assert!(hits.len() > 20 && f.slots.iter().all(|&s| !alive(&f.ram(), s)), "{hits:?}");
         assert_eq!(hits.iter().all(|&w| w == 1.0), full, "{hits:?}");
     }
+}
+
+/// The same setting where monsters split: a room of Zols and the wooden sword, every Zol and every Gel it splits into
+/// killed one after another. The last Gel is paid as the first Zol.
+#[test]
+fn a_room_of_zols_is_paid_in_full_to_the_last_gel() {
+    let Some(mut lab) = Lab::new() else { return };
+    let config = config(1.0, BEYOND);
+    lab.enter(ZOLS);
+    let mut f = Fight::new(&mut lab, &config, ObjectiveKind::Fight);
+    // A Gel takes any slot.
+    f.slots = (1..0xC).collect();
+    f.poke(&[(DOORWAY, 0), (SWORD, 1), (CLOCK, 1), (HEARTS, 0x74), (HEARTS + 1, 0xFF), (DIR, 1)]);
+    let up = |r: &Ram| (1..0xC).find(|&s| [0x13, 0x14].contains(&r[TYPE + s]) && r[SPARKLE + s] == 0);
+    let mut gels = BTreeSet::new();
+    while let Some(slot) = up(&f.ram()) {
+        assert!(f.swings.len() < 60, "{:?}", f.swings);
+        if f.ram()[TYPE + slot] == 0x14 {
+            gels.insert(f.swings.len());
+        }
+        f.put(slot, off(LINK, (16, 0)));
+        f.stand(LINK);
+        f.step(Do::Swing(swing(With::Sword, Direction::E)));
+        f.step(Do::Wait);
+    }
+    f.rest(0, || Do::Wait);
+    f.check(1.0).unwrap_or_else(|e| panic!("{e}"));
+    let hits: Vec<f64> = f.swings.iter().filter(|s| s.units > 0).map(|s| s.weight).collect();
+    assert!(gels.len() >= 4 && hits.iter().all(|&w| w == 1.0), "{} swings at Gels, {hits:?}", gels.len());
 }
 
 /// The same setting where monsters come back, in rooms of the overworld fought on and on in one episode with everything
