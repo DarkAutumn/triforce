@@ -1311,10 +1311,9 @@ mask: the hole is a play the game allows, and the network is to choose for itsel
   none.
 - **What the wrong exit pays** (checked Dec 25: seed 48's lost visit played through the task's env): the step into 8x2e
   ends the episode `exit-wrong`, a soft failure: terminated, nothing bootstrapped, -21.0 (the terminal 20 and the hearts'
-  quit price of 1; the exit's own -0.25 is lost in the clamp). So a teacher's critic is taught the loss. The landed
-  network's may never have been: a key PPO only rehearses is held to its teacher's choices, and its value has no target
-  of its own (`--teacher-value-coeff` is 0 by default; `lab.rehearse` keeps the action odds alone). Such a room's value
-  says nothing about what the network expects there.
+  quit price of 1; the exit's own -0.25 is lost in the clamp). So a teacher's critic is paid the loss, but 2.0.6.0's
+  Darknut teacher met the hole too seldom to see it: beside the open hole its value is 10.7 before an exit N and 11.2
+  where he stays, and the landed network's is the same (`~/zelda/research/next-version/pre/value-by-room.md`).
 - **What to read in the teacher:** `phase/success_rate`, visits left by N in under 0.5% of arrivals (2.0% in 2.0.6.0's
   games), and that he still bombs Darknuts as often: the starts teach him to stay, not to save the bomb.
 
