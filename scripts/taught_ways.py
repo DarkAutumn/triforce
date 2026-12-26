@@ -56,6 +56,7 @@ DURATIONS = (32, 16, 8, 4)
 SPEED = 1.5                             # pixels a frame
 SLACK = 3                               # frames
 WRAP_FAMILY, WRAP_DOOR, WRAP_ROWS = 'ow-ghini', '0_31n', (0x75, 0x7D, 0x85, 0x8D, 0x95, 0x9D)
+OPEN_X = 0x20                           # 0x31: the trees begin a tile E of Link here, the way S is open
 PUSH_FAMILY, PUSH_DOOR, PUSH_STEP, PUSH_ROOM = 'wizzrobe', '9_10s', 256, (9, 0x10, False)
 STAIRS = (26, 4)                        # the tile the pushed block's stairs come up on
 FAR = 10 ** 6
@@ -120,19 +121,24 @@ def moves(ways: str) -> list:
 # ------------------------------------------------------------------------------------------------ 0x31's wrap
 
 def down_to(way: Way, row: int, before_each=None) -> None:
-    """S along the W side to Y ``row`` (the turn W takes the last pixels to it), then W to the edge where CLIP W is legal."""
+    """S along the W side to about Y ``row``, then W, the turn taking him onto the nearest row, to the edge where CLIP W is
+    legal."""
     from triforce.demos import action_indices, legal        # pylint: disable=import-outside-toplevel
-    clip = action_indices('CLIP W')
+    clip, down = action_indices('CLIP W'), False
     for _ in range(60):
         x, y = at(way.env.state.ram)
-        if y == row and legal(way.env.mask, clip):
+        down = down or row - y <= 6
+        if down and legal(way.env.mask, clip):
             return
         if before_each is not None:
             before_each(way)
-        if row - y > 6:
-            way.step(moves('S'), lambda ram: (row - at(ram)[1]) / SPEED if at(ram)[1] <= row else None)
+        if down:
+            way.step(moves('W'), lambda ram, x=x: at(ram)[0] / SPEED if at(ram)[0] < x and at(ram)[1] in WRAP_ROWS else None)
         else:
-            way.step(moves('W'), lambda ram, x=x: at(ram)[0] / SPEED if at(ram)[0] < x and at(ram)[1] == row else None)
+            try:
+                way.step(moves('S'), lambda ram, y=y: (row - at(ram)[1]) / SPEED if y < at(ram)[1] <= row else None)
+            except Off:         # over the first column of trees, where 2.0.6.1 comes in: W beside it, then on S
+                way.step(moves('W'), lambda ram, x=x: (at(ram)[0] - OPEN_X) / SPEED if OPEN_X <= at(ram)[0] < x else None)
         if way.ended:
             raise Off(f"ended on the way down ({way.info.get('ending')})")
     raise Off('never at the edge')
@@ -194,7 +200,7 @@ def _wrap(task: tuple) -> dict:
                         entry, {'arrival': path.name, 'where': where, 'link': spot},
                         f'0x31 from N, Link on the way to the screen wrap (scripts/taught_ways.py wrap): {path.name} reset '
                         f'exactly and walked by the env\'s own actions; nothing written after the reset')
-        return {'arrival': path.name, 'rows': rows, 'frames': frames, 'to_the_edge': decisions, 'row': row}
+        return {'arrival': path.name, 'rows': rows, 'frames': frames, 'to_the_edge': decisions, 'row': starts[0][2][1]}
     except (Off, ValueError) as why:
         return {'arrival': path.name, 'dropped': str(why)}
 
@@ -237,7 +243,7 @@ def wrap(args) -> int:
     frames = [r['frames'] for r in done if 'frames' in r]
     return report(args.out, 'wrap.json', {
         'arrivals': len(paths), 'visits': len(ways), 'rows': rows, 'mean_frames': sum(frames) / max(1, len(frames)),
-        'edge_rows': dict(collections.Counter(hex(r['row']) for r in done if 'row' in r))}, done)
+        'edge_rows': dict(sorted(collections.Counter(hex(r['row']) for r in done if 'row' in r).items()))}, done)
 
 
 # ------------------------------------------------------------------------------------------------ 9x10's push
