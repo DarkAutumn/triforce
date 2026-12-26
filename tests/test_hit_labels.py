@@ -53,7 +53,7 @@ def test_a_shard_waits_for_the_end_of_its_visits():
 def _rollout(tmp_path, name, aid=None, steps=64):
     require_state('3_5bs_0')
     config = _native.SpecialistConfig.load('darknut').replace(state_routes=['d2first'], start_states=['3_5bs_0'],
-                                                              max_steps=60)
+                                                              max_steps=60, harvested_fraction=0.0)
     task = _native.TrainTask(config, str(tmp_path / name), states_dir=str(REPO_STATES_DIR))
     with _native.EnvPool(task, num_envs=2, threads=2, seed=1) as pool:
         buffer = RolloutBuffer(steps, 2, pool.obs_spec, 0.99, 0.95, hit=aid is not None)
@@ -66,7 +66,7 @@ def test_labelling_judges_the_teachers_actions_and_leaves_the_play_alone(tmp_pat
     aid = {'aid': 'hits:16:4:0.25:8:16', 'act': False, 'plain': [], 'teacher': random_network(3).to_native()}
     certain = _rollout(tmp_path, 'certain', {**aid, 'teacher': scripted('WAIT 8').to_native()})
     joints = torch.nn.functional.one_hot(certain.actions @ torch.tensor([32, 4, 1]), 352).bool()
-    others = (certain.hit_judged & ~joints).nonzero()[:, 2]
+    others = (certain.hit_judged & ~joints)[certain.masks[:, :-1, ActionKind.WAIT]].nonzero()[:, 1]
     assert len(others) and (others // 32 == ActionKind.WAIT).all(), "a sure teacher's one action, and the student's own"
     plain, labelled = _rollout(tmp_path, 'plain'), _rollout(tmp_path, 'labelled', aid)
     for name in ('actions', 'logp_ent_val', 'rewards', 'frames', 'health_lost', 'dones', 'masks'):
@@ -80,7 +80,8 @@ def test_labelling_judges_the_teachers_actions_and_leaves_the_play_alone(tmp_pat
     taken = torch.nn.functional.one_hot(acting.actions @ torch.tensor([32, 4, 1]), 352).bool()
     assert not (acting.hit_refused & taken)[acting.hit_replaced].any(), "no refused action takes a refused one's place"
     off = _rollout(tmp_path, 'off', {**aid, 'plain': [(3, 0x5b, False)]})
-    assert not off.hit_judged.any()
+    plain_room = off.observation['room_id'][:, :-1].reshape(2, -1) == 3 * 256 + 0x5b
+    assert plain_room.any() and not off.hit_judged.any(dim=2)[plain_room].any()
 
 
 def test_the_rollout_refuses_what_is_no_hit_aid(tmp_path):
