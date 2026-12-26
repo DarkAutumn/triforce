@@ -5342,3 +5342,12 @@ Asked in the check-in (sections 3 to 6).
    my input and we'll see how it plays out."
 7. **What leaves this computer:** this repository, and the DarkAutumn fork of TetaNES. No push, pull request or comment anywhere else.
 8. An any% change nobody can explain waits for him, but chance is an explanation, and there are ways to see whether it is one.
+
+## 2026-12-26 — The console's timing, version 2: what it is and one place where Mesen fails a console's test
+
+2.0.6.0 won 882 of 1,000 on V2 and 880 on V1 with the same seeds, the same median, the same rooms lost: another cut of the deck, as
+expected. V2 starts as Mesen 2.2.1 starts and is the next version's timing; everything up to then, and every old replay, stays V1.
+**`$4010` written in the cycle the sample timer reloads:** a console-verified test says the console does otherwise than Mesen (2.2.1 and
+master fail it). It comes up in 242 of 300 games. V2 keeps MESEN's behaviour: the owner wants "the inputs to perfectly replay on mesen if
+possible", and with the console's rule 150 of 264 won games would no longer reach Zelda there as plain movies. One named switch
+(`Dmc::RELOAD_TAKES_NEW_RATE`); the note for Mesen's authors is written and not sent. The owner may overrule until the version trains.
