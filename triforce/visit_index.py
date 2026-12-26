@@ -45,8 +45,10 @@ and Link's own bombs against cheat-granted ones (d3first grants none).
 the coverage report.
 
 **Strata** (Dec 22; 2.0.6.0's stage 1: ``~/zelda/research/heart-drops/README.md``, ``waiting/README.md``). A step's
-visits are of up to four kinds (``stratum``, from the visit's record): the route's objective was to fight in the room
-or to cross it, and a heart or a fairy lay in reach while Link was hurt, or none did.  A fight is slower than a
+visits are of up to eight kinds (``stratum``, from the visit's record): the route's objective was to fight in the room
+or to cross it; a heart or a fairy lay in reach while Link was hurt, or none did; and (Dec 26) a pack of bombs fell that
+his bag had room for, or none did (2.0.6.1 takes a pack in 14% of its crossings of 7x29 and in 32% of 3x5b's, and the
+fastest tenth of either held none: the pickups its bomb-drop rule was made for).  A fight is slower than a
 crossing and a detour for a heart slower than none, so the fastest tenth of a step's visits held no fight where most
 arrivals cross (Patra's 9x16 W: 4,725 fight rows in the demonstrations from 2.0.4.0's games, none from 2.0.5.0's) and
 no hurt pickup (7x1c W, 5x24 E, 1x35 S).  Each stratum is therefore sampled as a room of its own, the fastest of its
@@ -160,7 +162,8 @@ STATES_SUFFIX = '.visit-states'
 PARTS_SUFFIX = '.visits.parts'
 EXAMPLES = 3
 PERCENTILES = (10, 20, 50, 75, 90)
-FIGHT, CROSS, DROP = 'fight', 'cross', '+drop'          # a stratum's name: fight or cross, then +drop or nothing
+FIGHT, CROSS, DROP, PACK = 'fight', 'cross', '+drop', '+bombs'     # a stratum's name: fight or cross, then what fell
+BAG = 8                     # a bag short of this has room for a dropped pack (the bag both routes start with)
 
 
 class IndexError_(Exception):
@@ -194,6 +197,9 @@ class SetFiles:
     def _replays(self) -> Path:
         args = (self.meta.get('manifest') or {}).get('arguments') or {}
         given, output = args.get('replays'), args.get('output')
+        stored = self.dir.parent / self.stem
+        if self.dir.name == 'chains' and stored.is_dir():       # a landed version's set in the store: 1000/chains/<stem>.jsonl
+            return stored                                       # beside 1000/<stem>/; the folder it was played into may go
         if given:
             path = Path(given)
             if not path.is_absolute() and output and str(self.records).endswith(output):
@@ -201,8 +207,6 @@ class SetFiles:
             if path.is_dir():
                 return path
         beside = [self.dir / 'replays' / self.stem, self.dir / self.stem]
-        if self.dir.name == 'chains':       # a landed version's sets in the store: 1000/chains/<stem>.jsonl, 1000/<stem>/
-            beside.append(self.dir.parent / self.stem)
         for fallback in beside:
             if fallback.is_dir():
                 return fallback
@@ -315,13 +319,16 @@ def record_failures(visit: dict, step: dict, boomerangs: int) -> list:
 def stratum(visit: dict) -> str:
     """The stratum of a visit, from its record: ``fight`` when the route's objective was to fight in the room at any
     of its decisions (``goal_fought``, zelda::goals: the room's monsters, or its bombs below the route's floor), else
-    ``cross``; ``+drop`` when a heart or a fairy lay where Link could walk to it while he was hurt (``hurt_drop``).
+    ``cross``; ``+drop`` when a heart or a fairy lay where Link could walk to it while he was hurt (``hurt_drop``);
+    ``+bombs`` when a dropped pack was taken, or lay or ran out while he left with room in the bag.
     The situation, not what Link did in it, and the same for every visit whatever its outcome: the strata's shares are
     the arrivals'."""
     if visit.get('goal_fought') is None or visit.get('drops') is None:
         raise IndexError_(f"a visit of step {visit.get('step')} has no goal_fought or no drops in its record (a set "
                           f"from before they were recorded): its stratum is unknown")
-    return (FIGHT if visit['goal_fought'] else CROSS) + (DROP if hurt_drop(visit) else '')
+    untaken = visit['bomb_drop_left'] + visit['bomb_drop_expired'] > 0 and visit['bombs_out'] < BAG
+    return ((FIGHT if visit['goal_fought'] else CROSS) + (DROP if hurt_drop(visit) else '')
+            + (PACK if visit['bomb_drop_taken'] or untaken else ''))
 
 
 def hurt_drop(visit: dict) -> bool:

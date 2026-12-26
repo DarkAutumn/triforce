@@ -1224,9 +1224,10 @@ qualifying visit's arrival, or the identical one of a harvest named instead). `s
 room by the owner's rule (the qualifying visits under the 10th percentile of the visits' frames, else the 20th, else
 all of them; the hearts x bombs groups in proportion, the clock about 5% of a group, one visit a game, fewer waits
 and reversals first), stratum by stratum since Dec 22: a room's visits are split by whether the route's objective was
-to fight there and by whether a heart or a fairy lay in reach while Link was hurt, N is shared among the strata as
+to fight there, by whether a heart or a fairy lay in reach while Link was hurt, and (Dec 26) by whether a pack of bombs
+fell that his bag had room for, N is shared among the strata as
 all the room's visits split, failing ones included, and the rule runs in each on its own visits' frames, so a
-room's fights and its hurt drops are shown as often as arrivals meet them and not lost to its fastest crossings. A
+room's fights, its hurt drops and its packs are shown as often as arrivals meet them and not lost to its fastest crossings. A
 stratum with fewer qualifying visits than its share is taken whole and the rest goes to the room's others; the
 sample's header and the report's "The strata" mark it **short** (the games must supply more there). An index built
 before the strata gets them from the set's records when it is read. `report SETS --scripted data/demos/NAME`
@@ -1302,7 +1303,7 @@ asked for both as task switches, each measured against its absence before it is 
   from its arrival, its RAM checked against the replay's at every decision), `d3first_6_39n_0~phase-game<seed>v<visit>`
   (not `~phase-clear*`, which `phase_starts.py` clears from its `--out`), drawn by `experiments/r44/vire-6x39.yaml`.
   The `dock` kind (2.0.5.1, `scripts/dock_starts.py`) and the `open-wall` kind (Dec 25, `scripts/open_wall_starts.py`)
-  are the sections below.
+  are the sections below; `wrap` and `push` (Dec 26, `scripts/taught_ways.py`) are "Two ways taught by script".
 - **`phase_kinds: [KIND, ...]`** (Dec 25): only these kinds are drawn. Without it every kind the folder holds for the
   task's doors takes an equal part of the share (darknut's folder holds the walk's `clear` starts beside 8x3e's
   `open-wall` ones). A room slot whose room has none of the task's phase tracks, while its family's other rooms have
@@ -1345,6 +1346,23 @@ mask: the hole is a play the game allows, and the network is to choose for itsel
   where he stays, and the landed network's is the same (`~/zelda/research/next-version/pre/value-by-room.md`).
 - **What to read in the teacher:** `phase/success_rate`, visits left by N in under 0.5% of arrivals (2.0% in 2.0.6.0's
   games), and that he still bombs Darknuts as often: the starts teach him to stay, not to save the bomb.
+
+**2.0.6.1 needs none of it** (Dec 26): with no weapon bombs in the Blue Lagoons, none of its 5,000 official games left 8x3e by
+the hole (4,639 visits; the 8 games that ended there are deaths, no bomb laid in any). The switch stays off for 2.1.0.0.
+
+### Two ways taught by script: 0x31's wrap and 9x10's push (Dec 26, for 2.1.0.0)
+
+The games hardly show either (2.0.6.1's network wraps in 0 of 1,000 visits to 0x31; 2.0.6.0 pushed 9x10's block W in 1 of 40), so
+`scripts/taught_ways.py` plays them with the env's own actions, from real games' machines, and writes both starts and
+demonstrations. Each decision tries every MOVE and takes the one that leaves the shortest rest without a hit or a Bubble's
+touch; nothing is written into the machine.
+
+- **`wrap HARVEST`**: from every harvested arrival at 0x31 from N, S along the W side, W to the edge, CLIP W, out E. Two
+  starts an arrival (phase kind `wrap`): on the way S, and at the W edge on a row that offers the clip. The whole way is
+  `mined-0_31n.npz`, in place of the walks across. It needs ow-ghini's `clips: {wrap_ways: true}`.
+- **`push SETS`**: 9x10 from S at its last kill in a training set's games, where the whole trip's side is W; every third
+  start further on, on the scripted way to the corridor (phase kind `push`). It needs wizzrobe's `reward: {push_trip: true}`.
+- **`push-demos`**: the rewritten demonstrations of 9x10 from S, each visit's own fight and then the scripted push.
 
 ### The dock warps: a missed whirlwind a failure, and dock starts (2.0.5.1)
 
