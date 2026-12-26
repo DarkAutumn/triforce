@@ -5319,3 +5319,26 @@ rails compared to what we talked about THEN wait for me." The if-this-then-that 
 written down (the lead's default; the owner may overrule until the next version trains); a RULE follows a console-verified test, else
 Mesen's. What waits for him: his route, items and bomb rules; a version landing; the first long trainings of the next version; a
 replay that would stop playing; an any% change nobody can explain; anything that leaves this computer beyond our repository.
+
+## 2026-12-25 — The owner's answers of the evening: bombs lying in the room, ox1e, 2.0.6.1, Mesen
+
+Asked in the check-in (sections 3 to 6).
+
+1. **A bomb drop is picked up, live Goriyas or not.** On the five clips (1x44, 1x23, 7x1a, 7x1c, 7x29; 0 to 2 bombs in hand): "yes no
+   question" for every one; 7x29 at 0 bombs "even with low health [...] Even if I had half a heart, you HAVE to pick that up with 0
+   bombs." In general: "I would turn to pick up bombs unless 1. The bomb drop is a result of a sword or wand shot that's *literally*
+   across the room. Most kills with bombs or up close are always either yes or maybe [...] never a 'no'. 2. If I happen to be a bit out of
+   position [...] Less than 6 I'm ALWAYS headed back to pick it up, 6 I'm PROBABLY headed back, 7 PROBABLY not. Not hard rules." At 6 it
+   also depends on health and whether the dungeon can still be finished. "I'll stress these aren't ABSOLUTE rules." So: 0 to 5 in hand,
+   go back, and a heart is a fair price; 6 a lean, 7 leave it; a drop from a shot across the room may lie.
+2. **Route: ox1e from W to E.** "Link doesn't screen wrap. That doesn't waste more than a second but may lead to more tektite hits [...] He
+   should screen wrap to the W wall, walk north until his head touches the rocks (IE could still walk half a tile higher, but doesn't)
+   then go E. It's odd he didn't learn to screen wrap this time." More may follow from another look at the 29:58; routing is minor now.
+3. **2.0.6.1 may land without him, this time only:** "I'm trying to burn through tokens right now, so go ahead this time. We can always do
+   .2 if we have to." The rule that a version landing is his word stands.
+4. **Mesen's start value wins:** "I want the inputs to perfectly replay on mesen if possible."
+5. **If 2.0.6.0 wins clearly less on the new timing:** investigate at once, wait for him only before going on.
+6. **100%'s bomb numbers with a bag of 12 and 16 are the lead's to set:** what the route needs ahead decides; "do something sensible without
+   my input and we'll see how it plays out."
+7. **What leaves this computer:** this repository, and the DarkAutumn fork of TetaNES. No push, pull request or comment anywhere else.
+8. An any% change nobody can explain waits for him, but chance is an explanation, and there are ways to see whether it is one.
