@@ -5351,3 +5351,24 @@ expected. V2 starts as Mesen 2.2.1 starts and is the next version's timing; ever
 master fail it). It comes up in 242 of 300 games. V2 keeps MESEN's behaviour: the owner wants "the inputs to perfectly replay on mesen if
 possible", and with the console's rule 150 of 264 won games would no longer reach Zelda there as plain movies. One named switch
 (`Dmc::RELOAD_TAKES_NEW_RATE`); the note for Mesen's authors is written and not sent. The owner may overrule until the version trains.
+
+## 2026-12-26 — The bomb-drop rule is accepted: 2.0.6.1 (the owner, overruling the lead's bar)
+
+"That's a success. We maintained or slightly improved everything. [...] if we aren't losing more and we have less cheated bombs, and it's the right
+behavior, why wouldn't we accept it?" Two networks, 1,000 games each against 2.0.6.0 on the same seeds: clean wins 74 and 80 (60), wins 868 and 879
+(883), granted bombs 3.46 and 3.45 a game (4.07), 90% of the drops taken in 7x1a and 7x29 (8 to 10%). The lead had asked for clean wins up by two
+standard errors (+1.7 ± 1.0 in 100) and had not landed it. What holds from now on: a change that makes him play the way the owner asked for is
+accepted when it does that and nothing gets clearly worse; it doesn't also have to prove a gain. Network drops-l2-s2, with ox1e's wrap.
+
+## 2026-12-26 — ox31's screen wrap, N to E, on `d3first` (the owner: "Yes.")
+
+On the condition the lead put to him: 1,000 whole games as ox1e had, first. If he takes it untrained it goes in the version after 2.0.6.1, else into
+the next version's practice.
+
+## 2026-12-26 — `d3first`'s route is settled for the next version (the owner: "No changes, things are settled.")
+
+Changes in: the screen wraps at ox1e (2.0.6.1) and ox31 (if its test passes). The new walks may start once both are fixed and the new timing is on main.
+
+## 2026-12-26 — The next version learns from 2.0.6.1's games and is measured against it (the owner asked why from 2.0.6.0)
+
+The plan was written before 2.0.6.1 existed. Its official 5,000 games give the arrivals, tables and demonstrations.
