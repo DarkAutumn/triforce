@@ -394,6 +394,14 @@ fn no_place_of_a_whirlwind_room_is_a_target_the_recorder_is_not_played_on() {
                     w.allowed("RECORDER")
                 });
                 assert!(offered, "{room:#04x}: from {tile:?} to {aim:?}");
+                // One step off, the way there is the facing he has on arriving.
+                if let Some(way) = Direction::CARDINALS.into_iter().find(|d| {
+                    let (dx, dy) = d.vector();
+                    (tile.0 + dx as i32, tile.1 + dy as i32) == aim
+                }) {
+                    stand(&mut w, aim.0 * 8, aim.1 * 8 + 0x3D, way);
+                    assert!(w.allowed("RECORDER"), "{room:#04x}: from {tile:?} to {aim:?}");
+                }
                 shut += 1;
             }
         }
@@ -402,4 +410,49 @@ fn no_place_of_a_whirlwind_room_is_a_target_the_recorder_is_not_played_on() {
     let Some(mut w) = Walk::start(&map_on(), "d3first_0_0bc_0", 0x0b) else { return };
     let (own, targets) = stand(&mut w, 0x70, 0x3D, Direction::S);
     assert_eq!(targets, [Target::Tile(own)]);
+}
+
+/// From the W, E and S edges of 0x4d and 0x52 too, one step toward the target and one RECORDER play the whirlwind out: it
+/// comes along his row from the left edge, and takes him up before the right one.
+#[test]
+fn the_whirlwind_takes_him_from_a_spot_beside_every_edge() {
+    let map = Arc::new(GameMap::builtin()).route_map(HUNDRED);
+    for (state, room, landing, edges) in
+        [("hundred_0_4dc_0", 0x4d, 0x74, vec!["E", "W", "N"]), ("hundred_0_52n_0", 0x52, 0x37, vec!["E", "W", "N"])]
+    {
+        let mut played = Vec::new();
+        for inward in [Direction::E, Direction::W, Direction::N] {
+            let Some(mut w) = Walk::on(&map, HUNDRED, state, room) else { return };
+            w.tidy();
+            // Off the corners, where the edge beside him drops the turned press too, on ground the room leads in from.
+            let (floor, came) = (w.s.state().room().clone(), w.s.state().link.tile());
+            let walk = floor.step_wavefront(&[Target::Tile(came)]);
+            let edge: Vec<Tile> = match inward {
+                Direction::E => (3..18).map(|r| (0, r)).collect(),
+                Direction::W => (3..18).map(|r| (30, r)).collect(),
+                _ => (3..28).map(|c| (c, 20)).collect(),
+            };
+            let (dx, dy) = inward.vector();
+            let step = format!("MOVE {} 8", inward.name());
+            let stands = |t: Tile| floor.is_tile_walkable(t.0, t.1 + 1) && floor.is_tile_walkable(t.0 + 1, t.1 + 1);
+            let there = edge.into_iter().find(|&t| {
+                let on = (t.0 + dx as i32, t.1 + dy as i32);
+                stands(t) && stands(on) && walk.get(on).is_some() && {
+                    stand(&mut w, t.0 * 8, t.1 * 8 + 0x3D, inward);
+                    w.allowed(&step)
+                }
+            });
+            if there.is_none() {
+                continue;
+            }
+            assert!(!w.allowed("RECORDER"), "{room:#04x} {inward:?}: the edge drops the press");
+            w.act(&step);
+            w.tidy();
+            assert!(w.allowed("RECORDER"), "{room:#04x} {inward:?} at {:?}", w.s.state().link.position);
+            w.act("RECORDER");
+            assert_eq!(w.landing(room).0, ow(landing), "{room:#04x} {inward:?}");
+            played.push(inward.name());
+        }
+        assert_eq!(played, edges, "{room:#04x}");
+    }
 }
