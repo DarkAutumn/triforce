@@ -182,7 +182,7 @@ def write_start(folder: Path, name: str, door: str, kind: str, point, entry, sou
     health = float(game.restore(point).health)
     (track / 'trajectory.json').write_text(json.dumps({
         'start_state': f'{ROUTE}_{door}_0', 'success': True, 'phase': kind, 'ending': None, 'steps': 1, 'actions': [],
-        'health': health, 'source': {**source, 'timing': _native.ZCORE_TIMING}, 'crafted': crafted}, indent=1),
+        'health': health, 'source': {'timing': _native.ZCORE_TIMING, **source}, 'crafted': crafted}, indent=1),
         encoding='utf-8')
 
 
@@ -444,8 +444,8 @@ def _push(task: tuple) -> dict:
             if before:
                 where, (point, spot) = 'way', random.Random(f'{draw}:{seed}').choice(before)
         write_start(Path(out) / PUSH_FAMILY, f'{ROUTE}_{PUSH_DOOR}_0~phase-push-{where}-{seed}v{index}', PUSH_DOOR, 'push', point,
-                    entry, {'replay': path.name, 'seed': seed, 'visit': index, 'decision': k, 'where': where, 'link': spot,
-                            'trips': trips, 'script': row.get('script', 'out')},
+                    entry, {'timing': replay.meta.get('timing', 'V1'), 'replay': path.name, 'seed': seed, 'visit': index,
+                            'decision': k, 'where': where, 'link': spot, 'trips': trips, 'script': row.get('script', 'out')},
                     f'9x10 after its last kill, the block unpushed (scripts/taught_ways.py push): game {seed}, its arrival '
                     f'reset exactly and its {k} recorded decisions replayed, the RAM checked before each'
                     + (', then scripted moves toward the corridor' if where == 'way' else ''))
