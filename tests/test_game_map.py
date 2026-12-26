@@ -455,6 +455,8 @@ def test_specialist_tags():
                                                                 (2, 0x5e, False), (2, 0x1e, False)} | d7
     assert native.specialist_for((2, 0x4f)) is None and native.specialist_for((2, 0x4f), 'd3first') is None
     assert [native.specialist_for(room, 'hundred') for room in [(2, 0x4f), (2, 0x3f)]] == ['goriya', 'trap-room']
+    # 0x4e, E of the food's shop: no route's step, but a 100% game that walks in by mistake is played back out.
+    assert [native.specialist_for((0, 0x4e), route) for route in ('hundred', 'd3first')] == ['ow-moblin', None]
     # 0x2d's rupee cave behind its rock wall: the 100% route's alone (d3first dropped it in round 38).
     assert native.specialist_for((0, 0x2d, True), 'hundred') == 'ow-zora'
     assert native.specialist_for((0, 0x2d, True)) is None and native.specialist_for((0, 0x2d, True), 'd3first') is None

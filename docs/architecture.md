@@ -377,6 +377,8 @@ route step wants it) and in the objective (targets, outcomes).
   to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger; no
   CLIP N below `DOCK_CLIP_WEST_BOUND`), no give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`,
   `crates/zelda/tests/dock_warp.rs`.
+  `whirlwind_spots: true` (Dec 26, `hundred` alone): where the border band drops Link's B press the whirlwind step's
+  target is the nearest place where the recorder plays (`objectives::playable_spot`), not his own tile.
   `ganon_opening: true` (GanonScout, 2.0.4.0, d3first): at control in 9:0x42 (`objectives::ganon_opening`: his fight
   fresh, on the route's spawn `$50,$5D`, unhit, Link on the opening's column below its row, an uncursed sword the task
   leaves on) the mask is SWORD W alone and `Executor::walk_ganon_opening` walks the line, then stabs: the hit lands

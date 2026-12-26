@@ -1945,6 +1945,12 @@ rooms:
     tile: [20, 8]  # round 26: x=160 y=128
     rupees: 10
 - level: 0
+  location: '0x4e'
+  routes: [hundred]
+  # No step of the route: E of the food's shop, where a game walks in by mistake (the relay, Dec 26). With a family it
+  # is a wrong way out, played back W; without one the engine ends the game as an error.
+  specialist: ow-moblin
+- level: 0
   location: '0x4f'
   specialist: ow-zora  # round 24: to Dungeon 5, S -> N (a ladder room, asm:Ladder_RoomIdsOW)
   exits:

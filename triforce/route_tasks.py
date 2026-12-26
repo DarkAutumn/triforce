@@ -10,8 +10,8 @@ every family its steps name, and this writes them all, each:
   reaches both routes, and a chain of the route reads the switches the base route's teachers trained with
   (``env::config::CHAIN_FROM_ROUTE_TASK``, ``TRAINED_FROM_ROUTE_TASK``);
 - ``state_routes: [<route>]``: its own states alone;
-- ``rooms:`` the base task's rooms as far as the route's own map tags them with the family, and the rooms of the
-  route's steps beyond those (game.yaml's ``routes: [<route>]`` entries); ``start_states:`` the base task's globs
+- ``rooms:`` the base task's rooms as far as the route's own map tags them with the family, and beyond those the rooms
+  of the route's steps and any other its own game.yaml entries (``routes: [<route>]``) give the family; ``start_states:`` the base task's globs
   of the rooms a walk of the route enters and one for each such room they do not cover;
 - ``items: {wand: true}``: the magic wand in the swing (docs/wand-action.md), offered once Link holds the rod, and with it
   the pay that prices a swing by its damage (``SWING_PAY``) in place of the terms that price its range (``SWING_TERMS``);
@@ -72,14 +72,16 @@ def families(route: str = ROUTE) -> list:
 
 def own_rooms(route: str, base: str, family: str) -> tuple:
     """``(kept, own)``: the rooms of ``base``'s task of ``family`` that ``route``'s own map tags with the family, as
-    written there; and the rooms of ``route``'s steps of the family beyond them, as sorted ``(level, room,
-    in_cave)``."""
+    written there; and beyond them the rooms of ``route``'s steps of the family and those no step enters that its own
+    game.yaml entries tag with it (0:0x4e: a game walks in by mistake), as sorted ``(level, room, in_cave)``."""
     theirs = load_specialist(os.path.join(SPECIALISTS_DIR, base, f'{family}.yaml')).to_dict()
     kept = [room for room in theirs['rooms'] if _native.specialist_for(room, route) == family]
     listed = {room.replace(' ', '') for room in kept}
-    played = sorted({(step['level'], step['room'], step['in_cave']) for step in _native.route_steps(route)
-                     if step['specialist'] == family})
-    return kept, [room for room in played if room_text(room).replace(' ', '') not in listed]
+    played = {(step['level'], step['room'], step['in_cave']) for step in _native.route_steps(route)
+              if step['specialist'] == family}
+    played |= {(entry['level'], int(entry['location'], 16), bool(entry.get('in_cave'))) for entry in map_entries()
+               if entry.get('routes') == [route] and entry.get('specialist') == family}
+    return kept, [room for room in sorted(played) if room_text(room).replace(' ', '') not in listed]
 
 
 def walked_rooms(route: str, family: str) -> list:
@@ -95,11 +97,16 @@ def covers(glob: str, room) -> bool:
 
 
 @lru_cache(maxsize=1)
+def map_entries() -> list:
+    """game.yaml's room entries as written, a route's own among them."""
+    with open(Path(__file__).with_name('game.yaml'), encoding='utf-8') as file:
+        return yaml.safe_load(file)['rooms']
+
+
+@lru_cache(maxsize=1)
 def burn_entrances() -> frozenset:
     """The rooms with a tree over their cave, ``(level, room)`` (game.yaml's entrances of ``how: burn``)."""
-    with open(Path(__file__).with_name('game.yaml'), encoding='utf-8') as file:
-        rooms = yaml.safe_load(file)['rooms']
-    return frozenset((entry['level'], int(entry['location'], 16)) for entry in rooms
+    return frozenset((entry['level'], int(entry['location'], 16)) for entry in map_entries()
                      if (entry.get('entrance') or {}).get('how') == 'burn')
 
 

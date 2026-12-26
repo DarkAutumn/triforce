@@ -4,6 +4,7 @@ from (``ram_randomization.chain_hp`` and ``chain_bombs``).
     python -m triforce.chain_hp --model NAME [--route d3first] [CHAINS.jsonl ...] [--out FILE]
     python -m triforce.chain_hp CHAINS.jsonl ... [--route ROUTE] [--out triforce/chain_hp.json]
     python -m triforce.chain_hp --relay DIR [--out FILE]
+    python -m triforce.chain_hp --stamp TABLE --why TEXT [--out FILE]
 
 A fit is a job of the machine's queue (``jobs.require_job``; it reads every chain file given): ``triforce job run
 --agent A --task T --subtask S --desc '...' --timeout 20m -- python -m triforce.chain_hp ...``; the chain files read
@@ -36,6 +37,10 @@ for has no plain whole games, and its arrivals come from legs, each game going o
 Every game names its parent there, and each line is walked back to console power on before anything is fitted; the
 arrivals of lines that start at the walk's state behind a stopped door are left out and their doors declared
 ``unfitted``. At most 300 arrivals a door are kept, by a hash of seed and room.
+
+**With ``--stamp``** a fitted table is taken over onto a walk made since: the route walked again under another timing, say,
+which changes no step and nothing Link holds. The steps must still be the ones it was fitted on, or it is refused; the
+identity becomes today's, and ``provenance.stamped`` keeps each earlier one with the date and ``--why``.
 
 **Without ``--model``** the table is the old one: hearts by room (``"<level>:0x<room>[:cave]"``), no bombs and no
 provenance, as ``triforce/chain_hp.json`` (round 30's) and ``triforce/chain_hp.d3first.json`` (Teach61's refit of
@@ -227,6 +232,24 @@ def fit_relay(root) -> dict:
             'doors': dict(sorted(doors.items()))}
 
 
+def stamp(table: dict, why: str) -> dict:
+    """The fitted ``table`` under today's identity of its route (module doc); raises ``TableError`` where the route's
+    steps are no longer those it was fitted on, or nothing changed."""
+    from .arrivals import IDENTITY_WORDS, code, identity, stale     # pylint: disable=import-outside-toplevel
+    provenance = table.get('provenance') or {}
+    if 'doors' not in table or not {'identity', 'route'} <= provenance.keys():
+        raise TableError("the old format says nothing of the route and the walk it was fitted on")
+    today = identity(provenance['route'])
+    changed = stale(provenance['identity'], today)
+    if IDENTITY_WORDS['route_steps_sha256'] in changed:
+        raise TableError(f"the steps of {provenance['route']} changed since the fit: fit it again")
+    if not changed:
+        raise TableError("it is of today's route and walk already")
+    before = {'identity': provenance['identity'], 'until': time.strftime('%Y-%m-%d'), 'why': why, 'code': code()}
+    return {**table, 'provenance': {**provenance, 'identity': today,
+                                    'stamped': [*provenance.get('stamped', []), before]}}
+
+
 def placing(mapping: dict) -> str:
     """A table's or a fit's placing (``arrivals.RouteMap.describe``) in words: the arrivals left out by reason, the
     shift and the route change."""
@@ -279,7 +302,20 @@ def main(argv=None):
     parser.add_argument('--relay', default=None, metavar='DIR',
                         help="fit from a relay's folder (triforce.relay): the arrivals of its games whose line of "
                              "parents goes back to console power on; its model and route are the folder's")
+    parser.add_argument('--stamp', default=None, metavar='TABLE',
+                        help="take a fitted table over onto the walk made since (the route's steps must be the same)")
+    parser.add_argument('--why', default=None, help="with --stamp: why the arrivals still hold")
     args = parser.parse_args(argv)
+    if args.stamp is not None:
+        if not args.why or args.relay or args.model or args.route or args.chains:
+            parser.error("--stamp takes the table and --why, and nothing else but --out")
+        try:
+            table = stamp(json.loads(Path(args.stamp).read_text(encoding='utf-8')), args.why)
+        except TableError as error:
+            parser.exit(2, f"python -m triforce.chain_hp: error: {args.stamp}: {error}\n")
+        write_json_atomic(args.out or args.stamp, table, indent=1)
+        print(f"{args.out or args.stamp}: of today's walk")
+        return 0
     if args.relay is not None and (args.model is not None or args.route is not None or args.chains):
         parser.error("--relay says which model, route and games: name none beside it")
     if args.model is not None and args.route is None:

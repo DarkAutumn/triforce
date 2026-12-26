@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use zelda::game::GameView;
 use zelda::objectives::{FLAG_ITEM_TAKEN, GameCompletion, start_on_route};
+use zelda::room_entry::ROOM_FLAGS_OW;
 use zelda::route_items::{missing_at_the_end, room_credits};
 use zelda::tables::RAM_SIZE;
 use zelda::{GameMap, LoadOptions, MapLocation, Session, Var};
@@ -122,6 +123,65 @@ fn an_item_gone_past_misses_the_route_by_name() {
     let moldorm = without(&image("hundred_2_3ee_0"), "magic-boomerang");
     past("2:0x3e", moldorm, Some("went past (2, 0x4f) without the magic boomerang"));
     past("3:0x3d", without(&image("hundred_3_3ds_0"), "heart-container"), None);
+}
+
+/// The way past a cave's rupees (the relay's games, Dec 26): out of 0:0x1e by W into 0x1d, never in 0x0f, Link is on a
+/// later step of the route, for no step counts his rupees; the route is missed by 0x0f's. With them taken it goes on, and
+/// any%, whose steps enforce no items, asks nothing.
+#[test]
+fn a_caves_rupees_gone_past_miss_the_route_by_name() {
+    if open_core().is_none() {
+        return;
+    }
+    let past = |route: &str, map: Arc<GameMap>, from: (u8, &str), names: [&str; 2], flag: bool| {
+        let step = |room: u8, entry: &str| {
+            map.routes[route].iter().position(|s| (s.level, s.room, s.entry.as_str()) == (0, room, entry)).unwrap()
+        };
+        let start = view(&map, &image(names[0]));
+        let mut ram = image(names[1]);
+        let taken = &mut ram[ROOM_FLAGS_OW as usize + 0x0F];
+        assert_ne!(*taken & FLAG_ITEM_TAKEN, 0, "{}: the walk took them", names[1]);
+        if !flag {
+            *taken &= !FLAG_ITEM_TAKEN;
+        }
+        let mut gc = GameCompletion::new(map.clone(), route, Some(step(from.0, from.1))).unwrap();
+        gc.objectives(None, &start);
+        gc.objectives(Some(&start), &view(&map, &ram));
+        assert_eq!(gc.step(), Some(step(0x1d, "E")), "{route}");
+        gc.missed().map(str::to_owned)
+    };
+    let names = ["hundred_0_1en_0", "hundred_0_1de_0"];
+    assert_eq!(past(HUNDRED, map(), (0x1e, "N"), names, true), None);
+    let missed = past(HUNDRED, map(), (0x1e, "N"), names, false);
+    assert_eq!(missed.as_deref(), Some("went past (0, 0x0f) without the rupees"));
+    let any = Arc::new(GameMap::builtin()).route_map("d3first");
+    assert_eq!(past("d3first", any, (0x1e, "W"), ["d3first_0_1ew_0", "d3first_0_1de_0"], false), None);
+}
+
+/// Out of 0x0f's cave with its rupees still there, Link has not gone past them: nothing is missed and the cave is where he
+/// is led. Out of the room without them, they are missed as left there.
+#[test]
+fn a_cave_left_without_its_rupees_leads_back_in() {
+    if open_core().is_none() {
+        return;
+    }
+    let map = map();
+    let cave = MapLocation::new(0, 0x0F, true);
+    let step = map.routes[HUNDRED].iter().position(|s| s.location() == cave).unwrap();
+    let untaken = |name: &str| {
+        let mut ram = image(name);
+        ram[ROOM_FLAGS_OW as usize + 0x0F] &= !FLAG_ITEM_TAKEN;
+        view(&map, &ram)
+    };
+    let (inside, outside, onward) =
+        (untaken("hundred_0_0fcave_0"), untaken("hundred_0_0fc_0"), untaken("hundred_0_1fn_0"));
+    let mut gc = GameCompletion::new(map.clone(), HUNDRED, Some(step)).unwrap();
+    gc.objectives(None, &inside);
+    let objective = gc.objectives(Some(&inside), &outside);
+    assert_eq!(gc.missed(), None);
+    assert!(objective.next_rooms.contains(&cave), "{:?}", objective.next_rooms);
+    gc.objectives(Some(&outside), &onward);
+    assert_eq!(gc.missed(), Some("left (0, 0x0f) without the rupees"));
 }
 
 /// The end's assertion: nothing missing with the whole list, the part that is by name, and nothing asked of any%.

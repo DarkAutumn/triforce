@@ -276,7 +276,9 @@ before the magic key. The plain way of Level 4's island spends the same key as t
 - **"whistle to d3"** (0x4d after Level 8, every piece but Level 7's, the index on Level 4): walked, one play facing
   S lands in 0x74.
 - **"go one screen south ... warp whistle to d1"** (0x52 after Level 7, all eight, the index on Level 3): walked, two
-  plays facing W (WW, a turn first) land in 0x37 (window 70 frames). N and E step the index up, S and W down.
+  plays facing W (WW, a turn first) land in 0x37 (window 70 frames). N and E step the index up, S and W down. He comes
+  in by the N edge, where the game drops the press; with his own tile as the target no game of the relay's 1,000 took the
+  one step S (Dec 26), so the target there is the nearest place where the recorder plays (`macros: {whirlwind_spots}`).
 
 ## Walked
 
@@ -429,7 +431,11 @@ that lies in a room of the route (the eight bosses' heart containers, 0x5f's, 2:
 bracelet) is missed the moment Link leaves the room without it, and the game ends there: `left (1, 0x35) without the
 heart container` (the lead, Dec 26). So it does when he goes past such a room and enters one the route reaches after it:
 `went past (2, 0x4f) without the magic boomerang` (359 of the relay's 596 games at 2:0x4e left it by N, any%'s way, and
-played on off the route to the end). It ends the same way for a Link who comes to a more-bombs man with fewer than his
+played on off the route to the end). So it does past a cave whose rupees the route counts on, though no step counts his
+rupees: `went past (0, 0x0f) without the rupees` (Dec 26: 268 of the relay's 277 games left 0x1e by W and were on the
+route again at 0x1d; with 0x0f's rupees still the waypoint, the candle's shop led them out and its door back in to the
+end). In the cave's own room nothing is missed yet: out of the cave without them he is led back in. It ends the same way
+for a Link who comes to a more-bombs man with fewer than his
 100 rupees. The loader refuses
 the route if its steps end short of the list, and a chain that reaches the end without the whole list ends as an error
 (`missing_at_the_end`). (`items: enforced` is the same without the two checks at the end, for a route still being
