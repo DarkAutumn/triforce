@@ -1364,7 +1364,8 @@ touch; nothing is written into the machine.
   `mined-0_31n.npz`, in place of the walks across. It needs ow-ghini's `clips: {wrap_ways: true}`.
 - **`push SETS`**: 9x10 from S at its last kill in a training set's games, where the whole trip's side is W; every third
   start further on, on the scripted way to the corridor (phase kind `push`). It needs wizzrobe's `reward: {push_trip: true}`.
-- **`push-demos`**: the rewritten demonstrations of 9x10 from S, each visit's own fight and then the scripted push.
+- **`demos`**: a rewritten corpus with both ways in it: 0x31's file from `wrap`, and 9x10 from S as each visit's own fight
+  and then the scripted push.
 
 ### The dock warps: a missed whirlwind a failure, and dock starts (2.0.5.1)
 

@@ -11,7 +11,7 @@ shorter trip's side; he finds the W push in 1 visit of 40 (~/zelda/research/hand
 
     taught_ways.py wrap HARVEST --out DIR [--jobs 8]
     taught_ways.py push SET.jsonl [SET.jsonl ...] --out DIR [--starts 600] [--jobs 8]
-    taught_ways.py push-demos --work WORK --name NAME --demos DIR [--jobs 8]
+    taught_ways.py demos --work WORK --name NAME --wrap DIR --out DIR [--jobs 8]
 
 **wrap**: every harvested arrival at 0x31 from N is reset exactly in ow-ghini's task and walked. Two starts an arrival,
 phase kind ``wrap``: a decision on the way S along the W side, and one at the W edge on a drawn row of those that offer
@@ -23,9 +23,11 @@ the RAM checked before each, up to the first decision after the last kill with t
 trip's side is W. From there the scripted push is played as the proof that the way is open. Phase kind ``push``: two
 starts in three are that moment, the third a decision on the scripted way before the push (the corridor among them).
 
-**push-demos**: a rewritten corpus' 9x10 visits (``triforce.demo_rewrite``'s scan and rewalk rows, WORK/NAME): each
-visit's own decisions to the last kill, and on while a drop he will take still lies, then the scripted trip to the stairs.
-A visit whose script is hit, touches a Bubble or does not get out is left out. Rewrites ``DIR/mined-9_10s.npz``.
+**demos**: the finished corpus of a rewrite (``triforce.demo_rewrite finish``, WORK/NAME) copied to ``--out`` with both
+ways in it: ``mined-0_31n.npz`` from ``--wrap`` (a ``wrap`` build), and ``mined-9_10s.npz`` made again: each kept visit's
+own decisions to the last kill, and on while a drop he will take still lies, then the scripted trip to the stairs. A
+visit whose script is hit, touches a Bubble or does not get out is left out, and so is one whose shorter side is not W.
+``mined-demos.json`` says so in the two steps' rows (``taught``).
 
 **The script** plays the env's own actions: at each decision every MOVE is tried and taken back (``Env.save``,
 ``Env.load``), and the one that leaves the shortest rest (frames spent and the walk still to go at 1.5 pixels a frame)
@@ -467,7 +469,8 @@ def _push_demo(task: tuple) -> dict:
         return {**out, 'dropped': str(why)}
 
 
-def push_demos(args) -> int:
+def demos(args) -> int:
+    import shutil                                           # pylint: disable=import-outside-toplevel
     import numpy as np                                      # pylint: disable=import-outside-toplevel
     from triforce import demo_rewrite as D, visit_index as V    # pylint: disable=import-outside-toplevel
     folder = D.work_dir(args.name, args.work)
@@ -487,36 +490,47 @@ def push_demos(args) -> int:
         tasks.append((rows[key], dirs[rows[key]['set']], actions))
     done = pooled(_push_demo, tasks, args.jobs, 'visits')
     ways = [r.pop('rows') for r in done if 'rows' in r]
-    total = save_rows(args.demos / f'mined-{PUSH_DOOR}.npz', ways, PUSH_FAMILY)
+    shutil.copytree(folder / D.CORPUS, args.out, dirs_exist_ok=True)
+    pushed = args.out / V.demos_file(PUSH_DOOR)
+    total = save_rows(pushed, ways, PUSH_FAMILY)
+    wrapped = json.loads((args.wrap / 'wrap.json').read_text(encoding='utf-8'))
+    shutil.copyfile(args.wrap / V.demos_file(WRAP_DOOR), args.out / V.demos_file(WRAP_DOOR))
+    tally = json.loads((args.out / V.DEMOS_TALLY).read_text(encoding='utf-8'))
+    taught = {WRAP_DOOR: (wrapped['visits'], wrapped['rows'], 'the screen wrap from real arrivals, scripted'),
+              PUSH_DOOR: (len(ways), total, 'real fights to the last kill, then the push W from the corridor, scripted')}
+    for step in tally['steps']:
+        if step['door'] in taught:
+            step['converted'], step['rows'], step['taught'] = taught[step['door']]
+    (args.out / V.DEMOS_TALLY).write_text(json.dumps(tally), encoding='utf-8')
     frames = [r['push_frames'] for r in done if 'push_frames' in r]
-    return report(args.demos, 'push-demos.json', {'visits': len(tasks), 'kept': len(ways), 'rows': total,
-                                                  'mean_push_frames': sum(frames) / max(1, len(frames))}, done)
+    return report(args.out, 'taught-ways.json', {
+        'corpus': str(folder / D.CORPUS), 'visits': len(tasks), 'kept': len(ways), 'rows': total,
+        'mean_push_frames': sum(frames) / max(1, len(frames)), 'wrap': {k: wrapped[k] for k in ('visits', 'rows', 'mean_frames')}},
+        done)
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
     commands = parser.add_subparsers(dest='command', required=True)
-    wraps, pushes, demos = (commands.add_parser(name) for name in ('wrap', 'push', 'push-demos'))
+    wraps, pushes, corpus = (commands.add_parser(name) for name in ('wrap', 'push', 'demos'))
     wraps.add_argument('harvest', type=Path)
     pushes.add_argument('sets', nargs='+', type=Path, metavar='SET.jsonl')
     pushes.add_argument('--starts', type=int, default=600)
-    demos.add_argument('--work', required=True)
-    demos.add_argument('--name', required=True)
-    demos.add_argument('--demos', required=True, type=Path)
+    corpus.add_argument('--work', required=True)
+    corpus.add_argument('--name', required=True)
+    corpus.add_argument('--wrap', required=True, type=Path)
     for command in (wraps, pushes):
-        command.add_argument('--out', required=True, type=Path)
         command.add_argument('--seed', type=int, default=3110, help="draws the rows and the moments")
-    for command in (wraps, pushes, demos):
+    for command in (wraps, pushes, corpus):
+        command.add_argument('--out', required=True, type=Path)
         command.add_argument('--jobs', type=int, default=8)
     args = parser.parse_args(argv)
     from triforce import jobs                               # pylint: disable=import-outside-toplevel
     jobs.require_job()
-    if args.command == 'push-demos':
-        return push_demos(args)
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit(f'{args.out} is not empty: a build is made in one go')
     args.out.mkdir(parents=True, exist_ok=True)
-    return wrap(args) if args.command == 'wrap' else push(args)
+    return {'wrap': wrap, 'push': push, 'demos': demos}[args.command](args)
 
 
 if __name__ == '__main__':
