@@ -5278,3 +5278,20 @@ doors, three with fewer and 7x1a with more (0.35 and 0.33 a visit against 0.31 a
 turned it on all the same: the gradient is the same to 2.5e-15, the rule counted rooms and not trainings (the two old twins fail it
 against each other), and the signs point both ways. 7x1a is read again with the drops arm. Two planners who didn't see each other's
 work wrote the plan (`~/zelda/fast-update.md` section 10): they agreed on every large gain.
+
+## 2026-12-25 — Two planners: fable's plan beside our own agent's
+
+The first trial, on the lean PPO update (`~/zelda/fast-update.md` section 10, fable's plan `~/zelda/research/fast-update/fable-plan.md`,
+the measurements both worked from `~/zelda/research/fast-update/measurements.md`). The owner asked for it and asked that the result be
+kept: it will come up again.
+
+| | Fable | Our agent |
+|---|---|---|
+| Time | 12 minutes, ran nothing | about 2 hours, the measuring and trials included |
+| The large gains (rehearsal on the card, no weight-0 teacher, one upload, each grid once, Link's token only) | all | all |
+| Found alone | the OpenMP helpers (27-30 CPU-seconds an iteration), the hit head read twice, the log on the learner's path, deterministic kernels in production: four things in the agent's own measurements, all right once built | the trials that dropped two small gains and bfloat16 (6.7% off), the 64-bit proof, unmeasured networks left alone |
+| Forecast of 20 minibatches alone (built: 1.7 s for 19) | 1.6 s | 1.2 to 1.5 s |
+
+Both together were better than either. As a reviewer the same day fable read five pieces of work (the wand's design and its code, the
+generated engine's spec, slice and whole) in 10 to 15 minutes each; every one had real faults to fix, none was sent back. The working
+rule is in AGENTS.md, "A big project gets two independent plans".

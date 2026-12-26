@@ -378,6 +378,20 @@ Other agents can skip this section: these rules are the lead's own duties.
   scope demand another review**, and none again for a change already reviewed before its training when it later
   merges. Small changes don't need one. Several related commits go in one review; unrelated ones in separate
   reviews (a handful at most at once).
+- **A big project gets two independent plans, one of them fable's** (the owner, Dec 25: "try using fable to write a plan",
+  and of the result: "Record that somewhere durable since I'm sure it will come up again (using both)"). For work whose
+  design is open and whose build takes hours (an engine, a trainer, a generation's recipe), not for a fix whose shape is
+  known. The recipe, from the lean PPO update (decisions 2026-12-25 "Two planners"):
+  1. One agent **measures first** and writes the measurements alone (what was run, tables, raw files, how to rerun; no
+     candidates, no opinions).
+  2. **Two plans from the same measurements and code:** that agent's, and one by a `fable-reviewer` agent asked to plan
+     and not to review. Neither sees the other's: name to each the files it must not open, and check fable's transcript.
+  3. **The lead compares:** what both found is built first; what only one found is taken on its merits; where they
+     disagree, the smallest trial decides. The measuring agent then builds, with fable code reviews as usual (another
+     fable agent, not the planner).
+  4. At the end a table says what each found and who was right once it was built.
+  What to expect: fable sees causes across the whole system and forecasts well, but runs nothing; the agent that can run
+  things knows which ideas aren't worth building. A fable review of one plan (10 to 15 minutes) stays the rule for the rest.
 - **Landing on main is a few commits by theme, never a branch merged in** (the owner, Dec 10: "merging into main means
   commiting a sensible set of checkins with grouped changes, rather than just merging that branch into main"). Branches
   keep their fine-grained history; main gets the themes. The steps, done by the lead:
