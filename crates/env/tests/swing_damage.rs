@@ -464,8 +464,9 @@ impl<'a> Fight<'a> {
     }
 
     /// The health lost from frame `a` to `b`, to the swings that took it: the weapons near the monster on either frame
-    /// whose damages add up to it, in the order the game tests them (shot, fires, blade, rod: asm:Collision_
-    /// CheckMonsterVsWeaponsAndLink), the last of them what is left of a kill. `swings`: the step is the last swing's own.
+    /// whose damages add up to it, in the order the game tests them (shot, fires, blade, rod:
+    /// asm:Collision_CheckMonsterVsWeaponsAndLink), the last of them what is left of a kill. `swings`: the step is the
+    /// last swing's own.
     fn blame(&mut self, a: &Ram, b: &Ram, swings: bool) {
         let now = swings.then(|| self.swings.len() - 1);
         let state = |r: &Ram, w: usize| r[STATE + w];
