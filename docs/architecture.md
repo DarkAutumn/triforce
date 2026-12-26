@@ -2209,7 +2209,8 @@ at 2N. `eval-chain` leaves it off.
 A training config may name a truncation (`max-steps`, `no-damage`, `no-room-progress`) in `endings:`, and only as a
 failure (`hard-failure` or `soft-failure`; anything else is refused): the episode then *terminates* as that failure,
 with the terminal failure penalty and no bootstrap (round 34: a boss that waits out the budget is not paid for
-surviving). No shipped family yaml does; chains and evaluation classify as before.
+surviving). 2.1.0.0's `d3first` tasks end `no-damage` and `max-steps` so, `no_damage_steps` 200 (150 on the overworld and
+in the rooms only crossed, 300 for the Wallmasters, 120 at Gleeok). Chains and evaluation classify as before.
 A task may also name `drops-left` (round 43, Manhandla's and Dodongo's d3first tasks; only as a failure): a correct
 exit that leaves wanted bombs lying in the room (`objective::bombs_left_behind`: Link's own bombs below the bag's
 size, the drop not about to vanish) ends the episode as that failure, with no exit reward (`rewards::score_step`, the
@@ -2314,7 +2315,8 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   `wall_fights::bombs_ahead`: the walls not yet open and the `bomb_weapon` rooms from his step to the route's end, per
   way; drops not counted), else nothing. With `penalty-bomb-used` such a bomb nets −0.50, as a spoiled one does. Not
   priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
-  `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
+  `bomb_weapon` room's unless the task names `reward.weapon_bomb_miss` (that much, whatever the route needs; Manhandla's
+  0.25), the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
   monster a bomb hurts (the efficacy mask's case), a bomb still burning when Link leaves.
 - `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted`, `reward-manhandla-hand` and
   `reward-split-swing-second` sit outside the step's ±1 clamp.
@@ -3342,7 +3344,7 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   `push_block_opens: E` for a shutter on the step's exit side (Dungeon 4's 0x12: any way). A block moves only once
   the room's monsters are dead (`IsRoomAllDead` $34D; Bubbles don't count), so until then the objective is to fight.
   `reward-pushed-block` pays for a push in a listed direction. **The push block's side:** every spot is a target, so the
-  nearest leads, whatever the walk after it. Under a task's `reward.push_trip` (off in 2.0.6.0's tasks;
+  nearest leads, whatever the walk after it. Under a task's `reward.push_trip` (2.1.0.0's Wizzrobes;
   `GameCompletion::set_push_trip`, a chain sets it per room) only the spot whose whole trip is shortest is: the walk to
   it, 16 frames of pressing, then the longer of the block's 32 frames of sliding and the walk to the stairs (tile (26,
   4) where the push reveals them) or the shutter with the block a square on (`GameView::room_after_push`). 9:0x10: E from
