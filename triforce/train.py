@@ -627,7 +627,8 @@ def curriculum_spec(args, config, out_dir: Path, continued: Optional[Path] = Non
     stuck = block.get('stuck')
     return CurriculumSpec(trajectories, str(state_path), fraction=fraction, threshold=threshold,
                           stuck=(stuck['episodes'], stuck['success']) if stuck else None,
-                          phase_fraction=block.get('phase_starts') or 0.0), trajectories
+                          phase_fraction=block.get('phase_starts') or 0.0,
+                          phase_kinds=block.get('phase_kinds') or []), trajectories
 
 
 # The options of the store: left out of run.json's ``args`` when unset, so a run of the layout before the store

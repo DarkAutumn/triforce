@@ -21,7 +21,8 @@ use zelda::swing_check::{Judgement, SwingTry};
 /// Backward-curriculum settings (`curriculum.CurriculumSpec`): `trajectories` is one specialist's explore
 /// output; progress lives in `state_path` (a `TrainTask` defaults it to `<run dir>/curriculum.json`). `stuck`
 /// (`(episodes, success)`, the task's `curriculum.stuck`) and `phase_fraction` (its `curriculum.phase_starts`) are
-/// the two switches of 2.0.4.0 (T4), off by default (`env::curriculum`).
+/// the two switches of 2.0.4.0 (T4), off by default (`env::curriculum`); `phase_kinds` (its `curriculum.phase_kinds`)
+/// the kinds drawn, empty: all.
 #[pyclass(
     module = "triforce._native",
     name = "CurriculumSpec",
@@ -39,13 +40,14 @@ pub struct PyCurriculumSpec {
     pub threshold: f64,
     pub stuck: Option<(u32, f64)>,
     pub phase_fraction: f64,
+    pub phase_kinds: Vec<String>,
 }
 
 #[pymethods]
 impl PyCurriculumSpec {
     #[new]
     #[pyo3(signature = (trajectories, state_path=None, fraction=0.5, stages=10, window=10, threshold=0.6, stuck=None,
-                        phase_fraction=0.0))]
+                        phase_fraction=0.0, phase_kinds=Vec::new()))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         trajectories: PathBuf,
@@ -56,6 +58,7 @@ impl PyCurriculumSpec {
         threshold: f64,
         stuck: Option<(u32, f64)>,
         phase_fraction: f64,
+        phase_kinds: Vec<String>,
     ) -> PyResult<Self> {
         let spec = PyCurriculumSpec {
             trajectories,
@@ -66,6 +69,7 @@ impl PyCurriculumSpec {
             threshold,
             stuck,
             phase_fraction,
+            phase_kinds,
         };
         spec.spec(PathBuf::new())
             .validate()
@@ -76,7 +80,7 @@ impl PyCurriculumSpec {
     fn __repr__(&self) -> String {
         format!(
             "CurriculumSpec(trajectories={:?}, state_path={:?}, fraction={}, stages={}, window={}, threshold={}, \
-             stuck={:?}, phase_fraction={})",
+             stuck={:?}, phase_fraction={}, phase_kinds={:?})",
             self.trajectories,
             self.state_path,
             self.fraction,
@@ -84,7 +88,8 @@ impl PyCurriculumSpec {
             self.window,
             self.threshold,
             self.stuck,
-            self.phase_fraction
+            self.phase_fraction,
+            self.phase_kinds
         )
     }
 }
@@ -100,6 +105,7 @@ impl PyCurriculumSpec {
             threshold: self.threshold,
             stuck: self.stuck.map(|(episodes, success)| StuckRule { episodes, success }),
             phase_fraction: self.phase_fraction,
+            phase_kinds: self.phase_kinds.clone(),
         }
     }
 

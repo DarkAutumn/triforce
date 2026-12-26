@@ -515,6 +515,69 @@ fn beams_at_range_kill_timing_and_unfired_shots() {
     assert_eq!(names(&r), ["reward-beam-hit"]);
 }
 
+/// No pay for range (the owner, Dec 25; `reward.beam_hit_reward`, `reward.beam_distance_reward`): a far shot's hit pays
+/// what the blade's does, a split's sides too, and nothing for the distance.
+#[test]
+fn a_shots_hit_pays_as_the_blades_with_its_prices_down() {
+    let mut far = Ram::new();
+    far.enemy(3, enemy::STALFOS, 120, 60);
+    let flying = far.with(Var::BeamAnimation, 16);
+    let shot = hits(step(&far, &flying, "BEAMS N"), &[(3, 1)]);
+    let mut flat = critic();
+    (flat.beam_kill_reward, flat.beam_timed_reward, flat.beam_unfired_penalty) = (0.0, 0.0, 0.0);
+    (flat.beam_hit_reward, flat.beam_distance_reward) = (REWARD_SMALL, 0.0);
+    let r = critique(&mut flat, &shot);
+    assert_eq!(names(&r), ["reward-beam-hit"]);
+    assert_eq!(value(&r, "reward-beam-hit"), REWARD_SMALL);
+    // The room's decay counts it as before: full up to the threshold, half for the next one.
+    for _ in 0..COMBAT_DECAY_THRESHOLD {
+        critique(&mut flat, &shot);
+    }
+    assert_eq!(value(&critique(&mut flat, &shot), "reward-beam-hit"), REWARD_SMALL / 2.0);
+    // A split's V too: a BEAMS split hitting both sides pays what a SWORD split does.
+    let mut base = Ram::new();
+    base.enemy(3, enemy::STALFOS, 120, 161).enemy(4, enemy::STALFOS, 120, 121);
+    let split = |action, after: &Ram| split_swing(step(&base, after, action), true, &[3], &[4]);
+    flat.clear();
+    let beam = critique(&mut flat, &split("BEAMS N SPLIT", &base.with(Var::BeamAnimation, 16)));
+    flat.clear();
+    let blade = critique(&mut flat, &split("SWORD N SPLIT", &base));
+    assert!(names(&beam) == names(&blade) && beam.value() == blade.value() && blade.value() > 0.0);
+}
+
+/// `reward.beam_first_frame`: the shot moves on the frame it is made, so it meets a monster a frame sooner, and one that
+/// crosses its line at the edge of the hit box is lined up at another place.
+#[test]
+fn the_first_frame_brings_the_shot_a_frame_sooner() {
+    use zelda::beams::{ShotStart, lined_up_at, shot_meets};
+    let mut north = Ram::new();
+    north.enemy(3, enemy::STALFOS, 120, 96);
+    let state = north.view();
+    let grid = zelda::tiles::build_grid(&state, &zelda::room_state::decode_room_state(state.ram()));
+    let frames = |start| shot_meets(&state, &grid, zelda::Direction::N, start).unwrap().1;
+    assert_eq!(frames(ShotStart::FirstFrame) + 1, frames(ShotStart::Made));
+    let lined = |x: u8, start| {
+        let mut coming = Ram::new();
+        coming.enemy(3, enemy::STALFOS, x, 96);
+        coming.0[tables::OBJ_DIRECTION.0 + 3] = 1;
+        coming.0[0x3BC + 3] = 128;
+        lined_up_at(&coming.view(), start) == [(zelda::Direction::N, 3)]
+    };
+    let differ: Vec<u8> = (48..=112).filter(|&x| lined(x, ShotStart::Made) != lined(x, ShotStart::FirstFrame)).collect();
+    assert!(!differ.is_empty() && differ.len() <= 8, "only at the box's edges: {differ:?}");
+    // The critic reads what its task names.
+    let mut coming = Ram::new();
+    coming.enemy(3, enemy::STALFOS, differ[0], 96);
+    coming.0[tables::OBJ_DIRECTION.0 + 3] = 1;
+    coming.0[0x3BC + 3] = 128;
+    let charged = |start| {
+        let mut c = critic();
+        c.shot_start = start;
+        critique(&mut c, &step(&coming, &coming.link(124, 141), "MOVE E 4")).contains("penalty-beam-unfired")
+    };
+    assert_ne!(charged(ShotStart::Made), charged(ShotStart::FirstFrame));
+}
+
 /// The visit's shot and kill counts (`zelda::beams::BeamStats`, chain room records and evaluation visits).
 #[test]
 fn beam_stats_count_shots_lined_decisions_and_kills_by_range() {
@@ -2435,6 +2498,32 @@ fn opening_a_bomb_wall_pays_once() {
         critique(&mut critic, &step(&closed, &open, "MOVE S 8"))
             .contains("reward-opened-bomb-wall")
     );
+}
+
+/// `reward.overworld_walls` (the owner, Dec 22): 0:0x2c's rock wall, opened, pays once an episode as a dungeon's bomb wall
+/// does; nothing without the switch.
+#[test]
+fn opening_an_overworld_rock_wall_pays_under_its_switch() {
+    let Some(nes) = common::open_core() else {
+        return;
+    };
+    let mut s = zelda::Session::new(nes, MAP.clone());
+    let mut rng = <rand_chacha::ChaCha8Rng as rand::SeedableRng>::seed_from_u64(0);
+    s.load(&common::load_named_state("d3first_0_2cw_0").unwrap(), &Default::default(), &mut rng).unwrap();
+    let closed = Ram(*s.state().ram());
+    assert!(closed.view().ow_bomb_secret_closed());
+    // asm:Secret_RevealAndFlagTileObj: the room's flag $80.
+    let mut open = closed.clone();
+    open.0[zelda::room_entry::ROOM_FLAGS_OW as usize + 0x2C] |= 0x80;
+    let opened = step(&closed, &open, "MOVE S 8");
+    assert!(!critique(&mut critic(), &opened).contains("reward-opened-bomb-wall"), "off");
+    let mut on = critic();
+    on.overworld_walls = true;
+    assert_eq!(value(&critique(&mut on, &opened), "reward-opened-bomb-wall"), REWARD_LARGE);
+    assert!(!critique(&mut on, &opened).contains("reward-opened-bomb-wall"), "once");
+    on.clear();
+    assert!(!critique(&mut on, &step(&open, &open, "MOVE S 8")).contains("reward-opened-bomb-wall"), "found open");
+    assert!(critique(&mut on, &opened).contains("reward-opened-bomb-wall"), "a new episode");
 }
 
 #[test]

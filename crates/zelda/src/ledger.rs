@@ -907,6 +907,8 @@ pub struct FutureCreditLedger {
     /// The session counts by damage ([`FrameLog::by_damage`]): each swing's shot and fire has an account
     /// ([`Prediction::swing`]), and [`FutureCreditLedger::discount`] fills `count`.
     pub by_damage: bool,
+    /// A step credits only the health the frame log saw a weapon take ([`crate::Session::set_weapon_hits_only`]).
+    pub weapon_hits_only: bool,
     step: StepSwing,
     /// The played frames of the last discounted step.
     step_frames: u32,

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from triforce import _native as native, harvest_audit
+from triforce import _native as native, arrivals, harvest_audit
 from triforce.lab.collect import task_yaml
 from triforce.specialist import load_specialist
 
@@ -56,6 +56,30 @@ def test_the_audit_finds_the_other_orders_state(snapshot, tmp_path):
     out = tmp_path / 'invalid.txt'
     assert harvest_audit.write_invalid(rows, out) == 1
     assert out.read_text() == 'darknut/d3first_5_64e_h2_3.state PROGRESS\n'
+
+
+def test_an_arrival_without_the_item_its_room_needs_is_left_out_and_found(tmp_path):
+    """7:0x28's hungry Goriya lets nobody by without the food (PPOPrep206, Dec 24: 9 of 298 arrivals there held none)."""
+    seed = require_state('d3first_7_28s_0')
+    folder = tmp_path / 'harvested' / 'goriya'
+    folder.mkdir(parents=True)
+    fed, hungry = folder / 'd3first_7_28s_h1_164.state', folder / 'd3first_7_28s_h2_164.state'
+    fed.write_bytes(seed.read_bytes())
+    patched(seed, hungry, {harvest_audit.INV_FOOD: 0})
+    checker = arrivals.Checker.of('d3first')
+    assert checker.problem(fed.stem, fed.read_bytes()) is None
+    assert checker.problem(hungry.stem, hungry.read_bytes()) == 'NEEDS-FOOD'
+    gohma = patched(require_state('d3first_6_1cs_0'), folder / 'd3first_6_1cs_h2_211.state', {harvest_audit.INV_ARROW: 0})
+    assert checker.problem(gohma.stem, gohma.read_bytes()) == 'NEEDS-ARROWS'
+    gohma.unlink()
+    rows = {r['file']: r for r in harvest_audit.audit_family(
+        ('goriya', 'goriya@d3first', str(tmp_path / 'harvested'), 'd3first'))}
+    assert harvest_audit.invalid(rows[fed.name]) == []
+    assert (harvest_audit.invalid(rows[hungry.name]), rows[hungry.name]['items']) == (['ITEMS'], ['no-food'])
+    # The steps that need one: the food at 7:0x28 and the arrows at Gohma's 6:0x1c, nowhere else on the route.
+    needs = {(s['level'], s['room']): needed for s, needed in zip(
+        native.route_steps('d3first'), harvest_audit.needed_items('d3first')) if needed}
+    assert needs == {(7, 0x28): {'food'}, (6, 0x1c): {'arrows'}}
 
 
 def test_a_training_reset_refuses_a_harvested_state_off_the_route(snapshot):

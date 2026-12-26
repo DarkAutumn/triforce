@@ -394,6 +394,16 @@ impl Change {
             change.enemies_hit = seen.enemies_hit.clone();
             change.enemies_stunned = seen.enemies_stunned.clone();
             change.items_gained = seen.items_gained.clone();
+            // A monster that left by itself, or that started over as it was born, is no weapon's hit: no more is credited
+            // than the frames saw weapons take (Gleeok's heads share a byte no frame logs).
+            if ledger.weapon_hits_only && !ledger.by_damage {
+                for e in prev.enemies.iter().filter(|e| e.id != enemy::GLEEOK_NECK_HEAD) {
+                    let hits = log.hits.iter().filter(|h| h.slot == e.index && !h.gone && !h.split);
+                    let dealt: i32 = hits.map(|h| h.damage).sum();
+                    let credited = change.enemies_hit.iter().find(|(s, _)| *s == e.index).map_or(0, |&(_, d)| d);
+                    take_hit(&mut change.enemies_hit, e.index, credited - dealt);
+                }
+            }
             // A monster a hit brought to 0 HP without killing it (Manhandla's base) is credited nothing when it dies
             // (`observe_damage` credits a death at 0 HP as 1: right for a Keese born at 0 HP).
             for &slot in &change.observed.enemies_killed {
@@ -1220,6 +1230,33 @@ mod tests {
         let mut still = stunned;
         still[tables::OBJ_STUN_TIMER.0 + SLOT] = 0x0C;
         assert_eq!(observe(&stunned, &still, 4).enemies_stunned, vec![]);
+    }
+
+    /// `set_weapon_hits_only`: a step credits what the frame log saw weapons take. A monster gone by itself (its slot
+    /// emptied under no weapon) stays observed and pays nothing; a sword's hit pays as without the switch.
+    #[test]
+    fn a_monster_that_leaves_by_itself_is_no_hit_under_the_switch() {
+        let prev = with_stalfos(3);
+        let mut gone = prev;
+        gone[tables::OBJ_ID.0 + SLOT] = 0;
+        let mut hurt = prev;
+        hurt[tables::OBJ_HEALTH.0 + SLOT] = 1 << 4;
+        let sword = weapon_bit(crate::ledger::SWORD);
+        for (after, damage, weapons, paid) in [(gone, 3, 0, vec![]), (hurt, 2, sword, vec![(SLOT as u8, 2)])] {
+            for only in [false, true] {
+                let mut m = scripted(after, |_, _| {});
+                m.hits.hits.push(crate::ledger::FrameHit {
+                    frame: 101, slot: SLOT as u8, kind: enemy::STALFOS, damage, killed: weapons == 0, stunned: false,
+                    weapons, blast: false, split: false, gone: weapons == 0,
+                });
+                let mut ledger = FutureCreditLedger::default();
+                ledger.weapon_hits_only = only;
+                let c = change(&mut m, view(&prev, 100), view(&after, 104), &mut ledger, false);
+                let all = vec![(SLOT as u8, damage)];
+                assert_eq!(c.observed.enemies_hit, all, "{weapons} {only}");
+                assert_eq!(c.enemies_hit, if only { paid.clone() } else { all }, "{weapons} {only}");
+            }
+        }
     }
 
     /// A kill is observed whether or not the game counts it in RoomKills (a Vire's Red Keese): the slot empties or

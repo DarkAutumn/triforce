@@ -1,0 +1,13 @@
+# 8x3e's starts with its own hole open (Dec 25; for the generation after 2.0.6.0; off: no task extends this file yet). Not
+# a task. To switch it on, list it last in darknut.yaml's `extends:` and name a trajectories snapshot that holds the
+# `open-wall` phase tracks (scripts/open_wall_starts.py; docs/lab.md "8x3e: starts with the hole open").
+#
+# Why: 91 of 2.0.6.0's 5,000 official games ended by 8x3e's N hole into 8x2e, a wall Link's own weapon bomb had opened. It
+# opens in 23% of the games, and once it is open he leaves by it in 7.9%, the critic seeing no loss. A reset starts at the
+# door with the wall shut, and 8x3e is one of the task's 17 doors: the open hole is met a few times in a hundred resets.
+#
+# 15% of the task's resets, all of this kind: the folder holds the walk's `clear` starts of other doors too, and without
+# `phase_kinds` a reset would draw each kind alike.
+curriculum:
+  phase_starts: 0.15
+  phase_kinds: [open-wall]

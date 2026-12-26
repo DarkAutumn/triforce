@@ -198,6 +198,17 @@ def test_phase_tracks_are_no_tracks_and_are_drawn_only_when_on(zol, tmp_path):
     shutil.rmtree(folder / clear)
     with pytest.raises(MissingInput, match='phase_starts is 0.2'):
         check_curriculum(on, folder, REPO_STATES_DIR)
+    # A task that names its kinds draws those alone (`curriculum.phase_kinds`), and a kind without a track is refused.
+    clear, wall = _phase(folder, seeds[0]), _phase(folder, seeds[0], 1)
+    meta = json.loads((wall / 'trajectory.json').read_text())
+    (wall / 'trajectory.json').write_text(json.dumps({**meta, 'phase': 'open-wall'}))
+    assert sorted(inputs.seed_phase_tracks(on, folder, REPO_STATES_DIR)) == sorted([clear.name, wall.name])
+    only = zol.replace(curriculum={**curriculum, 'phase_starts': 0.2, 'phase_kinds': ['open-wall']})
+    assert inputs.seed_phase_tracks(only, folder, REPO_STATES_DIR) == {wall.name: seeds[0]}
+    shutil.rmtree(wall)
+    with pytest.raises(MissingInput, match='phase_starts is 0.2'):
+        check_curriculum(only, folder, REPO_STATES_DIR)
+    shutil.rmtree(clear)
     # A kind the native loader does not take (it would fail every load of the folder) is refused here too.
     track = _phase(folder, seeds[0])
     meta = json.loads((track / 'trajectory.json').read_text())
@@ -214,11 +225,11 @@ def test_curriculum_spec_carries_the_t4_switches(zol, tmp_path):
     out = tmp_path / 'run'
     out.mkdir()
     spec, _ = train.curriculum_spec(args, zol, out)
-    assert (spec.stuck, spec.phase_fraction) == (None, 0.0)
+    assert (spec.stuck, spec.phase_fraction, spec.phase_kinds) == (None, 0.0, [])
     on = zol.replace(curriculum={**zol.to_dict()['curriculum'], 'stuck': {'episodes': 300, 'success': 0.05},
-                                 'phase_starts': 0.2})
+                                 'phase_starts': 0.2, 'phase_kinds': ['clear']})
     spec, _ = train.curriculum_spec(args, on, out)
-    assert (spec.stuck, spec.phase_fraction) == ((300, 0.05), 0.2)
+    assert (spec.stuck, spec.phase_fraction, spec.phase_kinds) == ((300, 0.05), 0.2, ['clear'])
 
 
 def test_track_points_inside_the_room_without_a_watch_are_reported_not_refused(zol, game, tmp_path):

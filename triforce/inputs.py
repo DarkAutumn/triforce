@@ -263,20 +263,21 @@ def track_starts(trajectories) -> dict[str, str]:
 
 
 # The phase kinds a phase track may name (`env::curriculum::PHASE_KINDS`: any other fails every load of the folder).
-PHASE_KINDS = ('clear', 'flush', 'dock')
+PHASE_KINDS = ('clear', 'flush', 'dock', 'open-wall')
 
 
-def phase_tracks(trajectories) -> dict[str, str]:
+def phase_tracks(trajectories, kinds=()) -> dict[str, str]:
     """Phase track name -> its seed state (2.0.4.0, T4: a ``trajectory.json`` with a ``phase``; its ``0000.state`` a
-    moment inside the room, drawn at ``curriculum.phase_starts``); a kind not in ``PHASE_KINDS`` is refused
-    (``MissingInput``), as the native loader refuses it."""
+    moment inside the room, drawn at ``curriculum.phase_starts``), of ``kinds`` only when it names any; a kind not in
+    ``PHASE_KINDS`` is refused (``MissingInput``), as the native loader refuses it."""
     found = {}
     for name, data in _successful_tracks(trajectories):
         if data.get('phase') is None:
             continue
         if data['phase'] not in PHASE_KINDS:
             raise MissingInput(f"{trajectories}/{name}: phase {data['phase']!r} is no phase kind {PHASE_KINDS}")
-        found[name] = _start(name, data)
+        if not kinds or data['phase'] in kinds:
+            found[name] = _start(name, data)
     return found
 
 
@@ -287,11 +288,13 @@ def phase_share(config) -> float:
 
 def seed_phase_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
     """The phase tracks a training of ``config`` draws (name -> seed state): none while ``curriculum.phase_starts`` is
-    0, else those of its seed states, whatever ``curriculum.untracked`` says (``Curriculum::of_seeds``)."""
+    0, else those of its seed states and of its ``curriculum.phase_kinds`` (none named: every kind), whatever
+    ``curriculum.untracked`` says (``Curriculum::of_seeds``)."""
     if phase_share(config) <= 0:
         return {}
     seeds = {_stem(p) for p in config.resolve_start_states(states_dir)}
-    return {track: start for track, start in phase_tracks(trajectories).items() if start in seeds}
+    kinds = config.to_dict()['curriculum'].get('phase_kinds') or ()
+    return {track: start for track, start in phase_tracks(trajectories, kinds).items() if start in seeds}
 
 
 # The ending a task names to end a missed whirlwind as a failure (`env::end_conditions::WHIRLWIND_MISSED`), and the
@@ -439,7 +442,7 @@ def late_heart_rows(config, marker: str, states_dir=None) -> tuple[Optional[str]
     ``triforce/heart_value[.<ns>].json``), as (the marker's ``why``, state name -> step); none when the task prices no
     hearts from the table (``reward.heart_value``: ``exit`` or ``potential``)."""
     from . import entry_states                                   # pylint: disable=import-outside-toplevel
-    from .heart_value import TABLE_PATH                          # pylint: disable=import-outside-toplevel
+    from .heart_value import table_path                          # pylint: disable=import-outside-toplevel
     heart_value = config.to_dict()['reward']['heart_value']
     if not (heart_value.get('exit') or heart_value.get('potential')):
         return None, {}
@@ -450,7 +453,7 @@ def late_heart_rows(config, marker: str, states_dir=None) -> tuple[Optional[str]
     for name in sorted(names):
         namespace = entry_states.state_namespace(name)
         if namespace not in tables:
-            path = Path(TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json')
+            path = Path(table_path(namespace))
             mark = json.loads(path.read_text(encoding='utf-8')).get(marker) if path.is_file() else None
             tables[namespace] = (mark, entry_states.RouteIndex(entry_states.namespace_route(namespace))
                                  if mark else None)

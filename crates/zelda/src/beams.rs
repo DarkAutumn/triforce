@@ -5,10 +5,11 @@
 //! kills were ([`BeamStats`]). Arithmetic on the state alone: no emulator step, no look-ahead.
 //!
 //! The shot (asm:SwordShot_Make, asm:SwordShot_SetUpWithState): made on the swing's frame 12 after the press, $10
-//! pixels ahead of Link in his facing, 3 pixels a frame (q-speed $C0); it flies over every tile and stops only at the
-//! room's bounds (asm:Room_BoundDir, the weapon slots' wider ones) or on a monster: its hit point (X+6, Y+8) facing
-//! up or down, (X+8, Y+6) facing left or right, within $0C pixels of the monster's middle on both axes
-//! (asm:SwordShot_CheckMonsterCollision, asm:Collision_CheckThinWeaponVsMonster_Thresholds).
+//! pixels ahead of Link in his facing, 3 pixels a frame (q-speed $C0), the first of them on that same frame (the
+//! sword's slot $0D is updated before the shot's $0E, asm:Mode5Play_UpdateWorld: [`ShotStart`]); it flies over every
+//! tile and stops only at the room's bounds (asm:Room_BoundDir, the weapon slots' wider ones) or on a monster: its hit
+//! point (X+6, Y+8) facing up or down, (X+8, Y+6) facing left or right, within $0C pixels of the monster's middle on
+//! both axes (asm:SwordShot_CheckMonsterCollision, asm:Collision_CheckThinWeaponVsMonster_Thresholds).
 
 use crate::attack;
 use crate::change::Change;
@@ -36,6 +37,26 @@ pub const MELEE_REACH: f32 = 32.0;
 /// asm:ObjInvincibilityMask ($4B2 + slot): bit 1 is the sword's damage type (sword, rod swing, sword shot).
 const INVINCIBILITY_MASK: u16 = 0x4B2;
 const SWORD_DAMAGE: u8 = 0x01;
+
+/// Where the projection has the shot as its first frame ends. The game makes it and moves it once on that frame
+/// (`FirstFrame`). Until Dec 25 every projection left the move out (`Made`: the shot a frame late); the tasks' beam terms
+/// say which they read (`reward.beam_first_frame`), and the recorded counts ([`BeamStats`]) stay on `Made`, comparable
+/// with every version's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShotStart {
+    Made,
+    FirstFrame,
+}
+
+impl ShotStart {
+    /// Pixels ahead of Link.
+    fn ahead(self) -> f32 {
+        match self {
+            ShotStart::Made => SHOT_AHEAD,
+            ShotStart::FirstFrame => SHOT_AHEAD + SHOT_SPEED,
+        }
+    }
+}
 
 /// The weapon slots' room bounds for a shot's corner: (left, right, top, bottom), moving on while left <= x < right
 /// and top <= y < bottom (asm:Room_BoundDirHorizontally/Vertically: the monsters' bounds widened by $0B, $0C, $0F,
@@ -83,10 +104,11 @@ fn shootable(state: &GameView, e: &Enemy, d: Direction) -> bool {
 /// monster carried straight on at its present velocity (ObjDir, ObjQSpeedFrac: `contact::velocity`), a walker
 /// stopped where a wall stops it (`contact::travel`), whatever it does after: (slot, frames from the press to the
 /// hit). None when no such monster is on the shot's course or the sword can't swing in `d` (`attack::press`).
-pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<(u8, u32)> {
+pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction, start: ShotStart) -> Option<(u8, u32)> {
     let (turn, link) = attack::press(state, ActionKind::Beams, d)?;
     let (ux, uy) = unit(d);
-    let (sx, sy) = (f32::from(link.x) + SHOT_AHEAD * ux, f32::from(link.y) + SHOT_AHEAD * uy);
+    let ahead = start.ahead();
+    let (sx, sy) = (f32::from(link.x) + ahead * ux, f32::from(link.y) + ahead * uy);
     // The shot's hit point from its corner, by Link's facing.
     let (hx, hy) = if uy != 0.0 { (6.0, 8.0) } else { (8.0, 6.0) };
     let (left, right, top, bottom) = shot_bounds(state.level() == 0);
@@ -154,11 +176,11 @@ pub fn shot_dropped(state: &GameView, d: Direction) -> bool {
 /// one (full hearts, the shot's slot free, the sword ready: `GameView::are_beams_available`, `weapon_ready`). Empty
 /// otherwise, and without building the tile grid when no monster stands out of melee range.
 pub fn lined_up(state: &GameView) -> Vec<Direction> {
-    lined_up_at(state).into_iter().map(|(d, _)| d).collect()
+    lined_up_at(state, ShotStart::Made).into_iter().map(|(d, _)| d).collect()
 }
 
-/// [`lined_up`] with the slot of the monster the shot meets first each way.
-pub fn lined_up_at(state: &GameView) -> Vec<(Direction, u8)> {
+/// [`lined_up`] with the slot of the monster the shot meets first each way, the shot started as `start` says.
+pub fn lined_up_at(state: &GameView, start: ShotStart) -> Vec<(Direction, u8)> {
     if !state.are_beams_available()
         || !state.weapon_ready(ActionKind::Beams)
         || !state.enemies.iter().any(|e| e.distance > MELEE_REACH && e.is_active() && !e.is_dying())
@@ -166,7 +188,8 @@ pub fn lined_up_at(state: &GameView) -> Vec<(Direction, u8)> {
         return Vec::new();
     }
     let grid = build_grid(state, &decode_room_state(state.ram()));
-    Direction::CARDINALS.into_iter().filter_map(|d| shot_meets(state, &grid, d).map(|(slot, _)| (d, slot))).collect()
+    let meets = |d| shot_meets(state, &grid, d, start).map(|(slot, _)| (d, slot));
+    Direction::CARDINALS.into_iter().filter_map(meets).collect()
 }
 
 /// The step fired a sword shot: a BEAMS action from a state that could, and the shot's slot holds a flying sword shot

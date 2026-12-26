@@ -61,6 +61,10 @@ INV_BOMBS, INV_ARROW, INV_CANDLE, INV_FOOD, INV_POTION, INV_LETTER, INV_KEYS = (
 HEART_VALUES, HEART_PARTIAL, INV_MAX_BOMBS = 0x66F, 0x670, 0x67C
 # Items the route's cave steps give that StepProgress does not count: game.yaml treasure -> the item.
 ITEM_TREASURES = {'red-candle': 'candle', 'wood-arrow': 'arrows', 'food': 'food'}
+ITEM_BYTES = {'candle': INV_CANDLE, 'arrows': INV_ARROW, 'food': INV_FOOD}
+# Item -> the monsters (game.yaml names) nothing else gets past: object $36, the hungry Goriya (asm:Grumble_Update), and
+# Gohma.
+ITEM_FOR = {'food': ('Unknown_54',), 'arrows': ('BlueGohma', 'RedGohma')}
 
 
 def route_items(route: str) -> list[set]:
@@ -79,6 +83,27 @@ def route_items(route: str) -> list[set]:
             if treasure in ITEM_TREASURES:
                 held.add(ITEM_TREASURES[treasure])
     return [per[i] for i in range(len(steps))]
+
+
+def needed_items(route: str) -> list[set]:
+    """Per step, the items of ``ITEM_TREASURES`` without which its room can't be won: the food where the hungry Goriya
+    waits (7:0x28), arrows where Gohma lives, on the route's first way through the room (fed, he is gone; dead, she is). A
+    game can pass both shops by and still reach 7:0x28 (9 of 298 arrivals there in ``261219-gen7h``, PPOPrep206, Dec 24):
+    a lost room, never won from there. The recorder, the raft, the ladder and the bow are the route's own progress
+    (``PROGRESS``)."""
+    rooms, seen, needs = _native.game_rooms(route), set(), []
+    for s in _native.route_steps(route):
+        room = (s['level'], s['room'], s['in_cave'])
+        enemies = rooms.get(room, {}).get('enemies') or {}
+        needs.append({item for item, monsters in ITEM_FOR.items()
+                      if room not in seen and any(name in enemies for name in monsters)})
+        seen.add(room)
+    return needs
+
+
+def lacks(read, needed: set) -> list[str]:
+    """The items of ``needed`` Link does not hold."""
+    return sorted(item for item in needed if not read(ITEM_BYTES[item]))
 
 
 def hearts_of(read) -> tuple[int, float]:
@@ -105,7 +130,7 @@ def audit_family(args) -> list[dict]:
     folder = Path(snapshot) / family
     files = sorted(folder.glob(f'{ns}_*.state' if ns else '*.state')) if folder.is_dir() else []
     steps = _native.route_steps(route)
-    items_at = route_items(route)
+    items_at, needs = route_items(route), needed_items(route)
     index = RouteIndex(route)
     by_entry, by_room = defaultdict(list), defaultdict(list)
     for s in steps:
@@ -153,6 +178,8 @@ def audit_family(args) -> list[dict]:
                 if read(addr) and all(name not in items_at[step] for step in candidates):
                     items.append(name)
             items += [name for name, addr in (('potion', INV_POTION), ('letter', INV_LETTER)) if read(addr)]
+            missing = [lacks(read, needs[step]) for step in candidates]
+            items += [f'no-{name}' for name in missing[0]] if all(missing) else []
             if row['bombs'] > 8 or row['max_bombs'] != 8:
                 items.append('bombs')
             if items:

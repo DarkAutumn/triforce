@@ -14,7 +14,8 @@ checkout, the main checkout or the home directory):
   defaults (and its SHA-256);
 - ``data``: every data set by where it came from, how many files and a content hash (``tree``): the seed states per
   ``start_states`` glob, the harvested states (with the fraction drawn), the curriculum's tracks (with the declared
-  ``untracked``), demonstration files; a chain's start state;
+  ``untracked``), demonstration files, and the fitted tables the task reads (``tables``: what a heart is worth, the
+  hearts and bombs arrivals bring); a chain's start state;
 - ``networks``: per policy key the network it loads: family, run, checkpoint SHA-1, iterations, architecture,
   whether it has a hit head, its act mode, and where it was read from (``models``: today the legacy models dir,
   recorded as ``legacy``);
@@ -36,7 +37,8 @@ from . import __version__, jobs
 from . import build as module_build
 from .paths import ROOT
 
-SCHEMA = 1
+SCHEMA = 2                  # 2 (Dec 25): a training's fitted tables (``tables``)
+TABLES_SCHEMA = 2           # the first schema whose records hold them: an older one says nothing about its tables
 # What ``group`` sorts a difference into (``training``: a lab run's resolved PPO, auxiliary and teacher settings).
 GROUPS = ('code', 'task', 'data', 'networks', 'training', 'arguments')
 RUN_FIELDS = ('seeds', 'job', 'kind', 'schema', 'output')         # differ from run to run of one recipe
@@ -198,7 +200,31 @@ def data(config, states_dir=None, trajectories=None, start_state=None, demos=(),
                                  'untracked': untracked(config), **tree(files, folder)}
     if demos:
         out['demos'] = demo_entries(demos, demo_groups)
+    fitted = tables(config, [Path(start_state).stem] if start_state is not None else
+                    [Path(path).stem for path in config.resolve_start_states(states_dir)])
+    if fitted:
+        out['tables'] = fitted
     return out
+
+
+def tables(config, states) -> dict:
+    """The fitted tables a training of ``config`` from start states ``states`` (names) reads, by content:
+    ``{'heart_value': {namespace: SHA-256}, 'chain_hp': {...}}`` (``bare``: the states without a namespace; None: no such
+    file). They come with the checkout, not with the task's yaml or a snapshot, so two arms from two worktrees could
+    price hearts, or draw them, from different tables under one recipe (PPOPrep206, Dec 22). ``heart_value`` for a task
+    that prices hearts from the table (``reward.heart_value``: ``exit`` or ``potential``), ``chain_hp`` for one that draws
+    from its arrivals (``ram_randomization``: ``chain_hp`` or ``chain_bombs``)."""
+    from . import _native, chain_hp, heart_value  # pylint: disable=import-outside-toplevel
+    effective = config.to_dict()
+    prices, draws = effective['reward']['heart_value'], effective['ram_randomization']
+    used = {}
+    if prices.get('exit') or prices.get('potential'):
+        used['heart_value'] = heart_value.table_path
+    if draws.get('chain_hp') or draws.get('chain_bombs'):
+        used['chain_hp'] = chain_hp.table_path
+    namespaces = sorted({_native.state_namespace(name) for name in states}, key=str)
+    return {kind: {ns or 'bare': file_sha256(path) if Path(path := table(ns)).is_file() else None for ns in namespaces}
+            for kind, table in used.items()}
 
 
 def demo_entries(demos, groups=None) -> list[dict]:
@@ -428,7 +454,8 @@ def matches(path: str, key: str) -> bool:
 def same_recipe(mine: dict, reference: dict, excepted=()) -> tuple[list, list]:
     """(differences, unknown) of ``mine`` against ``reference``: every difference but the run's own (``RUN_PATHS``)
     and the ``excepted`` keys (``matches``); a difference where a record from before manifests (``schema`` 0) has
-    nothing to say (the part it lists in ``unknown``, or a field it never recorded) is unknown, not a difference."""
+    nothing to say (the part it lists in ``unknown``, or a field it never recorded) is unknown, not a difference, and so
+    are the fitted tables of a record from before they were recorded (``TABLES_SCHEMA``)."""
     differences, unknown = [], []
     for entry in diff({k: v for k, v in mine.items() if k != 'unknown'},
                       {k: v for k, v in reference.items() if k != 'unknown'}):
@@ -437,7 +464,8 @@ def same_recipe(mine: dict, reference: dict, excepted=()) -> tuple[list, list]:
             continue
         silent = [side for side, value in (('mine', mine), ('reference', reference)) if value.get('schema') == 0 and (
             any(path == p or path.startswith(p + '.') for p in value.get('unknown') or ())
-            or entry['a' if side == 'mine' else 'b'] is None)]
+            or entry['a' if side == 'mine' else 'b'] is None)
+            or value.get('schema', SCHEMA) < TABLES_SCHEMA and matches(path, 'tables')]
         (unknown if silent else differences).append(entry)
     return differences, unknown
 

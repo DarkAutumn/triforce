@@ -2002,6 +2002,17 @@ Digdogger). Counted in the visits and chain records as `beam_<field>` (`beams::B
 decisions lined up and those that moved or waited, kills far / near / other with their summed distance, hearts lost,
 steps that cost the beams; round 40: `shots_hit`, `held_frames`, `lost_frame`, "Run statistics" below);
 `scripts/experiments/r38_beams.py` tabulates them per family or room.
+**The range prices and three faults, each a task key left out of the JSON at its default** (Dec 25; no task names one
+yet; the steps each changes: docs/reward-faults.md). `reward.beam_hit_reward` (default 0.5) is `reward-beam-hit` and a
+split's V while a shot flies; 0.25 pays a shot's hit as the blade's. `reward.beam_distance_reward` (default 0.05; 0 off)
+is `reward-beam-distance`. With `beam_kill_reward`, `beam_timed_reward` and `beam_unfired_penalty` at 0 too, nothing pays
+for range. `reward.beam_first_frame` starts the lined-up projection where the shot's first frame ends, 3 pixels further
+on (`beams::ShotStart`: the shot moves on the frame it is made); without the timed and unfired terms it changes nothing,
+and `BeamStats` and `beam_lined` stay on the old projection, comparable with every version's records.
+`reward.weapon_hits_only` credits a step only with the health the frame log saw a weapon take
+(`Session::set_weapon_hits_only`; chains only where they score rewards): a monster that leaves by itself pays nothing,
+and `Change::observed` still holds it. `reward.overworld_walls` pays `reward-opened-bomb-wall` for a rock wall
+(`GameView::ow_bomb_secret_closed` turning false) as for a dungeon's bomb wall, once a room and episode.
 `reward-gained-rupees` (round 38, the owner: "what should ACTUALLY be awarded for getting rupees is the 'rupees to
 add' counter getting set once") pays once per pickup, on the step `InvRupees + InvRupeesToAdd − InvRupeesToSubtract`
 rises, by the amount: under 5 `REWARD_MEDIUM`, 5-9 `REWARD_LARGE`, 10 or more `REWARD_MAXIMUM`; nothing while

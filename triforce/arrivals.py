@@ -390,12 +390,15 @@ _CHECKERS: dict = {}
 
 class Checker:
     """Whether a state is one ``route`` can be in at the door its name spells: Link's pieces and items the route's
-    there (``_native.start_on_route``, the test a training reset applies to a harvested start) and its heart
-    containers the route's on a step of that door (``entry_states.RouteIndex.hearts``)."""
+    there (``_native.start_on_route``, the test a training reset applies to a harvested start), its heart containers the
+    route's on a step of that door (``entry_states.RouteIndex.hearts``), and in his hands the items the room can't be
+    won without (``harvest_audit.needed_items``)."""
 
     def __init__(self, route: str):
         from .entry_states import RouteIndex    # pylint: disable=import-outside-toplevel
+        from .harvest_audit import needed_items    # pylint: disable=import-outside-toplevel
         self.route, self.game, self.index = route, _native.Game(seed=0), RouteIndex(route)
+        self.needs = needed_items(route)
         self.by_door = defaultdict(list)
         for s in _native.route_steps(route):
             self.by_door[(s['level'], s['room'], s['in_cave'], s['entry'], s['visit'])].append(s['index'])
@@ -408,9 +411,9 @@ class Checker:
 
     def problem(self, name: str, data: bytes, hearts: Optional[float] = None) -> Optional[str]:
         """None for a state the route can be in, else why not: FORMAT (this code cannot read the file), NAME,
-        OFF-ENTRY (no step of the route enters that door), PROGRESS, CONTAINERS; with ``hearts`` (what the run's
-        record says Link came in with) DIVERGED when the machine holds another number."""
-        from .harvest_audit import hearts_of    # pylint: disable=import-outside-toplevel
+        OFF-ENTRY (no step of the route enters that door), PROGRESS, CONTAINERS, NEEDS-FOOD, NEEDS-ARROWS; with
+        ``hearts`` (what the run's record says Link came in with) DIVERGED when the machine holds another number."""
+        from .harvest_audit import hearts_of, lacks    # pylint: disable=import-outside-toplevel
         named = _native.state_name(name)
         if named is None:
             return 'NAME'
@@ -428,7 +431,8 @@ class Checker:
             return 'PROGRESS'
         if containers not in [self.index.hearts(step) for step in steps]:
             return 'CONTAINERS'
-        return None
+        missing = [lacks(self.game.read, self.needs[step]) for step in steps]
+        return f'NEEDS-{missing[0][0].upper()}' if all(missing) else None
 
 
 def harvest_replay(args) -> list[dict]:
@@ -513,11 +517,12 @@ def harvest(model: str, replays: list, out, per_door: int = PER_DOOR, processes:
         raise ArrivalsError(f"{len(refused)} of {len(files)} replays are no whole games from power on (M24: only "
                             f"those bring the bag real play brings): "
                             + '; '.join(f"{Path(e['path']).name}: {e['refused']}" for e in refused[:5]))
-    routes, played = {entry['route'] for entry in listed}, {json.dumps(entry['played'], sort_keys=True)
-                                                            for entry in listed}
+    routes = {entry['route'] for entry in listed}
+    played = {json.dumps({key: entry['played'][key] for key in ('data', 'models')}, sort_keys=True) for entry in listed}
     if len(routes) != 1 or len(played) != 1:
         raise ArrivalsError(f"the replays are not one model's games on one route: routes {sorted(map(str, routes))}, "
-                            f"{len(played)} different teams or codes (a harvest is of one named model)")
+                            f"{len(played)} different teams or game data (a harvest is of one named model)")
+    codes = sorted({str(entry['played']['code']) for entry in listed})
     seeds = [entry['seed'] for entry in listed]
     if len(set(seeds)) != len(seeds):
         raise ArrivalsError("two replays hold the same seed: a state is named by its run's seed")
@@ -561,7 +566,7 @@ def harvest(model: str, replays: list, out, per_door: int = PER_DOOR, processes:
     today = identity(route)
     manifest = {
         'format': FORMAT, 'model': model, 'route': route, 'harvested': time.strftime('%Y-%m-%dT%H:%M:%S'),
-        'code': code(), 'played': listed[0]['played'],
+        'code': code(), 'played': {**listed[0]['played'], **({'codes': codes} if len(codes) > 1 else {})},
         'chains': [{'folder': str(folder), 'replays': sum(1 for f in files if Path(f).parent == Path(folder)
                                                          or f == str(folder))} for folder in replays],
         'games': {'replays': len(files), 'first_seed': min(seeds), 'last_seed': max(seeds),

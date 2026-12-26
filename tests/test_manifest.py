@@ -42,6 +42,13 @@ def test_the_data_section_counts_and_hashes_each_input(tmp_path):
     assert data['start_states']['count'] == sum(p['count'] for p in data['start_states']['patterns'].values())
     assert data['harvested']['count'] == 1 and data['harvested']['fraction'] == 0.25
     assert data['states_dir'] == 'triforce/states'
+    # The fitted tables it reads, by content (PPOPrep206, Dec 22: two arms on two heart tables passed as one recipe).
+    tables = {kind: ROOT / 'triforce' / f'{kind}.d3first.json' for kind in ('heart_value', 'chain_hp')}
+    assert data['tables'] == {kind: {'d3first': manifest.file_sha256(path)} for kind, path in tables.items()}
+    flat = json.loads(config.to_json())
+    flat['reward']['heart_value'].update(exit=False, potential=0.0, cap=0.0, min_per_heart=0.0)
+    flat['ram_randomization'].update(chain_hp=0.0, chain_bombs=0.0)
+    assert 'tables' not in manifest.data(type(config).from_json(json.dumps(flat)), REPO_STATES_DIR)
 
 
 def test_diff_lists_every_difference_by_path_and_group():
@@ -100,6 +107,20 @@ def test_against_a_record_from_before_manifests_what_it_never_said_is_unknown():
     differences, unknown = manifest.same_recipe(mine, legacy)
     assert [d['path'] for d in differences] == ['data.harvested.count']
     assert {d['path'] for d in unknown} >= {'code.commit', 'data.harvested.sha256'}
+
+
+def test_another_fitted_table_is_another_recipe_and_an_older_record_says_nothing_of_its():
+    def run(schema, *table):
+        data = {'tasks': {'zol@d3first': {'harvested': {'count': 1}, **({'tables': {'heart_value': {'d3first': table[0]}}}
+                                                                       if table else {})}}}
+        return {'schema': schema, 'data': data}
+    differences, unknown = manifest.same_recipe(run(2, 'x'), run(2, 'y'))
+    assert [d['path'] for d in differences] == ['data.tasks.zol@d3first.tables.heart_value.d3first'] and not unknown
+    assert manifest.same_recipe(run(2, 'x'), run(2, 'y'), ['heart_value']) == ([], [])
+    for mine, reference in ((run(2, 'x'), run(1)), (run(1), run(2, 'x'))):
+        differences, unknown = manifest.same_recipe(mine, reference)
+        assert not differences and [d['path'] for d in unknown] == ['data.tasks.zol@d3first.tables.heart_value.d3first']
+    assert manifest.same_recipe(run(2, 'x'), run(2))[0], "a run that reads no table against one that does"
 
 
 def _run_dir(tmp_path, name, recipe):

@@ -83,6 +83,8 @@ pub struct CurriculumSpec {
     pub stuck: Option<StuckRule>,
     /// Share of resets drawn from the phase tracks (0: off, none loaded).
     pub phase_fraction: f64,
+    /// The kinds drawn ([`PHASE_KINDS`]; empty: every kind the folder holds).
+    pub phase_kinds: Vec<String>,
 }
 
 impl CurriculumSpec {
@@ -96,6 +98,7 @@ impl CurriculumSpec {
             threshold,
             stuck: None,
             phase_fraction: 0.0,
+            phase_kinds: Vec::new(),
         }
     }
 
@@ -119,6 +122,7 @@ impl CurriculumSpec {
             }
         }
         check_shares(self.fraction, self.phase_fraction).map_err(|e| ConfigError(format!("curriculum {e}")))?;
+        check_kinds(&self.phase_kinds, self.phase_fraction).map_err(|e| ConfigError(format!("curriculum {e}")))?;
         if let Some(rule) = &self.stuck {
             rule.validate()?;
         }
@@ -134,6 +138,17 @@ pub fn check_shares(fraction: f64, phase_fraction: f64) -> Result<(), String> {
             "phase_starts {phase_fraction} and fraction {fraction} pass 1: the backward tracks would get less than \
              their fraction"
         ));
+    }
+    Ok(())
+}
+
+/// The kinds a task names are kinds a phase track may be of, and it draws phase starts.
+pub fn check_kinds(kinds: &[String], phase_fraction: f64) -> Result<(), String> {
+    if let Some(other) = kinds.iter().find(|kind| !PHASE_KINDS.contains(&kind.as_str())) {
+        return Err(format!("phase_kinds {other:?} is no phase kind ({PHASE_KINDS:?})"));
+    }
+    if !kinds.is_empty() && phase_fraction <= 0.0 {
+        return Err("phase_kinds names the phase starts drawn: it needs phase_starts above 0".into());
     }
     Ok(())
 }
@@ -220,8 +235,9 @@ struct Loaded {
 /// The phase kinds a phase track may name (one stratum of the draw each): `clear`, a room's clear
 /// (`scripts/phase_starts.py`); `flush`, Link at a Wallmaster's flush spot in 7x0d (T1); `dock` (2.0.5.1), Link in
 /// the water on a dock warp's spot, RECORDER offered, at a moment spread over the Zora's cycle
-/// (`scripts/dock_starts.py`). A misspelt kind would take a stratum of its own, so any other is refused.
-pub const PHASE_KINDS: [&str; 3] = ["clear", "flush", "dock"];
+/// (`scripts/dock_starts.py`); `open-wall`, 8x3e with its N bomb wall open and Link in the N half, from real games
+/// (`scripts/open_wall_starts.py`). A misspelt kind would take a stratum of its own, so any other is refused.
+pub const PHASE_KINDS: [&str; 4] = ["clear", "flush", "dock", "open-wall"];
 
 /// A phase track's file beside its `0000.state`: the room's entry its path started from.
 pub const PHASE_ENTRY_FILE: &str = "entry.state";
@@ -338,13 +354,15 @@ impl Curriculum {
     }
 
     /// The tracks whose seed state (trajectory.json `start_state`) `keep` accepts (with whether the track is a
-    /// phase track), merged with the progress file; the phase tracks only when the spec draws them.
+    /// phase track), merged with the progress file; the phase tracks only when the spec draws them, and then those of
+    /// its kinds.
     fn load(spec: CurriculumSpec, keep: impl Fn(&str, bool) -> bool) -> Result<Curriculum, EnvError> {
         spec.validate()?;
         let draws_phases = spec.phase_fraction > 0.0;
+        let drawn = |kind: &String| draws_phases && (spec.phase_kinds.is_empty() || spec.phase_kinds.contains(kind));
         let loaded: IndexMap<String, Loaded> = load_tracks(&spec.trajectories)?
             .into_iter()
-            .filter(|(_, t)| (t.phase.is_none() || draws_phases) && keep(&t.start, t.phase.is_some()))
+            .filter(|(_, t)| t.phase.as_ref().is_none_or(drawn) && keep(&t.start, t.phase.is_some()))
             .collect();
         let starts = loaded.iter().map(|(name, t)| (name.clone(), t.start.clone())).collect();
         let mut tracks: IndexMap<String, Vec<PathBuf>> = IndexMap::new();
@@ -376,7 +394,7 @@ impl Curriculum {
         // Missing is never none (round 40): a share of phase starts with no phase track to draw is an error.
         if draws_phases && phases.is_empty() {
             return Err(EnvError::State(format!(
-                "curriculum phase_starts {} and no phase track under {} (of the task's seed states)",
+                "curriculum phase_starts {} and no phase track under {} (of the task's seed states and phase_kinds)",
                 spec.phase_fraction,
                 spec.trajectories.display()
             )));
@@ -1021,6 +1039,26 @@ mod tests {
         assert!((1900..2100).contains(&by["flush"]), "{by:?}");
         assert!((900..1100).contains(&by["d3first_7_0dw_0~phase-clear0"]), "{by:?}");
         assert!((900..1100).contains(&by["d3first_1_45w_0~phase-clear0"]), "{by:?}");
+    }
+
+    #[test]
+    fn a_task_that_names_its_phase_kinds_draws_no_other() {
+        // darknut's folder holds the walk's `clear` starts beside 8x3e's `open-wall` ones: unnamed, each kind would take
+        // half the share.
+        let tmp = tempfile::tempdir().unwrap();
+        let trajectories = tmp.path().join("t");
+        let wall = "d3first_8_3es_0~phase-wall0007v221";
+        make_phase(&trajectories, "d3first_8_3es_0~phase-clear0", "d3first_8_3es_0", "clear".into());
+        make_phase(&trajectories, wall, "d3first_8_3es_0", "open-wall".into());
+        let mut s = spec(&trajectories, &tmp.path().join("run"));
+        (s.fraction, s.phase_fraction) = (0.0, 1.0);
+        assert_eq!(Curriculum::new(s.clone()).unwrap().phases().count(), 2);
+        s.phase_kinds = vec!["open-wall".into()];
+        assert_eq!(Curriculum::new(s.clone()).unwrap().phases().collect::<Vec<_>>(), [wall]);
+        s.phase_kinds = vec!["flush".into()];
+        assert!(matches!(Curriculum::new(s.clone()), Err(EnvError::State(_))), "no track of the kind named");
+        s.phase_kinds = vec!["open-door".into()];
+        assert!(s.validate().is_err());
     }
 
     #[test]

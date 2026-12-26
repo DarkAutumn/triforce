@@ -360,6 +360,13 @@ pub struct GameplayCritic {
     pub split_one_side: f64,
     /// `reward.split_both` ([`SPLIT_BOTH`]): a two-sided split's total share of V.
     pub split_both: f64,
+    /// `reward.beam_hit_reward` and `reward.beam_distance_reward`: a sword shot's hit, and a far one's extra.
+    pub beam_hit_reward: f64,
+    pub beam_distance_reward: f64,
+    /// `reward.beam_first_frame`: where the lined-up projection starts the shot.
+    pub shot_start: beams::ShotStart,
+    /// `reward.overworld_walls`: an overworld rock wall opened pays as a dungeon's bomb wall.
+    pub overworld_walls: bool,
     /// `reward.swing_damage` (docs/wand-swing-study.md 5; None off): swings are paid by the damage they do
     /// ([`GameplayCritic::critique_swing`]) and by no other hit term.
     pub swing: Option<SwingPay>,
@@ -410,6 +417,10 @@ impl GameplayCritic {
             beam_kill_reward: crate::config::BEAM_KILL_REWARD,
             beam_timed_reward: crate::config::BEAM_TIMED_REWARD,
             beam_unfired_penalty: crate::config::BEAM_UNFIRED_PENALTY,
+            beam_hit_reward: crate::config::BEAM_HIT_REWARD,
+            beam_distance_reward: crate::config::BEAM_DISTANCE_REWARD,
+            shot_start: beams::ShotStart::Made,
+            overworld_walls: false,
             bomb_catch_min: 0,
             neutral_retreat: true,
             drops_left_ends: false,
@@ -458,6 +469,12 @@ impl GameplayCritic {
         critic.beam_kill_reward = config.reward.beam_kill_reward;
         critic.beam_timed_reward = config.reward.beam_timed_reward;
         critic.beam_unfired_penalty = config.reward.beam_unfired_penalty;
+        critic.beam_hit_reward = config.reward.beam_hit_reward;
+        critic.beam_distance_reward = config.reward.beam_distance_reward;
+        if config.reward.beam_first_frame {
+            critic.shot_start = beams::ShotStart::FirstFrame;
+        }
+        critic.overworld_walls = config.reward.overworld_walls;
         critic.bomb_catch_min = config.reward.bomb_catch_min;
         critic.orbiter_hit = config.reward.orbiter_hit;
         critic.key_waste = config.reward.key_waste;
@@ -622,7 +639,19 @@ impl GameplayCritic {
 
     fn critique_puzzles(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let (prev, curr) = (&c.change.previous, &c.change.state);
-        if prev.full_location() != curr.full_location() || curr.level() == 0 {
+        if prev.full_location() != curr.full_location() {
+            return;
+        }
+        if curr.level() == 0 {
+            // An overworld rock wall (game.yaml `bomb_secret`: 0:0x05, 0:0x2c), under `reward.overworld_walls`.
+            if self.overworld_walls && !curr.in_cave() && prev.ow_bomb_secret_closed() && !curr.ow_bomb_secret_closed() {
+                self.reward_puzzle(
+                    curr.full_location(),
+                    "bomb-rock".into(),
+                    Outcome::reward("reward-opened-bomb-wall", REWARD_LARGE),
+                    rewards,
+                );
+            }
             return;
         }
         let before = decode_room_state(prev.ram());
@@ -1002,7 +1031,7 @@ impl GameplayCritic {
             && sides.contains(&true)
         {
             let decay = self.combat_decay(curr.full_location());
-            let v = if beam_hit { REWARD_MEDIUM } else { REWARD_SMALL };
+            let v = if beam_hit { self.beam_hit_reward } else { REWARD_SMALL };
             // A share of 0 (a task's `split_one_side: 0`, or `split_both` equal to it) pays no term at all.
             if self.split_one_side > 0.0 {
                 rewards.add(Outcome::reward(REWARD_SPLIT_SWING_HIT, self.split_one_side * v * decay));
@@ -1011,14 +1040,14 @@ impl GameplayCritic {
             if sides == [true, true] && second > 0.0 {
                 rewards.add(Outcome::reward(REWARD_SPLIT_SWING_SECOND, second * v * decay));
             }
-            if beam_far {
-                rewards.add(Outcome::reward("reward-beam-distance", REWARD_TINY * decay));
+            if beam_far && self.beam_distance_reward > 0.0 {
+                rewards.add(Outcome::reward("reward-beam-distance", self.beam_distance_reward * decay));
             }
         } else if split.is_none() && beam_hit {
             let decay = self.combat_decay(curr.full_location());
-            rewards.add(Outcome::reward("reward-beam-hit", REWARD_MEDIUM * decay));
-            if beam_far {
-                rewards.add(Outcome::reward("reward-beam-distance", REWARD_TINY * decay));
+            rewards.add(Outcome::reward("reward-beam-hit", self.beam_hit_reward * decay));
+            if beam_far && self.beam_distance_reward > 0.0 {
+                rewards.add(Outcome::reward("reward-beam-distance", self.beam_distance_reward * decay));
             }
         } else if split.is_none() && (hits != 0 || split_hit) && !self.short_catch(c) {
             if !curr.in_cave() {
@@ -1106,7 +1135,7 @@ impl GameplayCritic {
             return;
         }
         // 2.0.4.0: a monster the switches spare is no shot to take ([`GameplayCritic::spared`]).
-        let mut lined = beams::lined_up_at(prev);
+        let mut lined = beams::lined_up_at(prev, self.shot_start);
         lined.retain(|&(_, slot)| !self.spared(c, slot));
         if lined.is_empty() {
             return;

@@ -314,6 +314,13 @@ impl<N: Nes> Session<N> {
         self.ledger.by_damage = on;
     }
 
+    /// Credits a step only with the health Link's weapons took from now on (`on`; `reward.weapon_hits_only`): a monster
+    /// that leaves by itself (a despawn, a dive) or starts over as it was born is no hit. `Change::observed` still
+    /// holds it. Off (the default), and in a session that counts by damage, nothing changes.
+    pub fn set_weapon_hits_only(&mut self, on: bool) {
+        self.ledger.weapon_hits_only = on;
+    }
+
     /// The controller bytes logged since the last call ([`Session::set_input_log`]); empty when not logging.
     pub fn take_inputs(&mut self) -> Vec<[u8; 2]> {
         self.machine.inputs.as_mut().map(std::mem::take).unwrap_or_default()

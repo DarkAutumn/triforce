@@ -200,11 +200,14 @@ class SetFiles:
                 path = Path(str(self.records)[:-len(output)]) / given
             if path.is_dir():
                 return path
-        for fallback in (self.dir / 'replays' / self.stem, self.dir / self.stem):
+        beside = [self.dir / 'replays' / self.stem, self.dir / self.stem]
+        if self.dir.name == 'chains':       # a landed version's sets in the store: 1000/chains/<stem>.jsonl, 1000/<stem>/
+            beside.append(self.dir.parent / self.stem)
+        for fallback in beside:
             if fallback.is_dir():
                 return fallback
         raise IndexError_(f"{self.records}: no replay folder (manifest arguments.replays {given!r}, nor "
-                          f"replays/{self.stem} or {self.stem} beside it): give --replays")
+                          f"{', '.join(str(path) for path in beside)}): give --replays")
 
     @property
     def route(self) -> str:

@@ -1157,6 +1157,14 @@ since 2.0.5.1 `chain_bombs: 0.8` and `bombs_share: 1.0`: four seed resets in fiv
   its hearts, bombs and room memory and takes only the task's room values, as before. A PPO arm that draws its own
   arrivals (a chain's `--harvest` folder, which carries no manifest) says so in its overlay with `arrivals_from:
   null`: once the generation names a model, a folder that does not say what it is of is refused otherwise.
+  Since Dec 25 an arrival without the item its room can't be won without is left out (`NEEDS-FOOD`: the hungry Goriya of
+  7x28; `NEEDS-ARROWS`: Gohma; `harvest_audit.needed_items`; the audit marks such a state `ITEMS`): a game can pass both
+  shops by and still reach 7x28, 9 of 298 arrivals in `261219-gen7h`. Games of one team played by two builds may be
+  harvested together (`played.codes`).
+- **Which games training may learn from** (`scripts/training_set.py`): seeds 0-999 and 5000 up. The official sets are
+  seeds 0-4999 and the picks are read on seeds from 1000, so a game of 1000-4999 is a measurement. The script takes the
+  training seeds' games out of a set, as a set of its own (records, provenance, links to the replays) that the harvest,
+  `chain_hp --model` and `visit_index build` read as any; seeds outside the rule are refused.
 
 **The two-way segment measurement.** A segment measured from a saved state judges the room with that state's bag
 (M24: Dungeon 7 read 81.3% from its saved state while the whole game passed 67.7% of the runs that entered it).
@@ -1264,7 +1272,12 @@ asked for both as task switches, each measured against its absence before it is 
   `~/zelda/research/6x39.md`) takes the machine at the clear of 2.0.3.0's own 6x39 visits (each replayed in the env
   from its arrival, its RAM checked against the replay's at every decision), `d3first_6_39n_0~phase-game<seed>v<visit>`
   (not `~phase-clear*`, which `phase_starts.py` clears from its `--out`), drawn by `experiments/r44/vire-6x39.yaml`.
-  The `dock` kind (2.0.5.1, `scripts/dock_starts.py`) is the section below.
+  The `dock` kind (2.0.5.1, `scripts/dock_starts.py`) and the `open-wall` kind (Dec 25, `scripts/open_wall_starts.py`)
+  are the sections below.
+- **`phase_kinds: [KIND, ...]`** (Dec 25): only these kinds are drawn. Without it every kind the folder holds for the
+  task's doors takes an equal part of the share (darknut's folder holds the walk's `clear` starts beside 8x3e's
+  `open-wall` ones). A room slot whose room has none of the task's phase tracks, while its family's other rooms have
+  them, draws no phase starts and says so.
 
 **A stage-1 arm turns one on** in its task's overlay (a yaml that `extends:` the family's d3first task, mappings
 merged key by key; given as `--families KEY=YAML`), e.g. `specialists/experiments/<arm>/wallmaster.yaml`:
@@ -1279,6 +1292,31 @@ curriculum:
 and the trajectories snapshot the run reads must hold the phase tracks (`phase_starts.py --out DIR`, then
 `r40_tracks.py audit` and `compose --add DIR` into a new snapshot); `--same-recipe-as` the arm without it then
 differs by the `curriculum` key alone.
+
+### 8x3e: starts with the hole open (Dec 25; off)
+
+Blue Lagoon 2 (six Blue Darknuts, all killed for the E shutter) has a bomb wall N that is no way of the route. A weapon
+bomb opens it (23% of 2.0.6.0's games), and once it is open he leaves by it in 7.9%: 91 of 5,000 games, each by a MOVE N
+he chose, unshoved, the critic seeing no loss (PreFacts, `~/zelda/research/next-version/pre/1b-wrong-door-8x3e.md`). No
+mask: the hole is a play the game allows, and the network is to choose for itself.
+
+- **The starts.** `scripts/open_wall_starts.py SET.jsonl ... --out DIR` (a queue job) finds, in whole games training may
+  learn from (`scripts/training_set.py`), the moments with the N wall open and Link in the N half of the room, Darknuts
+  alive or dead, takes one a visit, and plays the visit's recorded decisions through the Darknut task's env up to it from
+  the visit's arrival, the RAM checked before each: the start is a real game's machine, whether that game went on to win
+  or left by the hole. The tracks (`darknut/d3first_8_3es_0~phase-wall<seed>v<visit>`) belong in the trajectories
+  snapshot the generation names.
+- **The switch.** `specialists/d3first/_open_wall_starts.yaml` draws them at 15% of the task's resets; list it last in
+  `darknut.yaml`'s `extends:`. The Olive Garden's own teacher (`darknut@d3first[5x05]`) trains on the same task and draws
+  none.
+- **What the wrong exit pays** (checked Dec 25: seed 48's lost visit played through the task's env): the step into 8x2e
+  ends the episode `exit-wrong`, a soft failure: terminated, nothing bootstrapped, -21.0 (the terminal 20 and the hearts'
+  quit price of 1; the exit's own -0.25 is lost in the clamp). So a teacher's critic is taught the loss. The landed
+  network's may never have been: a key PPO only rehearses is held to its teacher's choices, and its value has no target
+  of its own (`--teacher-value-coeff` is 0 by default; `lab.rehearse` keeps the action odds alone). Such a room's value
+  says nothing about what the network expects there.
+- **What to read in the teacher:** `phase/success_rate`, visits left by N in under 0.5% of arrivals (2.0% in 2.0.6.0's
+  games), and that he still bombs Darknuts as often: the starts teach him to stay, not to save the bomb.
 
 ### The dock warps: a missed whirlwind a failure, and dock starts (2.0.5.1)
 

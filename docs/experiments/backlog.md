@@ -1401,6 +1401,8 @@ paired on fresh seeds and 9x16's hits a visit.
   gen5's deaths there are 1 against 8, and its hits 1.53 against 2.72. In the chains this lost 8 of 300 d8 runs
   (gen4 0). No continuation: the risk to the Olive Garden pick (5x05 E) outweighs a few frames a game. Replay:
   `~/git/triforce-gen53/target/s1run205/dx/dark5-r/00003082-other.tfreplay` (state `d3first_8_3es_h1010_10`, path state).
+  It is a hole he bombs himself; starts with it open are built and off (Dec 25; docs/lab.md "8x3e: starts with the hole
+  open").
 - **A heart price in frames: measured, shelved** (FramePrice, Dec 15; the owner: "Let's shelve the pricing change";
   `~/zelda/research/frame-price/README.md`, branch `frame-price` at `4e628f71`, mode off, unreviewed). A hit's real
   time cost is small: 1-6 s all in (the visit's extra frames 15/25/78 at p10/median/p90 over the route, 75-155 in the
@@ -1861,7 +1863,8 @@ here is scheduled; each names its first test.
 - **The manifest does not see the heart-price table** (PPOPrep206, Dec 22): `triforce/heart_value.<route>.json` is
   loaded from the module's root and only game.yaml and routes.yaml are hashed, so `--same-recipe-as` passes two runs
   on different tables, and a table can only be swapped by a worktree of its own (2.0.6.0's heart arm: `ppo-206h`).
-  Hash it into the manifest, and let a task or `--data` name the table.
+  Hashed into the manifest since Dec 25 (`data.tables`, with the hearts and bombs table); still open: let a task or
+  `--data` name the table.
 - **`triforce/chain_hp.d3first.json` grew threefold in a generation** (Landing206, Dec 24: 5.7 to 18.6 MB, 2.0.5.0's 5,000
   games in place of 2,000): it could be stored compactly.
 - [x] **The disassembly's stage 3 as C** (AsmC, landed Dec 25): banks 0, 2 and 3, 24 files, all proven; with the earlier
@@ -1918,7 +1921,9 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   distance; the wand study (docs/wand-swing-study.md) says what each network's pay by damage would be;
   (3) `reward-opened-bomb-wall` on the overworld (ox05, ox2c), the mistake at
   `critic.rs:594`. The blocked shot stays. Each with a before-and-after table by room (preflight P12) and a count of
-  the steps it changes (mistakes M39).
+  the steps it changes (mistakes M39). **Built Dec 25, off** (`reward.beam_hit_reward`, `beam_distance_reward`,
+  `overworld_walls`, `beam_first_frame`, `weapon_hits_only`; the tables: docs/reward-faults.md): the generation's task
+  file names them when the owner's plan is settled.
 - **The console's timing, version 2: for the version that makes the start states anew** (the lead, Dec 25; PpuBugFix,
   `~/zelda/dmc-timing.md`; designed, not built). Together: (1) **the sample byte that comes late waits for the next
   output cycle** (`dmc-fix.patch` with its test): with the fix one of 2,631 replays breaks, official game 00001409 of
@@ -1985,7 +1990,9 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
 - **Harvested arrivals that can't be won** (PPOPrep206, Dec 24): 9 of 298 arrivals at 7x28 in `261219-gen7h` hold no food for the
   Grumble, so every start drawn from them trains and measures a lost room (3% of the door). A harvest should drop, or name, an
   arrival without the item its route step needs (food at 7x28; arrows, the recorder and the raft where a step uses them), and
-  `teacher play` should refuse to count one.
+  `teacher play` should refuse to count one. The harvest and the audit drop them since Dec 25 (`harvest_audit.needed_items`:
+  the food, Gohma's arrows; the recorder and the raft were checked before); `teacher play` on an older harvest still
+  counts them.
 - **Bomb packs left lying (RewardHunt2, Dec 24-25; `~/zelda/research/reward-hunt/DROPS.md`):** 5,490 packs left with room in the
   bag in 2.0.6.0's 5,000 games (1.10 a game, 0.45 with the bag empty), most of them in six rooms: 7x1a, 1x23, 7x29, 7x1c, 1x44, 2x5e.
   The pack is the one target the network is shown; the door's 20 outweighs its 0.5, and leaving costs nothing in the goriya and

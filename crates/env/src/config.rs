@@ -305,6 +305,27 @@ fn beam_unfired_penalty() -> f64 {
     BEAM_UNFIRED_PENALTY
 }
 
+/// `reward-beam-hit`: a hit while a sword shot flies, twice the blade's `REWARD_SMALL`.
+pub const BEAM_HIT_REWARD: f64 = crate::rewards::REWARD_MEDIUM;
+/// `reward-beam-distance`: beside it, for a monster farther than `critic::BEAM_DISTANCE_THRESHOLD`.
+pub const BEAM_DISTANCE_REWARD: f64 = crate::rewards::REWARD_TINY;
+
+fn beam_hit_reward() -> f64 {
+    BEAM_HIT_REWARD
+}
+
+fn beam_distance_reward() -> f64 {
+    BEAM_DISTANCE_REWARD
+}
+
+fn is_beam_hit_reward(v: &f64) -> bool {
+    *v == BEAM_HIT_REWARD
+}
+
+fn is_beam_distance_reward(v: &f64) -> bool {
+    *v == BEAM_DISTANCE_REWARD
+}
+
 /// `reward:` block.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -363,6 +384,30 @@ pub struct RewardConfig {
     /// `penalty-beam-unfired` ([`BEAM_UNFIRED_PENALTY`]; round 38; positive magnitude, 0 = off).
     #[serde(default = "beam_unfired_penalty")]
     pub beam_unfired_penalty: f64,
+    /// What a sword shot's hit pays (`reward-beam-hit`, and a split's V while the shot flies: [`BEAM_HIT_REWARD`]).
+    /// `REWARD_SMALL` (0.25) pays it as `reward-hit` pays the blade's: no pay for range (the owner, Dec 25: "a beam pays
+    /// for the damage it lands"). Absent from the JSON at its default.
+    #[serde(default = "beam_hit_reward", skip_serializing_if = "is_beam_hit_reward")]
+    pub beam_hit_reward: f64,
+    /// `reward-beam-distance` ([`BEAM_DISTANCE_REWARD`]), beside a shot's hit on a monster far from Link; 0 = off. Absent
+    /// from the JSON at its default.
+    #[serde(default = "beam_distance_reward", skip_serializing_if = "is_beam_distance_reward")]
+    pub beam_distance_reward: f64,
+    /// The projection behind `reward-beam-timed` and `penalty-beam-unfired` starts the shot where its first frame ends,
+    /// 3 pixels further on ([`zelda::beams::ShotStart::FirstFrame`]). Off by default (absent from the JSON): the shot is
+    /// projected a frame late.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub beam_first_frame: bool,
+    /// Hits are credited only for the health Link's weapons took ([`zelda::Session::set_weapon_hits_only`]): a monster
+    /// that leaves by itself, or starts over as it was born, pays nothing. Off by default (absent from the JSON);
+    /// `swing_damage` counts so already.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub weapon_hits_only: bool,
+    /// `reward-opened-bomb-wall` on the overworld too (game.yaml `bomb_secret`; on `d3first` 0x05's and 0x2c's rock
+    /// walls), as in a dungeon: once a room and episode, whoever's bomb opened it (the owner, Dec 22). Off by default
+    /// (absent from the JSON).
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub overworld_walls: bool,
     /// `penalty-aimless` per frame a calm decision adds to its stretch's waste (`zelda::aimless`, round 38: lasted
     /// beyond the walk the ground it gained needed, with nothing in the room that can hurt Link and a goal that does
     /// not go away), scaled by `shaping_scale` (positive magnitude; 0 = off, the default; never charged while a
@@ -488,6 +533,11 @@ impl Default for RewardConfig {
             beam_kill_reward: BEAM_KILL_REWARD,
             beam_timed_reward: BEAM_TIMED_REWARD,
             beam_unfired_penalty: BEAM_UNFIRED_PENALTY,
+            beam_hit_reward: BEAM_HIT_REWARD,
+            beam_distance_reward: BEAM_DISTANCE_REWARD,
+            beam_first_frame: false,
+            weapon_hits_only: false,
+            overworld_walls: false,
             aimless_penalty: 0.0,
             chase_penalty: 0.0,
             exposed_attack_penalty: 0.0,
@@ -673,6 +723,10 @@ pub struct CurriculumConfig {
     pub stuck: Option<StuckRule>,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub phase_starts: f64,
+    /// The kinds of phase track `phase_starts` draws ([`crate::curriculum::PHASE_KINDS`]); empty, the default: every
+    /// kind the folder holds for the task's doors, alike.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phase_kinds: Vec<String>,
 }
 
 fn default_threshold() -> f64 {
@@ -693,6 +747,7 @@ impl Default for CurriculumConfig {
             untracked: Vec::new(),
             stuck: None,
             phase_starts: 0.0,
+            phase_kinds: Vec::new(),
         }
     }
 }
@@ -1888,6 +1943,8 @@ impl SpecialistConfig {
             ("reward.beam_kill_reward", self.reward.beam_kill_reward),
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
             ("reward.beam_unfired_penalty", self.reward.beam_unfired_penalty),
+            ("reward.beam_hit_reward", self.reward.beam_hit_reward),
+            ("reward.beam_distance_reward", self.reward.beam_distance_reward),
             ("reward.frame_penalty", self.reward.frame_penalty),
             ("reward.split_one_side", self.reward.split_one_side),
             ("reward.split_both", self.reward.split_both),
@@ -1897,6 +1954,10 @@ impl SpecialistConfig {
             if !(value >= 0.0 && value.is_finite()) {
                 return Err(fail(key, format!("must be finite and >= 0, got {value}")));
             }
+        }
+        // It stands in for `reward-hit` while a shot flies: at 0 such a hit would pay nothing at all.
+        if self.reward.beam_hit_reward == 0.0 {
+            return Err(fail("reward.beam_hit_reward", "a hit is paid: above 0 (0.25 pays it as the blade's)".into()));
         }
         if self.reward.split_both < self.reward.split_one_side {
             return Err(fail(
@@ -1978,6 +2039,8 @@ impl SpecialistConfig {
             return Err(fail("curriculum.phase_starts", "draws phase tracks of the curriculum: it needs enabled".into()));
         }
         crate::curriculum::check_shares(curriculum.fraction, curriculum.phase_starts)
+            .map_err(|e| fail("curriculum", e))?;
+        crate::curriculum::check_kinds(&curriculum.phase_kinds, curriculum.phase_starts)
             .map_err(|e| fail("curriculum", e))?;
         if self.harvested_states.is_some() && self.harvested_snapshot.is_some() {
             return Err(fail("harvested_snapshot", "names a store snapshot; not with harvested_states (a path)".into()));
@@ -3395,6 +3458,25 @@ mod tests {
     }
 
     #[test]
+    fn the_range_prices_and_the_reward_faults_are_as_before_unless_named() {
+        // Absent from the JSON at their defaults (the pinned task hashes); named, each loads, is written and comes back;
+        // a price is never negative.
+        let off = minimal("").unwrap();
+        let keys = ["beam_hit_reward", "beam_distance_reward", "beam_first_frame", "weapon_hits_only", "overworld_walls"];
+        assert!(keys.iter().all(|key| off.to_json()["reward"].get(key).is_none()));
+        assert!(off.reward.beam_hit_reward == 0.5 && off.reward.beam_distance_reward == 0.05);
+        for (key, value) in keys.iter().zip(["0.25", "0", "true", "true", "true"]) {
+            let on = minimal(&format!("reward: {{{key}: {value}}}")).unwrap();
+            let json = on.to_json();
+            assert!(json["reward"].get(key).is_some() && on.reward != off.reward, "{key}");
+            assert_eq!(SpecialistConfig::from_json(json, Some(&GameMap::builtin())).unwrap().reward, on.reward, "{key}");
+        }
+        for bad in ["beam_hit_reward: -0.25", "beam_distance_reward: .nan"] {
+            assert!(minimal(&format!("reward: {{{bad}}}")).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
     fn the_key_waste_is_off_unless_named() {
         // 2.0.4.0 (KeyWaste): absent from the JSON while off (the pinned task hashes); named, it loads; never negative.
         let off = minimal("").unwrap();
@@ -3448,6 +3530,13 @@ mod tests {
         assert_eq!(c.curriculum.phase_starts, 0.2);
         let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
         assert_eq!(again, c);
+        assert!(c.to_json()["curriculum"].get("phase_kinds").is_none());
+        let c = minimal("curriculum: {enabled: true, phase_starts: 0.15, phase_kinds: [open-wall]}\n").unwrap();
+        assert_eq!(c.curriculum.phase_kinds, ["open-wall"]);
+        assert_eq!(SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap(), c);
+        for bad in ["phase_starts: 0.15, phase_kinds: [open-door]", "phase_kinds: [open-wall]"] {
+            assert!(minimal(&format!("curriculum: {{enabled: true, {bad}}}\n")).is_err(), "{bad} should be rejected");
+        }
     }
 
     /// Bombs by mode: `never` never; the 10th kill (`$50` = 9) in every other mode; `required` in requires_bombs

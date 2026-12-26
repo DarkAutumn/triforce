@@ -1815,6 +1815,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     false => None,
                 };
                 self.session.set_count_by_damage(self.rewards && config.reward.swing_damage > 0.0);
+                self.session.set_weapon_hits_only(self.rewards && config.reward.weapon_hits_only);
                 self.current = Some(Acting {
                     name: Arc::from(key.as_str()),
                     config,

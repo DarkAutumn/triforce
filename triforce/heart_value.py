@@ -98,6 +98,11 @@ PRIOR_VISITS = 20.0
 WAYS = ('clips', 'plain')
 
 
+def table_path(namespace: Optional[str]) -> str:
+    """The table of a route of start-state namespace ``namespace`` (None: bare names), as ``chain_hp.table_path``."""
+    return TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json'
+
+
 def room_key(step: dict) -> str:
     """'1:0x44', '0:0x77:cave' (``env::config::room_key``)."""
     return f"{step['level']}:0x{step['room']:02x}" + (':cave' if step['in_cave'] else '')
@@ -418,7 +423,7 @@ def main(argv=None):
     if args.realign or args.unfit_from is not None:
         from . import _native
         namespace = _native.route_namespace(args.route)
-        path = args.out or (TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json')
+        path = args.out or table_path(namespace)
         with open(path, encoding='utf-8') as file:
             table = json.load(file)
         if args.realign:
@@ -434,7 +439,7 @@ def main(argv=None):
     from . import _native
     namespace = _native.route_namespace(args.route)
     if args.out is None:
-        args.out = TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json'
+        args.out = table_path(namespace)
     steps = _native.route_steps(args.route)
     measured_on = None if args.measured_on is None else route_at(args.measured_on, args.route)
     table = build_table(steps, args.chains, args.route, measured_on)

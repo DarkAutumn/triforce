@@ -149,7 +149,8 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     and with them its harvested arrivals: 2.0.6.0, ``env::start_states::harvested_file_drawn``) and their start states
     (a glob over a kept and a dropped room becomes its kept states' names); its demonstrations stay the task's (the
     7x0d teacher has always cloned 1x45's too); the curriculum is off where the task declares every kept seed
-    untracked.  Any other key's task as it is."""
+    untracked, and draws no phase starts where every phase track the task draws is in another key's rooms (8x3e's
+    ``open-wall`` starts are no start of ``darknut@d3first[5x05]``).  Any other key's task as it is."""
     family, route = registry.split_policy(key)
     room = store.split_room(key)[1]
     own = None if room is None else store.parse_room(room)
@@ -187,18 +188,26 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     if not kept:
         raise SystemExit(f"{key}: no start state of {config.name}'s task is in its rooms "
                          f"({', '.join(store.room_tag(r[0], r[1]) for r in rooms)})")
+    whole = config
     config = config.replace(rooms=[f"({r[0]}, {r[1]:#04x}{', cave' if r[2] else ''})" for r in rooms],
                             start_states=kept)
     seeds = [Path(p).stem for p in config.resolve_start_states(folder)]
+    if not config.curriculum.enabled:
+        return config
+    share, source = phase_share(config), config.curriculum.trajectories or paths.data_dir('trajectories') / config.name
     # Every kept seed untracked: no curriculum, unless the task draws phase starts (2.0.4.0, T4: 7x0d's room slot,
     # `wallmaster@d3first[7x0d]`), which then need a phase track of a kept seed.
-    if config.curriculum.enabled and all(any(fnmatch.fnmatchcase(s, g) for g in untracked(config)) for s in seeds):
-        if phase_share(config) <= 0:
+    if all(any(fnmatch.fnmatchcase(s, g) for g in untracked(config)) for s in seeds):
+        if share <= 0:
             return config.replace(curriculum={'enabled': False})
-        source = config.curriculum.trajectories or paths.data_dir('trajectories') / config.name
         if not seed_phase_tracks(config, source, folder):
-            raise SystemExit(f"{key}: curriculum.phase_starts is {phase_share(config)} and {source} holds no phase "
+            raise SystemExit(f"{key}: curriculum.phase_starts is {share} and {source} holds no phase "
                              f"track of its rooms' seed states")
+    elif share > 0 and not seed_phase_tracks(config, source, folder) and seed_phase_tracks(whole, source, folder):
+        print(f"[lab] {key}: no phase starts (curriculum.phase_starts {share}): they are all of another key's rooms",
+              flush=True)
+        curriculum = config.to_dict()['curriculum']
+        config = config.replace(curriculum={k: v for k, v in curriculum.items() if k not in ('phase_starts', 'phase_kinds')})
     return config
 
 
