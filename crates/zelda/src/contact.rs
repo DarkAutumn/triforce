@@ -230,8 +230,8 @@ pub fn travel_up_to(x: f32, y: f32, ux: f32, uy: f32, grid: &Grid, limit: u32) -
         let ny = (y + uy * step) - 64.0;
         let blocked = [nx, nx + 15.0].iter().any(|&cx| {
             [ny + 8.0, ny + 15.0].iter().any(|&cy| {
-                let (c, r) = ((cx / 8.0).floor(), (cy / 8.0).floor());
-                !(c >= 0.0 && c < 32.0 && r >= 0.0 && r < 22.0 && crossable(grid[r as usize][c as usize]))
+                let on_screen = (0.0..256.0).contains(&cx) && (0.0..176.0).contains(&cy);
+                !(on_screen && crossable(grid[cy as usize / 8][cx as usize / 8]))
             })
         });
         if blocked {

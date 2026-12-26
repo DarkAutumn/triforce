@@ -111,14 +111,14 @@ impl Rule {
         }
     }
 
-    /// The draw from `q` ([`Rule::probabilities`]) with Gumbel noise `noise` (one value per joint action): the
-    /// index of the largest `ln q + g` among the kept actions.
-    pub fn draw(q: &[f64], noise: &[f32]) -> usize {
+    /// The draw from `q` ([`Rule::probabilities`]) with the Gumbel noise of `key` (`noise::gumbel`, a column per joint
+    /// action): the index of the largest `ln q + g` among the kept actions.
+    pub fn draw(q: &[f64], key: u64) -> usize {
         let mut best = usize::MAX;
         let mut score = f64::NEG_INFINITY;
-        for (i, (&v, &g)) in q.iter().zip(noise).enumerate() {
+        for (i, &v) in q.iter().enumerate() {
             if v > 0.0 {
-                let s = v.ln() + g as f64;
+                let s = v.ln() + f64::from(crate::noise::gumbel_at(key, i));
                 if best == usize::MAX || s > score {
                     best = i;
                     score = s;
@@ -748,10 +748,8 @@ mod tests {
         let rule = Rule { floor: Some(0.08), ..Rule::default() };
         let q = probs(rule, &ln(&P));
         let mut counts = [0u32; 6];
-        let mut noise = [0f32; 6];
         for step in 0..20_000 {
-            crate::noise::gumbel(joint_noise_key(3, step), &mut noise);
-            counts[Rule::draw(&q, &noise)] += 1;
+            counts[Rule::draw(&q, joint_noise_key(3, step))] += 1;
         }
         assert_eq!(&counts[3..], &[0, 0, 0]);
         for (i, &c) in counts[..3].iter().enumerate() {

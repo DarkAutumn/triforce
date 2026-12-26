@@ -403,7 +403,10 @@ route step wants it) and in the objective (targets, outcomes).
   walkable; an opened bomb hole is a doorway whatever its rim tile (`Room::with_open_doorways`: the game lets Link
   through by its door type, asm:Doorway_CheckLink; the N and W rims are unwalkable tiles). The doorway changes the
   path search and so the `target` input and PBRS after a bomb in every N or W bomb wall (7:0x69 N; on `d2first`
-  4:0x21 N, 4:0x11 N).
+  4:0x21 N, 4:0x11 N). A session's next view takes over the model, with its skips and last path searches, while
+  everything it is built from is the same (`game::RoomInputs`: the map, the room, its tiles, the ladder, the walkable
+  limit, the opened bomb walls; `GameView::following`). `release-tests` builds work every kept model and search out
+  again and compare.
 - **States and segments.** The entry side `r` names a state entered by the whirlwind (`0_45r_<chain>`; the dock
   landings `0_34r`, `0_31r`, whose first frame faces N with the whirlwind still in the room: `entry_states.entry_side`
   reads any level-0 entry with a whirlwind in the room as `r`;

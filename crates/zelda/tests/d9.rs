@@ -435,7 +435,7 @@ impl Walk {
 
 /// The path search the walk moves by: the objective's targets, and a locked door Link holds a key for as a way
 /// through (as the objective's own path search counts it).
-fn walk_wavefront(state: &GameView, objective: &Objective) -> Wavefront {
+fn walk_wavefront(state: &GameView, objective: &Objective) -> Arc<Wavefront> {
     let targets: Vec<Target> = objective.targets.iter().copied().collect();
     let locked: Vec<Direction> = CARDINALS
         .into_iter()

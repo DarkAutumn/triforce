@@ -203,7 +203,7 @@ pub fn walk_distance(state: &GameView, objective: &Objective, targets: &[Target]
 /// The wavefront to `objective`'s `targets` (locked doors count as open while Link can open them in a dungeon, a key
 /// or the magic key: `zelda::locks::unlockable_doors`; the grid-point skips are jumps when the objective's specialist
 /// has clips on; a clock that must not be taken is walked round, [`trap_tiles`]).
-fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Wavefront {
+fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Arc<Wavefront> {
     let locked = zelda::locks::unlockable_doors(state);
     state.room().wavefront(targets, &trap_tiles(state, objective), &locked, objective.skips())
 }
@@ -267,7 +267,7 @@ pub fn attach_objective(
     }
     let wavefront = (wavefront && !state.game_over()).then(|| {
         let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
-        Arc::new(wavefront_to(state, &objective, &targets))
+        wavefront_to(state, &objective, &targets)
     });
     Attached {
         objective,
@@ -299,7 +299,7 @@ pub fn observed<'a>(attached: &'a Attached, state: &GameView, masked: bool) -> C
                     return wavefront.clone();
                 }
                 let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
-                Arc::new(wavefront_to(state, &objective, &targets))
+                wavefront_to(state, &objective, &targets)
             });
             Cow::Owned(Attached { objective, wavefront })
         }
@@ -312,7 +312,7 @@ pub fn target_wavefront(
     objective: &Objective,
     state: &GameView,
     reward: &RewardConfig,
-) -> Option<Wavefront> {
+) -> Option<Arc<Wavefront>> {
     if state.game_over() {
         return None;
     }

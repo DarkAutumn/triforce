@@ -232,12 +232,24 @@ impl Belief {
 
     /// The target the belief favours, `flag0` for flag 0, and its weight (the targets of equal points summed).
     pub fn favoured(&self, flag0: (u8, u8)) -> ((u8, u8), f32) {
-        let mass = |p: (u8, u8)| self.expect(flag0, |q| f32::from(q == p));
+        // Every target with its weight, flag 0's first.
+        let mut held = [(flag0, 0.0); AGES + 1];
+        held[0].1 = self.link.iter().sum::<f32>();
+        let mut n = 1;
+        for (k, m) in self.rows() {
+            held[n] = (self.point[k], m);
+            n += 1;
+        }
+        let held = &held[..n];
+        let mass = |p: (u8, u8)| held.iter().filter(|(q, _)| *q == p).map(|(_, m)| m).sum::<f32>();
         let mut best = (flag0, mass(flag0));
-        for (k, _) in self.rows() {
-            let m = mass(self.point[k]);
+        for (i, &(p, _)) in held.iter().enumerate().skip(1) {
+            if held[..i].iter().any(|&(q, _)| q == p) {
+                continue;
+            }
+            let m = mass(p);
             if m > best.1 {
-                best = (self.point[k], m);
+                best = (p, m);
             }
         }
         best
@@ -273,6 +285,25 @@ mod tests {
         b.weigh(link, |t| f32::from(t != link));
         assert!(b.other() > 1.0 - SLIP);
         assert_eq!(b.favoured(link).0, (0x40 ^ 0xFF, 0x8D ^ 0xFF));
+    }
+
+    /// Equal points weigh together, wherever they stand in the ring, Link's own among them; a tie stays with flag 0,
+    /// then with the earlier row.
+    #[test]
+    fn the_favoured_target_sums_equal_points_and_keeps_the_first_of_a_tie() {
+        let (link, p, q) = ((0x40, 0x8D), (0x10, 0x5D), (0x90, 0x6D));
+        let belief = |own: f32, rows: &[((u8, u8), f32)]| {
+            let mut b = Belief::default();
+            b.link[3] = own;
+            for (k, &(point, weight)) in rows.iter().enumerate() {
+                (b.point[2 * k + 1], b.other[2 * k + 1][5]) = (point, weight);
+            }
+            b.favoured(link)
+        };
+        assert_eq!(belief(0.375, &[(p, 0.25), (q, 0.125), (p, 0.25)]), (p, 0.5));
+        assert_eq!(belief(0.25, &[(p, 0.375), (link, 0.25), (q, 0.125)]), (link, 0.5));
+        assert_eq!(belief(0.5, &[(p, 0.5)]), (link, 0.5));
+        assert_eq!(belief(0.0, &[(q, 0.5), (p, 0.5)]), (q, 0.5));
     }
 
     #[test]

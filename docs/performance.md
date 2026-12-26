@@ -530,6 +530,40 @@ one unit 22 to 1). At load 83 to 116 a chain got one processor of 20 and 1,100 t
 games' threads under the server's within the job was tried there and gained nothing: 1,312 decisions a second at nice
 15, 1,272 at 17, 888 at 19, and the same 0.74 to 0.75 ms of CPU a decision.
 
+## A decision's own CPU (Dec 26)
+
+What a game's thread computes for one decision, about 14 frames of the game, without the network. Measured by playing
+recorded official games again in the chain pool with a stand-in server that leaves only the recorded action (user mode;
+instructions repeat to a thousandth, cycles move with what else the machine does), and by a teacher's rollout with
+drawn actions on five families (`--try-others 4:0.25`, the spoil aid judging: twice the frames of play).
+
+| A decision | Before | Now | |
+|---|---:|---:|---:|
+| Whole games, instructions | 3.02 million | 2.12 million | -30% |
+| Whole games on a full machine, CPU | 0.66 ms | 0.48 ms | -26% |
+| A teacher's rollout, instructions | 4.29 million | 3.34 million | -22% |
+| A teacher's rollout, cycles | 2.33 million | 1.93 million | -17% |
+
+**Half of a decision was our own code, and a third of that the path search over the room**: the room model was built
+anew for every view, every skip in it worked out again, and one decision asked the same search several times (linger,
+aimless, the observation, the reward). Now a view takes over the model of the view before while nothing it is built from
+has changed (`GameView::following`), and a room keeps its last 8 searches (`Room::wavefront`). The search itself reads a
+table of open steps instead of testing tiles, without hash sets. Smaller: the chase belief's favoured target weighs each
+point once, a wall distance needs no `floorf`, a rule's draw makes noise for the kept actions only.
+
+| Decisions a second, windows of 25 s in turn | Before | Now |
+|---|---:|---:|
+| Four processes of 40 games (the processors are the limit) | 23,200, 24,200, 24,200 | 26,300, 30,000, 29,700 |
+| One process of 40 games (the network's server is the limit) | 10,800, 10,900, 10,600 | 10,800, 10,900, 10,900 |
+
+**What is left** is flat: the emulator is 60% of a decision in play and 70% in a rollout, and no function of it above 8%.
+Nothing draws a picture there: what `render_span` still plays are the lines that fix the state the next one starts from.
+
+**Tried, not kept: a profile-guided build** (`-Cprofile-generate`, eight recorded games, `-Cprofile-use`): 4% fewer
+instructions and 7 to 10% fewer cycles, in play and in rollouts. It costs a profile of 2 MB in the repository that every
+larger change makes stale, a recording run to renew it, and a compiler flag with an absolute path that every build
+command must set alike, or each of them rebuilds everything.
+
 ## Evaluation and chain runs (history: before the Rust actor, Nov 9)
 
 `evaluate.py` and `runner.py` (`ChainPool`, also behind `run.py`, `play_grid.py` and `eval-chain`) stepped their

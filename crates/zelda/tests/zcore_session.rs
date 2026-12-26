@@ -40,6 +40,20 @@ fn random_action(mask: &zelda::ActionMask, rng: &mut ChaCha8Rng) -> Action {
     Action::from_indices(kind, d, u).unwrap()
 }
 
+/// What makes a decision cheap: while the room stands as it is, step after step has the same room model.
+#[test]
+fn a_session_keeps_its_room_model_from_step_to_step() {
+    let Some(mut z) = open_core() else { return };
+    let b = base(&mut z);
+    let mut s = Session::new(z, Arc::new(GameMap::builtin()));
+    s.load(&b, &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+    for step in 0..5 {
+        let before = s.state().clone();
+        s.act(Action::from_indices(1, 0, 0).unwrap()).unwrap();
+        assert!(!Arc::ptr_eq(&before, s.state()) && std::ptr::eq(before.room(), s.state().room()), "step {step}");
+    }
+}
+
 #[test]
 fn zcore_snapshot_restore_is_exact() {
     let Some(mut z) = open_core() else { return };

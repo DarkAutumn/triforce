@@ -843,14 +843,18 @@ impl Ppu {
         let mut range = SpriteRange { valid: true, height, ..SpriteRange::default() };
         for sprite in 0..64 {
             let y = u16::from(self.oamdata[sprite << 2]);
-            for line in y..(y + height).min(size::HEIGHT) {
-                let at = usize::from(line);
-                range.lines[at] |= 1 << sprite;
-                range.counts[at] += 1;
-                range.most = range.most.max(range.counts[at]);
-                if range.counts[at] == 8 {
-                    range.crowded[at / 64] |= 1 << (at % 64);
-                }
+            let lines = usize::from(y.min(size::HEIGHT))..usize::from((y + height).min(size::HEIGHT));
+            for line in &mut range.lines[lines.clone()] {
+                *line |= 1 << sprite;
+            }
+            for count in &mut range.counts[lines] {
+                *count += 1;
+            }
+        }
+        range.most = range.counts.iter().copied().max().unwrap_or(0);
+        if range.most >= 8 {
+            for (at, _) in range.counts.iter().enumerate().filter(|&(_, &count)| count >= 8) {
+                range.crowded[at / 64] |= 1 << (at % 64);
             }
         }
         self.spr_range = range;
@@ -1778,6 +1782,40 @@ mod tests {
             "{:?}",
             &row[244..256]
         );
+    }
+
+    /// Which sprites each line's evaluation finds, line by line and sprite by sprite: eight on a line and nine, sprites
+    /// that reach past the picture and below it, both heights.
+    #[test]
+    fn the_sprite_range_holds_every_line_a_sprite_is_on() {
+        for (height, stacked) in [(8u16, 8usize), (8, 9), (16, 8), (16, 9)] {
+            let mut ppu = Ppu::new();
+            ppu.ctrl_spr_height = height;
+            for sprite in 0..64usize {
+                ppu.oamdata[sprite << 2] = match sprite {
+                    60 => 232,
+                    61 => 239,
+                    62 => 240,
+                    63 => 255,
+                    s if s < stacked => 100,
+                    s => (s * 3) as u8 + 110,
+                };
+            }
+            ppu.rebuild_sprite_range();
+            let range = &ppu.spr_range;
+            for line in 0..size::HEIGHT {
+                let on = |sprite: &usize| {
+                    let y = u16::from(ppu.oamdata[sprite << 2]);
+                    (y..y + height).contains(&line)
+                };
+                let count = (0..64).filter(on).count();
+                let at = usize::from(line);
+                assert_eq!(range.lines[at], (0..64).filter(on).fold(0, |bits, s| bits | 1 << s), "line {line}");
+                assert_eq!(usize::from(range.counts[at]), count, "line {line}");
+                assert_eq!(range.crowded[at / 64] >> (at % 64) & 1 != 0, count >= 8, "line {line}");
+            }
+            assert_eq!(range.most, *range.counts.iter().max().unwrap());
+        }
     }
 
     /// Sprite evaluation does not run on the pre-render line, so nothing line 239 found for

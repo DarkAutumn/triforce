@@ -250,8 +250,8 @@ impl<'a> Decision<'a> {
 #[derive(Clone, Debug)]
 struct Way {
     targets: Vec<Target>,
-    to_way: Wavefront,
-    from_start: Wavefront,
+    to_way: Arc<Wavefront>,
+    from_start: Arc<Wavefront>,
     shortest: Option<i32>,
     start: Tile,
 }
@@ -298,7 +298,7 @@ impl GoalTracker {
     /// A decision in the visit's room (`frames`: the action's that led to it, 0 on entering; `wrapped`: that action
     /// completed an in-room screen wrap, no walk): Link's walk against the way out (`wavefront`: the room's wavefront
     /// toward targets), the living monsters, the bomb reason the next action begins with.
-    fn follow(&mut self, d: &Decision, frames: u32, wrapped: bool, wavefront: impl Fn(&[Target]) -> Wavefront) {
+    fn follow(&mut self, d: &Decision, frames: u32, wrapped: bool, wavefront: impl Fn(&[Target]) -> Arc<Wavefront>) {
         let tile = d.tile;
         let r = &mut self.record;
         if let Some(last) = self.tile {
@@ -473,7 +473,7 @@ mod tests {
 
     /// An open room's wavefronts: to the E side `30 - x`, to the N side `y`, to a tile the walk to it; `x_from`: the
     /// columns the E side reaches (a wall west of it).
-    fn room(x_from: i32) -> impl Fn(&[Target]) -> Wavefront {
+    fn room(x_from: i32) -> impl Fn(&[Target]) -> Arc<Wavefront> {
         move |targets| {
             let dist = |(x, y): Tile| {
                 targets
@@ -486,9 +486,9 @@ mod tests {
                     })
                     .min()
             };
-            Wavefront::from_distances(
+            Arc::new(Wavefront::from_distances(
                 (0..31).flat_map(|x| (0..21).map(move |y| (x, y))).filter_map(|t| dist(t).map(|d| (t, d))),
-            )
+            ))
         }
     }
 

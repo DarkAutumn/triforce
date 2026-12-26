@@ -1194,13 +1194,17 @@ impl<N: Nes> Session<N> {
     }
 
     fn build_state(&self) -> GameView {
-        GameView::watched(
+        let view = GameView::watched(
             &self.machine.ram_image(),
             self.machine.frame,
             self.executor.just_exited_cave,
             self.map.clone(),
             self.machine.watch.clone(),
-        )
+        );
+        match &self.state {
+            Some(before) => view.following(before),
+            None => view,
+        }
     }
 
     fn rebuild(&mut self) {
