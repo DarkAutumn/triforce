@@ -59,6 +59,7 @@ fn observe(s: &S, wand: bool) -> Observation {
         pbrs_targets: BTreeSet::new(),
         retreats: BTreeSet::new(),
         clips: false,
+        wrap_ways: false,
         treasure_refused: false,
         drops_first: false,
         bag_drops: false,

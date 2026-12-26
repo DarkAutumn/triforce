@@ -846,6 +846,7 @@ pub struct RouteMemory {
     pub missed: Option<String>,
     pub rafts_open: bool,
     pub clips: bool,
+    pub wrap_ways: bool,
     pub clips_allowed: bool,
     pub keep_fairy: bool,
     pub way: bool,
@@ -988,6 +989,7 @@ impl GameCompletion {
             missed,
             rafts_open,
             clips,
+            wrap_ways,
             clips_allowed,
             keep_fairy,
             way,
@@ -1020,6 +1022,7 @@ impl GameCompletion {
             missed: missed.clone(),
             rafts_open: *rafts_open,
             clips: *clips,
+            wrap_ways: *wrap_ways,
             clips_allowed: *clips_allowed,
             keep_fairy: *keep_fairy,
             way: *way,
@@ -1058,6 +1061,7 @@ impl GameCompletion {
         gc.missed = memory.missed;
         gc.rafts_open = memory.rafts_open;
         gc.clips = memory.clips;
+        gc.wrap_ways = memory.wrap_ways;
         gc.clips_allowed = memory.clips_allowed;
         gc.keep_fairy = memory.keep_fairy;
         gc.way = memory.way;
