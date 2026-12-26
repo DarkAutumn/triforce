@@ -366,6 +366,14 @@ under its name switches them on there):
   2.0.4.0 candidate's 51 bombs there in 1000 games were all 10th-kill tries, 9 visits left with an empty bag, and 8 of
   those cheated 6:0x28's wall bomb. A room list under the route's name, not a step field: the steps are in blocks
   `d2first` shares.
+- **Waiting for the owner** (Dec 26; his question of Dec 25, `docs/owner/route-notes-261225.md`): two changes stand beside the
+  lines they replace in routes.yaml, as comments, off, with their tests (`specialist_env.rs`: `the_blue_lagoons_without_weapon_bombs_keep_the_tenth_kills`,
+  `eight_3f_is_passed_with_7_bombs_once_turned_on`). (a) No weapon bombs in the Blue Lagoons (`cap: 0` in 8:0x5e and 8:0x3e; the 10th
+  kill's stays). (b) 8:0x3f fought at 6 bombs or fewer (`below: 7`). Played with 2.0.6.0's network from its own arrivals at 8:0x5e to
+  the end, 1,600 games a way, paired by seed: (a) wins 2.0 ± 0.5 s faster and +1.3 ± 0.6 games in 100 (the wrong exits of 8:0x3e, which
+  need the hole of a weapon bomb), bombs cheated +0.02 ± 0.02 a game; (b) on top of (a) 1.05 ± 0.22 s faster, wins −0.4 ± 0.3 in 100,
+  bombs cheated +0.02 ± 0.01. Turning one on also means the pinned rules in `game_map.rs` (`a_route_names_its_bomb_rules`) and, for
+  (a), `both_blue_lagoons_play_their_budgets`.
 
 The dungeon steps of `d3first` by what the rules make of them (step numbers of 2.0.0.7; the engine's objective as
 the scout read it every 30 frames of the golden replay, round37.md; cellars left out). **Clear**: BOMB by the

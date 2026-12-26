@@ -1187,6 +1187,9 @@ bomb_rules:
     fights_only: true
     treasure_below: 8
     treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 6}]
+    # Off, the owner's to turn on (docs/routes/d3first.md "Waiting for the owner"): 8:0x3f fought at 6 bombs or fewer, not 7.
+    # Turning it on is this line for the one above.
+    # treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 6}, {level: 8, room: '0x3f', below: 7}]
     treasure_wall_only: true
     carrier_targets: true
     bomb_budgets:
@@ -1196,6 +1199,10 @@ bomb_rules:
     - {level: 7, room: '0x2a', cap: 1, floor: 3}
     - {level: 8, room: '0x5e', cap: 2, floor: 2}
     - {level: 8, room: '0x3e', cap: 2, floor: 2}
+    # Off, the owner's to turn on (the same place): no weapon bombs in the Blue Lagoons.  Turning it on is these two
+    # lines for the two above; the floor stays, since the network reads it as its reserve.
+    # - {level: 8, room: '0x5e', cap: 0, floor: 2}
+    # - {level: 8, room: '0x3e', cap: 0, floor: 2}
     - {level: 5, room: '0x66', cap: 1, floor: 3}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
     wall_fight_rooms: [{level: 1, room: '0x53'}, {level: 9, room: '0x56'}]

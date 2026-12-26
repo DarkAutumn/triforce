@@ -3932,6 +3932,75 @@ fn both_blue_lagoons_play_their_budgets() {
     }
 }
 
+/// The routes with lines of routes.yaml that wait there as comments put in force, each for the line it replaces
+/// (`(the line in force, the line that waits)`): the lines the owner would turn on are the ones tested.
+fn turned_on(swaps: &[(&str, &str)]) -> Arc<GameData> {
+    let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
+    let mut routes = read("routes.yaml");
+    for (now, waiting) in swaps {
+        assert_eq!(routes.matches(&format!("    # {waiting}\n")).count(), 1, "waits in routes.yaml: {waiting}");
+        let now = format!("    {now}\n");
+        assert_eq!(routes.matches(&now).count(), 1, "in force: {now}");
+        routes = routes.replace(&now, &format!("    {waiting}\n"));
+    }
+    let mut on = (**data()).clone();
+    on.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
+    Arc::new(on)
+}
+
+/// The Blue Lagoons without weapon bombs, off until the owner turns it on.
+const NO_LAGOON_BOMBS: [(&str, &str); 2] = [
+    ("- {level: 8, room: '0x5e', cap: 2, floor: 2}", "- {level: 8, room: '0x5e', cap: 0, floor: 2}"),
+    ("- {level: 8, room: '0x3e', cap: 2, floor: 2}", "- {level: 8, room: '0x3e', cap: 0, floor: 2}"),
+];
+
+/// 8:0x3f fought at 6 bombs or fewer, off until the owner turns it on.
+const PASS_3F_WITH_7: (&str, &str) = (
+    "treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 6}]",
+    "treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 6}, {level: 8, room: '0x3f', below: 7}]",
+);
+
+/// The Blue Lagoons without weapon bombs (the owner's question of Dec 25; off): with the two waiting lines in force
+/// both rooms are the fight they were, a full bag is never offered a weapon bomb there (`bomb-cap`), and the 10th
+/// damage-free kill's bomb still is, at the floor of 2 too. Today's lines offer the weapon bomb
+/// ([`both_blue_lagoons_play_their_budgets`]).
+#[test]
+fn the_blue_lagoons_without_weapon_bombs_keep_the_tenth_kills() {
+    let Some(mut nes) = open_core() else { return };
+    let on = turned_on(&NO_LAGOON_BOMBS);
+    for start in ["d3first_8_5es_0", "d3first_8_3es_0"] {
+        for (bombs, help, offers) in [(8, 0, false), (3, 0, false), (8, 9, true), (2, 9, true)] {
+            let what = format!("{start} in with {bombs}, streak {help}");
+            let mut env = routed_env(nes, &on, "darknut", start, "MOVE N 16", bombs, help);
+            assert_eq!(objective(&env).kind, ObjectiveKind::Fight, "{what}");
+            assert_eq!(wait_for(&mut env, ActionKind::Bomb, 30), offers, "{what}: {:?}", env.mask_rules());
+            assert_eq!(env.mask_rules().contains(&(ActionKind::Bomb, "bomb-cap")), !offers, "{what}: {:?}", env.mask_rules());
+            assert_eq!(env.cheats.cheated.bombs, 0, "{what}");
+            nes = release(env);
+        }
+    }
+}
+
+/// 8:0x3f fought at 6 bombs or fewer (the owner's question of Dec 25; off): with the waiting line in force Link in
+/// with 6 fights for the room's four and with 7 passes to the stairs, no weapon bomb either way; today he fights with
+/// 7. The other rooms' floors are today's.
+#[test]
+fn eight_3f_is_passed_with_7_bombs_once_turned_on() {
+    let Some(mut nes) = open_core() else { return };
+    let on = turned_on(&[PASS_3F_WITH_7]);
+    for (data, bombs, fight) in [(data(), 7, true), (&on, 6, true), (&on, 7, false), (&on, 8, false)] {
+        let what = format!("8:0x3f in with {bombs}");
+        let env = routed_env(nes, data, "darknut", "d3first_8_3fw_0", "MOVE E 16", bombs, 0);
+        assert_eq!(objective(&env).kind == ObjectiveKind::Fight, fight, "{what}: {:?}", objective(&env).kind);
+        assert!(offered(&env, ActionKind::Bomb).is_empty(), "{what}: {:?}", env.mask_rules());
+        nes = release(env);
+    }
+    let floors = |d: &Arc<GameData>| d.map.bomb_rules["d3first"].treasure_below_rooms.clone();
+    let mut today = floors(data());
+    today.insert(MapLocation::new(8, 0x3f, false), 7);
+    assert_eq!(floors(&on), today);
+}
+
 /// The Breakfast Room 4:0x32 (cap 2, floor 3: the owner lowered it from 5, Dec 2) and 7:0x2a's Aquamentus (cap 1,
 /// floor 3; the step's `bomb_reserve: 0` gives way to the floor): the Breakfast Room two weapon bombs with 8, then
 /// `bomb-cap`, two with 5 and one with 4, then at the floor (`reserve`), none at 3; Aquamentus one with 5, then
