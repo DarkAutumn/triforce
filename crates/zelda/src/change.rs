@@ -8,11 +8,12 @@ use crate::executor::{Interrupt, Machine, OptionResult};
 use crate::game::{GameView, animation_state};
 use crate::game_map::{MAZE_STEP, Maze};
 use crate::ledger::{
-    FrameLog, FutureCreditLedger, HitFrame, Prediction, Settlement, add_hit, take_hit, weapon_bit, weapon_bits,
-    weapon_slot,
+    Burn, FrameLog, FutureCreditLedger, HitFrame, MagicEnd, Prediction, Settlement, StepSwing, SwingAccount, SwingCount,
+    SwingHit, add_hit, take_hit, weapon_bit, weapon_bits, weapon_slot,
 };
 use crate::nes::Nes;
 use crate::vars::Var;
+use crate::wand::WandSwing;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -164,6 +165,12 @@ pub struct Change {
     /// What a swing's own weapons hit in its step (SWORD and BEAMS, either form; `crate::swing_check`); None for every
     /// other action.
     pub swing: Option<SwingHits>,
+    /// A swing with the wand in it that was made (`action` is SWORD, its stand-in); None for every other action, and
+    /// where the buttons made no swing.
+    pub wand: Option<WandSwing>,
+    /// The step's hits split by what pays them, in a session that counts by damage
+    /// ([`crate::Session::set_count_by_damage`]); None in any other.
+    pub count: Option<SwingCount>,
 }
 
 /// The sides of a split swing's hits (action schema 5, docs/split-swing-design.md 2.4): by time, not by place. A
@@ -312,7 +319,12 @@ impl Change {
             credit: Credit::default(),
             split: None,
             swing: None,
+            wand: option.wand,
+            count: None,
         };
+        if ledger.by_damage {
+            ledger.count_step(change.step_swing(ledger));
+        }
         let log = std::mem::take(&mut m.hits);
         if let Some(play) = option.split {
             change.split = Some(SplitSides::from_log(play, &log));
@@ -331,6 +343,9 @@ impl Change {
                 hits: log.hits.iter().filter(|h| h.weapons != 0).copied().collect(),
                 ended: log.ended,
                 magic_ends: log.magic_ends.clone(),
+                by_damage: log.by_damage,
+                made: log.made,
+                burns: log.burns.clone(),
             };
             // The bombs whose blast hurt a monster before the exit (2.0.5.1's bomb record, `crate::bomb_check`; the
             // critic's wasted bomb ignores a step that changes room).
@@ -347,6 +362,7 @@ impl Change {
             );
             change.credit.swung = std::mem::take(&mut ledger.touched);
             change.credit.settled = ledger.cut_short(&change.previous);
+            change.count = ledger.by_damage.then(|| std::mem::take(&mut ledger.count));
         } else {
             let (prev, curr) = (change.previous.clone(), change.state.clone());
             let seen = &mut change.observed;
@@ -354,11 +370,20 @@ impl Change {
                 &prev,
                 &curr,
                 &log.splits(),
+                ledger.by_damage,
                 &mut seen.enemies_hit,
                 &mut seen.enemies_stunned,
                 &mut seen.enemies_killed,
             );
             observe_newborn(&prev, &curr, &log, &mut seen.enemies_hit, &mut seen.enemies_killed);
+            // Blue Ganon's last hit fills his health again: the two states show none, the frames do.
+            if ledger.by_damage {
+                for h in log.hits.iter().filter(|h| h.kind == enemy::GANON && h.damage > 0 && !h.gone) {
+                    let hits = log.hits.iter().filter(|o| o.slot == h.slot && !o.gone);
+                    seen.enemies_hit.retain(|&(slot, _)| slot != h.slot);
+                    add_hit(&mut seen.enemies_hit, h.slot, hits.map(|o| o.damage).sum());
+                }
+            }
             for h in log.hits.iter().filter(|h| h.blast && !h.split && (h.damage > 0 || h.killed)) {
                 if !seen.blasted.contains(&h.slot) {
                     seen.blasted.push(h.slot);
@@ -384,6 +409,7 @@ impl Change {
                 &mut change.items_gained,
             );
             change.credit.swung = std::mem::take(&mut ledger.touched);
+            change.count = ledger.by_damage.then(|| std::mem::take(&mut ledger.count));
             // Settled when the weapon ends: its slot emptied on some frame of the step, or is inactive at its end.
             // Link died: the episode ends here, and nothing pending lands any more (Audit79, Dec 5: a hand's credit
             // stood when Link died before the blast); cut short, so a bomb whose slot is already empty is no spoil
@@ -411,8 +437,13 @@ impl Change {
             for weapon in LOOK_AHEAD_WEAPONS {
                 let fired = curr.animation_state(weapon) == AnimationState::Active
                     && prev.animation_state(weapon) != AnimationState::Active;
-                if look_ahead.covers(weapon) && (fired || (weapon == AnimationKind::Magic && new_shot)) {
-                    change.predict(m, &curr, weapon, ledger);
+                // A swing's own shot has its account whatever the look-ahead covers: evaluation pays as training does.
+                let account = change.swing_account(weapon, &log);
+                let seen = fired || (weapon == AnimationKind::Magic && new_shot) || account.is_some();
+                if seen && look_ahead.covers(weapon) {
+                    change.predict(m, &curr, weapon, ledger, account);
+                } else if account.is_some() {
+                    change.record(ledger, swing_prediction(weapon, weapon == AnimationKind::Magic, account));
                 }
             }
         }
@@ -420,6 +451,44 @@ impl Change {
         m.hits = log;
         m.hits.clear();
         change
+    }
+
+    /// What this step is to a ledger that counts by damage.
+    fn step_swing(&self, ledger: &FutureCreditLedger) -> StepSwing {
+        let alive = self.previous.enemies.iter().filter(|e| !(e.health == 0 && ledger.is_zeroed(e.index, e.id)));
+        let born = if self.entered_room() { &[][..] } else { &self.state.enemies[..] };
+        StepSwing {
+            swings: crate::actions::has_forms(self.action.kind),
+            wand: self.wand.is_some(),
+            monsters: alive.chain(born).map(|e| e.index).collect(),
+            heads: self.previous.enemies.iter().filter(|e| e.id == enemy::GLEEOK_NECK_HEAD).map(|e| e.index).collect(),
+            blade: self.previous.sword().units(),
+        }
+    }
+
+    /// The account of a weapon this step's own swing fired ([`SwingAccount`]), in a session that counts by damage: its
+    /// beam, its magic shot, or the fire of a magic shot that came and went inside the step (with that shot's end). None
+    /// for every other weapon, and for a shot that is over.
+    fn swing_account(&self, weapon: AnimationKind, log: &FrameLog) -> Option<(SwingAccount, Option<MagicEnd>)> {
+        let made = log.made?;
+        let curr = &self.state;
+        let (unit, end) = match (weapon, log.own_end()) {
+            (AnimationKind::Beams, _) if !made.magic && curr.animation_state(weapon) == AnimationState::Active => {
+                (self.previous.sword().units(), None)
+            }
+            (AnimationKind::Magic, None) if made.magic => (i32::from(crate::wand::Part::Shot.damage() >> 4), None),
+            (AnimationKind::Flame1 | AnimationKind::Flame2, Some(end))
+                if end.fire.is_some_and(|f| f.bit == weapon_bit(weapon_slot(weapon)) && f.burns(curr.ram())) =>
+            {
+                (i32::from(crate::wand::Part::Fire.damage() >> 4), Some(end))
+            }
+            _ => return None,
+        };
+        Some((SwingAccount { unit, from: made.from, frames: self.frames, ..SwingAccount::default() }, end))
+    }
+
+    fn record(&mut self, ledger: &mut FutureCreditLedger, prediction: Prediction) {
+        self.credit.predictions.extend(ledger.add_prediction(prediction).cloned());
     }
 
     /// This step without the credit of prediction `id` (with `entries`, without those entries of it only): what the
@@ -439,6 +508,9 @@ impl Change {
             let p = c.credit.predictions.remove(i);
             for &(slot, dmg) in &p.credited {
                 take_hit(&mut c.enemies_hit, slot, dmg);
+                if let Some(count) = c.count.as_mut().filter(|_| p.swing.is_none()) {
+                    take_hit(&mut count.others, slot, dmg);
+                }
             }
             for &slot in &p.credited_stuns {
                 unstun(&mut c.enemies_stunned, slot);
@@ -456,6 +528,9 @@ impl Change {
                 CreditEntry::Hit(slot) => {
                     let credited = p.credited.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d);
                     take_hit(&mut c.enemies_hit, slot, credited);
+                    if let Some(count) = c.count.as_mut().filter(|_| p.swing.is_none()) {
+                        take_hit(&mut count.others, slot, credited);
+                    }
                     p.credited.retain(|(s, _)| *s != slot);
                     p.enemy_hits.retain(|(s, _)| *s != slot);
                     p.kills.retain(|&s| s != slot);
@@ -568,28 +643,42 @@ impl Change {
     ///
     /// A look-ahead that can't credit anything isn't run: the prediction only follows `start`'s live enemies (and,
     /// for a boomerang or arrow, its items), so without them it is empty and changes nothing.
+    ///
+    /// `account`: the weapon is this step's own swing's ([`Change::swing_account`]).
     fn predict<N: Nes>(
         &mut self,
         m: &mut Machine<N>,
         start: &Arc<GameView>,
         weapon: AnimationKind,
         ledger: &mut FutureCreditLedger,
+        account: Option<(SwingAccount, Option<MagicEnd>)>,
     ) {
         let fetches = matches!(weapon, AnimationKind::Boomerang | AnimationKind::Arrow);
-        if start.enemies.iter().all(|e| e.is_dying()) && (!fetches || start.items.is_empty()) {
-            return;
-        }
         // A real magic shot (`crate::wand`): the fire slots are left as they are, so the book's fire takes the slot the
         // game gives it, or none with both busy (asm:SwordShot_HandleBlocked); its own drops are the shot's and that
         // fire's (`MagicEnd::owns`), and it is followed until its fire is out.
         let rod = weapon == AnimationKind::Magic && start.peek(crate::wand::ADDR_SHOT) == crate::wand::SHOT_STATE;
+        // Counting by damage, a fire is the account's of the shot that lit it, whichever step it is lit on.
+        if ledger.by_damage
+            && account.is_none()
+            && ((weapon == AnimationKind::Magic && !rod) || ledger.is_swing_fire(weapon))
+        {
+            return;
+        }
+        if start.enemies.iter().all(|e| e.is_dying()) && (!fetches || start.items.is_empty()) {
+            // What the shot meets later is still the swing's.
+            if account.is_some() {
+                self.record(ledger, swing_prediction(weapon, rod, account));
+            }
+            return;
+        }
         let saved = m.nes.snapshot();
         let rendered = m.nes.rendered();
         for var in disabled_slots(weapon).into_iter().filter(|&v| !(rod && fire_slot(v))) {
             m.nes.poke(var.addr(), 0);
         }
         let mut frame = start.frame;
-        let mut log = FrameLog::default();
+        let mut log = FrameLog { by_damage: ledger.by_damage, ..FrameLog::default() };
         let mut before = HitFrame::read(m.nes.ram());
         // Nothing more to follow, by the RAM a frame left: another room, Link dead, the weapon gone.
         let over = |ram: &[u8], log: &FrameLog| {
@@ -617,7 +706,7 @@ impl Change {
         } else {
             Arc::new(GameView::new(&m.ram_image(), frame, start.just_exited_cave, start.game_map().clone()))
         };
-        let mut prediction = Prediction { weapon: Some(weapon), rod, ..Default::default() };
+        let mut prediction = swing_prediction(weapon, rod, account);
         if matches!(weapon, AnimationKind::Bomb1 | AnimationKind::Bomb2) {
             let slot = u16::from(weapon_slot(weapon));
             let at = crate::enums::Position::new(i32::from(start.peek(0x70 + slot)), i32::from(start.peek(0x84 + slot)));
@@ -630,7 +719,14 @@ impl Change {
                 h.weapons & weapon_bits(weapon) != 0
             }
         };
+        let from = prediction.swing.as_ref().map(|account| account.from);
+        let burn = |h: &crate::ledger::FrameHit| match from {
+            Some(from) if h.weapons & weapon_bit(crate::ledger::SHOT) == 0 => log.burn(h, from),
+            _ => Burn::No,
+        };
         let (mut hits, mut stuns, mut kills, mut items) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        // The swing's hits in frame order, each the shot's or its fire's.
+        let mut parts: Vec<SwingHit> = Vec::new();
         let kind = |slot: u8| start.enemy_by_index(slot).map(|e| (e.id, e.health));
         // The monsters `observe_damage` follows (not a hazard such as Gleeok's neck base, nor a shot). A slot that split
         // in the window may hold one of the children after it (asm:Obj_FindEmptyMonsterSlot reuses the parent's): the
@@ -641,6 +737,7 @@ impl Change {
             let zeroed = kind(h.slot).is_some_and(|(id, hp)| hp == 0 && ledger.is_zeroed(h.slot, id));
             if !(h.killed && zeroed) {
                 add_hit(&mut hits, h.slot, h.damage);
+                parts.push(SwingHit { slot: h.slot, kind: h.kind, units: h.damage, burn: burn(h) });
             }
             if h.killed && !zeroed && !kills.contains(&h.slot) {
                 kills.push(h.slot);
@@ -651,10 +748,11 @@ impl Change {
         }
         // Gleeok's attached heads share slot 5's HP byte outside the object slots: the window's hits on them.
         let (mut window, mut window_kills) = (Vec::new(), Vec::new());
-        observe_damage(start, &curr, &log.splits(), &mut window, &mut Vec::new(), &mut window_kills);
+        observe_damage(start, &curr, &log.splits(), log.by_damage, &mut window, &mut Vec::new(), &mut window_kills);
         for (slot, dmg) in window {
             if kind(slot).is_some_and(|(id, _)| id == enemy::GLEEOK_NECK_HEAD) {
                 add_hit(&mut hits, slot, dmg);
+                parts.push(SwingHit { slot, kind: enemy::GLEEOK_NECK_HEAD, units: dmg, burn: Burn::No });
                 if window_kills.contains(&slot) {
                     kills.push(slot);
                 }
@@ -696,6 +794,18 @@ impl Change {
         }
         for &(slot, dmg) in &prediction.enemy_hits {
             add_hit(&mut self.enemies_hit, slot, dmg);
+            if let Some(count) = self.count.as_mut().filter(|_| prediction.swing.is_none()) {
+                add_hit(&mut count.others, slot, dmg);
+            }
+        }
+        if let Some(account) = &mut prediction.swing {
+            // What is credited of them: no more than the monster has left beside other weapons' promises.
+            let mut left = prediction.enemy_hits.clone();
+            for part in &mut parts {
+                part.units = take_hit(&mut left, part.slot, part.units);
+            }
+            parts.retain(|p| p.units > 0);
+            account.predicted = parts;
         }
         self.enemies_stunned
             .extend_from_slice(&prediction.enemy_stuns);
@@ -796,6 +906,7 @@ fn blast_victims<N: Nes>(m: &mut Machine<N>, weapon: AnimationKind) -> Vec<u8> {
     for var in disabled_slots(weapon) {
         m.nes.poke(var.addr(), 0);
     }
+    // Which slots, not how much: a kill's damage is no matter here.
     let mut log = FrameLog::default();
     let mut before = HitFrame::read(m.nes.ram());
     for frame in 1..=u64::from(LOOK_AHEAD_MAX_FRAMES) {
@@ -820,6 +931,13 @@ fn blast_victims<N: Nes>(m: &mut Machine<N>, weapon: AnimationKind) -> Vec<u8> {
         .filter(|h| h.weapons & own != 0 && (h.damage > 0 || h.killed) && !reborn(h))
         .map(|h| h.slot)
         .collect()
+}
+
+/// `weapon`'s prediction with nothing seen yet; with `account`, a swing's own shot or fire.
+fn swing_prediction(weapon: AnimationKind, rod: bool, account: Option<(SwingAccount, Option<MagicEnd>)>) -> Prediction {
+    let (swing, end) = account.unzip();
+    let end = end.flatten();
+    Prediction { weapon: Some(weapon), rod: rod || end.is_some(), end, swing, ..Prediction::default() }
 }
 
 /// A bomb or fire slot (`$10`, `$11`): where the book lights its fire.
@@ -866,6 +984,7 @@ fn observe_damage(
     prev: &GameView,
     curr: &GameView,
     splits: &[(u8, i32)],
+    by_damage: bool,
     hits: &mut Vec<(u8, i32)>,
     stuns: &mut Vec<u8>,
     kills: &mut Vec<u8>,
@@ -895,7 +1014,9 @@ fn observe_damage(
         match curr.enemy_by_index(enemy.index) {
             Some(now) => {
                 let dmg = enemy.health - now.health;
-                if dmg > 0 {
+                // A dying monster's health byte is what the killing hit left of it, not 0: by the byte's fall, a
+                // monster two weapons killed on one frame counts short ([`crate::ledger::FrameLog::by_damage`]).
+                if dmg > 0 && !(by_damage && now.is_dying()) {
                     credit(hits, dmg);
                 } else if now.is_dying() {
                     credit(hits, killed);
@@ -1014,6 +1135,7 @@ mod tests {
             clip: None,
             menu_frames,
             split: None,
+            wand: None,
         };
         Change::new(
             m,

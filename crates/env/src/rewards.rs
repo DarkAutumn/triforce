@@ -55,6 +55,12 @@ pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
 /// with a far kill already reaches the clamp).
 pub const REWARD_SPLIT_SWING_HIT: &str = "reward-split-swing-hit";
 pub const REWARD_SPLIT_SWING_SECOND: &str = "reward-split-swing-second";
+/// A swing by its damage (`reward.swing_damage`, [`crate::swing_pay`]), and what its shot and fire did beyond what the
+/// firing step was paid, or fell short of it, once they are over.
+pub const REWARD_SWING_DAMAGE: &str = "reward-swing-damage";
+pub const PENALTY_SWING_DAMAGE: &str = "penalty-swing-damage";
+pub const REWARD_SWING_SETTLED: &str = "reward-swing-settled";
+pub const PENALTY_SWING_SETTLED: &str = "penalty-swing-settled";
 
 /// The step bound (2.0.6.0, PbrsFix): no real step is paid this much, reward or penalty, so one that is holds a
 /// term gone wrong, and [`StepRewards::value`] refuses it in debug builds and in the Rust suite (`debug_assert!`:
@@ -73,7 +79,8 @@ pub const STEP_REWARD_BOUND: f64 = 100.0;
 /// clamp on a step with other penalties would not be exact); a wasted key's (its price whole whatever else the step
 /// pays); Manhandla's hands (four hands must pay more than one: the clamp paid one like four,
 /// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d); a split swing's second side (taken back whole with the predicted
-/// shot hit that made it: [`price_predictions`]).
+/// shot hit that made it: [`price_predictions`]); a swing's damage and its settlement (more damage must pay more, in a
+/// boss's room and on a step with other terms too).
 pub fn is_unclamped(name: &str) -> bool {
     matches!(
         name,
@@ -86,13 +93,17 @@ pub fn is_unclamped(name: &str) -> bool {
             | PENALTY_KEY_WASTED
             | REWARD_MANHANDLA_HAND
             | REWARD_SPLIT_SWING_SECOND
+            | REWARD_SWING_DAMAGE
+            | PENALTY_SWING_DAMAGE
+            | REWARD_SWING_SETTLED
+            | PENALTY_SWING_SETTLED
             | "reward-pbrs-movement"
             | "penalty-pbrs-movement"
     )
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 82] = [
+pub const REWARD_TERMS: [&str; 86] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -175,6 +186,10 @@ pub const REWARD_TERMS: [&str; 82] = [
     "penalty-clump-spot",
     "reward-wall-bomb-kill",
     PENALTY_HEART_VALUE_QUIT,
+    REWARD_SWING_DAMAGE,
+    PENALTY_SWING_DAMAGE,
+    REWARD_SWING_SETTLED,
+    PENALTY_SWING_SETTLED,
 ];
 
 /// A named reward (value >= 0, name `reward*`) or penalty (value <= 0, name `penalty*`).
@@ -409,6 +424,9 @@ pub fn score_step(
     if let Some(id) = critic.unpriced(c.change) {
         return Err(EnvError::State(format!("look-ahead prediction {id} settled without a price (price_predictions)")));
     }
+    if critic.swing.is_some() && c.change.count.is_none() {
+        return Err(EnvError::State("reward.swing_damage needs a session that counts by damage".into()));
+    }
     critic.critique(c, &mut rewards);
     add_heart_value(config, c, heart, &mut rewards);
     if scale != 1.0 {
@@ -529,7 +547,8 @@ pub fn price_predictions(
 ) -> Result<Vec<(u64, Price)>, EnvError> {
     let mut prices = Vec::new();
     for p in &change.credit.predictions {
-        if scale <= 0.0 {
+        // A swing's shot under `reward.swing_damage` is priced and settled by that term ([`crate::swing_pay`]).
+        if scale <= 0.0 || p.swing.is_some() {
             prices.push((p.id, Price::default()));
             continue;
         }

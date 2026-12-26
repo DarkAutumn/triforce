@@ -79,9 +79,10 @@ B and A+B alike):
   right, outside the rod's frame-0 area): wooden `$10` / `$20` / `$30` (A, B, A+B), white `$20` / `$20` / `$40`,
   magic `$40` / `$20` / `$60`, all on frame 4. The invincibility timer is tested once before the weapons
   (asm:Collision_CheckMonsterVsWeaponsAndLink), so both land. The exception: a monster inside the rod's frame-0 area
-  (facing up, the square ahead; zelda-asm `items.md` "Magic Rod and Book" gives the area) is hit by the rod on frame
-  0 and is flashing when the blade comes out on frame 4: A+B does the rod's `$20` there, where A alone does the
-  sword's damage (`the_split_window`, up then down: the monster above takes `$20` on frame 0 and nothing more).
+  (zelda-asm `items.md` "Magic Rod and Book") is hit by the rod on frame 0 and is flashing when the blade comes out on
+  frame 4: A+B does the rod's `$20` there, where A alone does the sword's damage (`the_split_window`, up then down: the
+  monster above takes `$20` on frame 0 and nothing more). That area covers 97% of the blade's facing up, and a strip
+  of it facing any other way: 25% left, 15% right, 13% down (docs/wand-swing-study.md 3.1).
 
 ### 1.2 The two presses a frame or more apart
 
@@ -121,7 +122,8 @@ frame g:
 | Monsters the wand can't hurt | the Wizzrobes (rod untested, shot and fire masked: A+B there is the sword with its beam lost), Ganon (rod untested), the Dodongos (all masked), the Darknut's front, Gohma (all but the arrow) | `wand::hurts` on `hundred` (not measured here) |
 
 So "sword and wand together" is a real option, not a default: it costs no frames and no shield, adds the rod's `$20`
-per hit and a shot and a fire where Link has no beam, and loses the beam where he has one.
+per hit and a shot and a fire where Link has no beam, and loses the beam where he has one. A monster in the rod's
+frame-0 area (1.1) loses the blade's hit instead, whichever way Link faces.
 
 ### 1.4 The sword's split: the window
 
@@ -175,10 +177,11 @@ shown; up then down the same but for the first side, below):
 | 14-15 | frame 4 | nothing | the side faced at the press |
 
 - **The rod sweeps both sides for a turn on 5-13**, two frames longer than the blade.
-- **Facing up or down the rod's frame-0 place is over Link's head** (asm:Sword_LinkToWeaponOffsetsX/Y, state 1):
+- **The rod's frame-0 place is over Link's head** (asm:Sword_LinkToWeaponOffsetsX/Y, state 1), whichever way he faces:
   facing up it hits the monster ahead on frame 0 (`the_split_window`, up then down: `$20` on frame 0 for every t);
   facing down it hits the monster *behind* Link on frame 0, before any turn (`the_split_works_off_the_grid`: the wand
-  facing down hits the monster above on frame 0).
+  facing down hits the monster above on frame 0); facing left or right it hits one above him, and the high edge of the
+  square ahead.
 - **The shot goes the way Link faces on frame 12**, so a split's shot goes the way it turned; the book's fire stands
   where the shot ends. A split whose shot is made point-blank leaves the fire one step from Link.
 
@@ -192,10 +195,11 @@ shot (`$20`) and the fire, on t = 13 only the rod.
 
 **Is it ever better than the simpler options?** Than the sword's split: yes on the horizontal axis where Link has no
 beam and both monsters take the rod (`$20` more on each side, a shot and a fire, no frame or shield cost); not on the
-side ahead when he faces up at the press (the rod's frame-0 hit spoils the blade's, a loss with the white or the
-magic sword); no at full hearts with a strong sword (the magic sword's `$40` beam becomes a `$20` magic shot) or
-against the Wizzrobes (the owner's Magic Breakfast case: nothing of the wand hurts them, so the double split there is
-the sword's split with its beam lost). Than A+B without a turn: where monsters stand on both sides. It is a choice,
+side ahead when he faces up at the press, nor for a monster ahead and 2 pixels or more higher to a side (the rod's
+frame-0 hit spoils the blade's, a loss with the white or the magic sword); no at full hearts with a strong sword (the
+magic sword's `$40` beam becomes a `$20` magic shot) or against the Wizzrobes (the owner's Magic Breakfast case:
+nothing of the wand hurts them, so the double split there is the sword's split with its beam lost). Than A+B without a
+turn: where monsters stand on both sides. It is a choice,
 like A+B.
 
 ## 2. The design (chosen)

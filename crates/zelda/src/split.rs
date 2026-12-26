@@ -24,6 +24,9 @@ pub const EARLIEST_TURN: u32 = 5;
 /// The last turn that still hits the second side: the blade's last hitting frame, and the beam made on 12 still
 /// leaves the new way.
 pub const LAST_TURN: u32 = 11;
+/// The last turn of the wand's own split: the frame its magic shot is made on, the last that still sends something the
+/// new way.
+pub const LAST_ROD_TURN: u32 = 12;
 /// The swing frame the beam (or the magic shot) is made on, in the facing of that frame.
 pub const SHOT_FRAME: u32 = 12;
 
@@ -35,14 +38,28 @@ const MODE_CAVE_SHORTCUT: u8 = 0x0C;
 /// Slot `$0D`'s state (asm:ObjState + `$0D`) and animation counter (asm:ObjAnimCounter + `$0D`).
 const SWORD_STATE: usize = 0xB9;
 const SWORD_COUNTER: usize = 0x3D0 + 0x0D;
+/// The same of slot `$12`, the wand's.
+const ROD_STATE: usize = 0xBE;
+const ROD_COUNTER: usize = 0x3D0 + 0x12;
 
 /// The sword swing's frame (0: the frame its press was read) from slot `$0D`'s state and counter, None with no swing
 /// out. The counter is loaded 5 by the wield and counted once that frame (state 1 shows on frames 0-3), then 8 for
 /// state 2 (frames 4-11), 1 each for states 3-5 (12-14) (asm:Sword_Wield, asm:Sword_UpdateSwordOrRod). The game's own
 /// clock: a lag frame advances neither.
 pub fn swing_frame(ram: &[u8]) -> Option<u32> {
-    let counter = u32::from(ram[SWORD_COUNTER]);
-    match ram[SWORD_STATE] {
+    frame_of(ram[SWORD_STATE], ram[SWORD_COUNTER])
+}
+
+/// The wand's swing frame, from slot `$12`: its states are the blade's with bit 4 and 5 set (`$31`-`$35`), its counter
+/// the same (asm:Rod_Wield, asm:Sword_UpdateSwordOrRod). None with no swing out (an arrow's states are below `$30`).
+pub fn rod_frame(ram: &[u8]) -> Option<u32> {
+    let state = ram[ROD_STATE];
+    if state & 0xF0 != 0x30 { None } else { frame_of(state & 0x0F, ram[ROD_COUNTER]) }
+}
+
+fn frame_of(state: u8, counter: u8) -> Option<u32> {
+    let counter = u32::from(counter);
+    match state {
         1 => Some(4u32.saturating_sub(counter)),
         2 => Some(12u32.saturating_sub(counter)),
         3 => Some(12),
@@ -66,13 +83,24 @@ const LINK_COUNTER: usize = 0x3D0;
 /// on swing frame 11 in 415 of its pairs, where the turn walked him 1-2 pixels: there the turn is not pressed, or comes
 /// on the last locked frame.
 pub fn turn_now(ram: &[u8], first_side_hit: bool) -> bool {
-    let Some(next) = swing_frame(ram).map(|f| f + 1) else { return false };
+    turn_at(ram, swing_frame(ram), first_side_hit, LAST_TURN)
+}
+
+/// The turn rule of a split swing with the wand in it (docs/wand-swing-study.md, section 3): with the sword it is the
+/// sword's own rule ([`turn_now`], `first_side_hit` the blade's hit: the rod's box is the blade's, and the frame
+/// after the blade's hit lets the rod hit first); the wand alone turns on [`LAST_ROD_TURN`] at the latest.
+pub fn turn_now_with_wand(ram: &[u8], sword: bool, first_side_hit: bool) -> bool {
+    if sword { turn_now(ram, first_side_hit) } else { turn_at(ram, rod_frame(ram), first_side_hit, LAST_ROD_TURN) }
+}
+
+fn turn_at(ram: &[u8], frame: Option<u32>, first_side_hit: bool, last: u32) -> bool {
+    let Some(next) = frame.map(|f| f + 1) else { return false };
     let state = ram[LINK_STATE];
     if state & 0xF0 != 0x10 || next > SHOT_FRAME {
         return false;
     }
     let last_locked = state == 0x11 && ram[LINK_COUNTER] == 1;
-    next >= LAST_TURN || last_locked || (next >= EARLIEST_TURN && first_side_hit)
+    next >= last || last_locked || (next >= EARLIEST_TURN && first_side_hit)
 }
 
 /// How far off a doorway's line (X `$78` for the N and S doors, Y `$8D` for W and E) the door still takes Link at

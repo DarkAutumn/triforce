@@ -212,6 +212,8 @@ fn step(ram: &[Ram], from: usize, to: usize, action: &str) -> Change {
         credit: Default::default(),
         split: None,
         swing: None,
+        wand: None,
+        count: None,
     }
 }
 

@@ -12,6 +12,7 @@ use crate::nes::Nes;
 use crate::rng;
 use crate::room_entry::{is_pre_entry, make_room_fresh, pending_room, randomize_spawn};
 use crate::vars::Var;
+use crate::wand::WandSwing;
 use crate::watch::Watch;
 use crate::whirlwind::Warp;
 use rand::Rng;
@@ -302,6 +303,15 @@ impl<N: Nes> Session<N> {
     /// checks and look-aheads log nothing (2.0.5.1: a rewritten visit written as a replay).
     pub fn set_input_log(&mut self, on: bool) {
         self.machine.inputs = on.then(Vec::new);
+    }
+
+    /// Counts every step by damage from now on (`on`), for a specialist whose reward pays swings by it
+    /// (`reward.swing_damage`, docs/wand-swing-study.md 5): a monster two weapons kill on one frame counts all the
+    /// health it had ([`crate::ledger::FrameLog::by_damage`]), and [`Change::count`] tells the swings' hits from the
+    /// other weapons', each swing's shot and fire followed to their end. Off (the default) counts as before.
+    pub fn set_count_by_damage(&mut self, on: bool) {
+        self.machine.hits.by_damage = on;
+        self.ledger.by_damage = on;
     }
 
     /// The controller bytes logged since the last call ([`Session::set_input_log`]); empty when not logging.
@@ -836,20 +846,22 @@ impl<N: Nes> Session<N> {
         Ok(self.finish_option(prev, action, result, on_demand))
     }
 
-    /// Swings the wand in `d` (`crate::wand`: a 100% run's item no action kind names yet; the executor's
+    /// Plays a swing with the wand in it (`crate::wand`: a 100% run's item no action kind names yet; the executor's
     /// [`crate::executor::Executor::execute_wand`]) and returns what changed, the look-ahead crediting its shot and the
     /// book's fire as it credits every weapon. Played as [`Self::act`] plays an attack the mask may not offer: as the
     /// game would (no swing where the buttons can't make one; `crate::wand::directions` is the offer). The change's
-    /// `action` is SWORD `d`, the swing's stand-in until an action kind names the wand.
-    pub fn use_wand(&mut self, d: Direction) -> Result<Change, ZeldaError> {
+    /// `action` is SWORD in the swing's direction and form, its stand-in until an action kind names the wand
+    /// ([`Change::wand`] holds the swing).
+    pub fn swing_wand(&mut self, swing: WandSwing) -> Result<Change, ZeldaError> {
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
         self.executor.ganon_lead_in = self.opening_armed(&prev);
         // The rod is a swing to a pending bomb's target (`crate::ledger::SWING_BITS`), as the sword is.
         self.unswung = self.unswung_catches(true);
-        let result = self.executor.execute_wand(&mut self.machine, d, &prev, &mut capture(total, steps))?;
-        let action = Action { kind: ActionKind::Sword, direction: d, duration: 0, form: crate::actions::Form::Plain };
+        let result = self.executor.execute_wand(&mut self.machine, swing, &prev, &mut capture(total, steps))?;
+        let form = if swing.split { crate::actions::Form::Split } else { crate::actions::Form::Plain };
+        let action = Action { kind: ActionKind::Sword, direction: swing.direction, duration: 0, form };
         Ok(self.finish_option(prev, action, result, None))
     }
 

@@ -11,7 +11,7 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
 use zcore::ZCore;
-use zelda::wand;
+use zelda::wand::{self, WandSwing};
 use zelda::{Direction, GameMap, LoadOptions, LookAhead, Session};
 
 type S = Session<ZCore>;
@@ -56,7 +56,7 @@ fn record(s: &mut S) -> Arc<Mutex<Vec<[u8; 0x800]>>> {
 /// shot's flight and the book's fire.
 fn swing_frames(s: &mut S, d: Direction, after: u32) -> (Vec<[u8; 0x800]>, (u8, u8, u8, u8)) {
     let seen = record(s);
-    s.use_wand(d).unwrap();
+    s.swing_wand(WandSwing::plain(d)).unwrap();
     s.press(0, after);
     s.set_frame_sink(None);
     let frames = seen.lock().clone();

@@ -11,6 +11,7 @@ use crate::rewards::{
     REWARD_LARGE, REWARD_MANHANDLA_HAND, REWARD_SPLIT_SWING_HIT, REWARD_SPLIT_SWING_SECOND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
+use crate::swing_pay::SwingPay;
 use std::collections::{HashMap, HashSet};
 use zelda::enums::{ActionKind, AnimationKind, AnimationState, Direction, MapLocation, enemy};
 use zelda::game::GameView;
@@ -359,6 +360,9 @@ pub struct GameplayCritic {
     pub split_one_side: f64,
     /// `reward.split_both` ([`SPLIT_BOTH`]): a two-sided split's total share of V.
     pub split_both: f64,
+    /// `reward.swing_damage` (docs/wand-swing-study.md 5; None off): swings are paid by the damage they do
+    /// ([`GameplayCritic::critique_swing`]) and by no other hit term.
+    pub swing: Option<SwingPay>,
     /// `reward-orbiter-hit` payments per room ([`ORBITER_HITS_PAID`]).
     orbiter_hits: HashMap<MapLocation, u32>,
     /// The `reward-orbiter-hit` payments a look-ahead prediction holds, by prediction id, with their room: given back
@@ -425,6 +429,7 @@ impl GameplayCritic {
             key_waste: 0.0,
             split_one_side: SPLIT_ONE_SIDE,
             split_both: SPLIT_BOTH,
+            swing: None,
             orbiter_hits: HashMap::new(),
             orbiter_predicted: HashMap::new(),
             held_potential: None,
@@ -462,6 +467,10 @@ impl GameplayCritic {
         critic.cellar_keese = config.reward.cellar_keese;
         critic.split_one_side = config.reward.split_one_side;
         critic.split_both = config.reward.split_both;
+        critic.swing = (config.reward.swing_damage > 0.0).then(|| {
+            let burn = config.reward.burn_in_reach.expect("a task that names swing_damage names burn_in_reach");
+            SwingPay::new(config.reward.swing_damage, burn)
+        });
         Ok(critic)
     }
 
@@ -481,6 +490,9 @@ impl GameplayCritic {
         self.orbiter_predicted.clear();
         self.held_potential = None;
         self.bomb_watch = [None; 2];
+        if let Some(pay) = &mut self.swing {
+            pay.clear();
+        }
     }
 
     /// Keeps what a step was paid for each look-ahead prediction it recorded
@@ -521,6 +533,7 @@ impl GameplayCritic {
         if change.gained_triforce() {
             rewards.add(Outcome::reward("reward-gained-triforce", REWARD_MAXIMUM));
         }
+        self.critique_swing(c, rewards);
         self.critique_attack(c, rewards);
         self.critique_beams(c, rewards);
         self.critique_orbiter_hit(c, rewards);
@@ -558,9 +571,25 @@ impl GameplayCritic {
         }
         self.critique_wallmaster(c, rewards);
         if change.health_lost > 0.0 {
-            // The potential's terms keep their value (2.0.3.0): halving them would break the telescoping sum.
-            rewards.scale_rewards(0.5, &["reward-gained-", "reward-pbrs-"]);
+            // The potential's terms keep their value (2.0.3.0): halving them would break the telescoping sum. So does
+            // a swing's damage: of two swings that both leave Link hurt, or one of them, the pay follows the damage.
+            rewards.scale_rewards(0.5, &["reward-gained-", "reward-pbrs-", "reward-swing-"]);
         }
+    }
+
+    /// `reward.swing_damage` ([`SwingPay`]): the step's own swing by the damage it does, in the room's combat decay as
+    /// the step begins. A slot pays nothing that no weapon can kill (Manhandla's base) or whose hit the task's switches
+    /// withhold ([`GameplayCritic::withheld`]).
+    fn critique_swing(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        let Some(mut pay) = self.swing.take() else { return };
+        let room = c.change.previous.full_location();
+        let decay = Self::decay_after(self.room_combat_counts.get(&room).copied().unwrap_or(0));
+        let base = |slot| slot == MANHANDLA_BASE_SLOT && Self::kind_of(c.change, slot) == Some(enemy::MANHANDLA);
+        let events = pay.step(c, decay, |slot| base(slot) || self.withheld(c, slot), rewards);
+        if events != 0 {
+            *self.room_combat_counts.entry(room).or_insert(0) += events;
+        }
+        self.swing = Some(pay);
     }
 
     fn critique_equipment_pickup(&mut self, c: &Critique, rewards: &mut StepRewards) {
@@ -828,12 +857,22 @@ impl GameplayCritic {
     /// the 16th, the observation's `fairy_next`): one of two or more kills in the step, or a monster that never drops
     /// ([`zelda::drops::no_drop_type`]) while one that can drop it is left (the FIGHT's targets' own test: a room of
     /// them alone has no better 16th). At 16 with a monster that can drop the fairy still in its sparkle: any kill (it
-    /// makes the count 17 before the drop is decided).
+    /// makes the count 17 before the drop is decided). In a step counted by damage the kills are the game's own count
+    /// ([`GameplayCritic::kills_counted`]), which one monster can move by 2: from 14 that is the 16th kill, from 15 it
+    /// passes it.
     fn throws_fairy(&self, c: &Critique, slot: u8, id: Option<u8>) -> bool {
         let prev = &c.change.previous;
         let kills = |&(s, damage): &(u8, i32)| prev.enemy_by_index(s).is_some_and(|e| damage >= e.health.max(1));
         if !c.change.enemies_hit.iter().any(|hit| hit.0 == slot && kills(hit)) {
             return false;
+        }
+        if c.change.count.is_some() {
+            let streak = prev.kill_streak();
+            return match streak {
+                ..=15 => streak + self.kills_counted(c) >= 17 || (streak == 15 && Self::spares_for_fairy(prev, id)),
+                16 => Self::fairy_pending(prev),
+                _ => false,
+            };
         }
         match prev.kill_streak() {
             15 => {
@@ -843,6 +882,19 @@ impl GameplayCritic {
             16 => Self::fairy_pending(prev),
             _ => false,
         }
+    }
+
+    /// The kills this step adds to the damage-free streak as the game counts them (`$627`, which counts a monster twice
+    /// when blade and rod land on one frame and each takes all its health byte holds), with those the look-ahead sees
+    /// its shots make. No fewer than the monsters its hits kill (a hit to Link in the step clears the count).
+    fn kills_counted(&self, c: &Critique) -> i32 {
+        let change = c.change;
+        let kills = |&&(s, damage): &&(u8, i32)| {
+            change.previous.enemy_by_index(s).is_some_and(|e| damage >= e.health.max(1))
+        };
+        let counted = change.state.kill_streak() - change.previous.kill_streak();
+        let predicted: usize = change.credit.predictions.iter().map(|p| p.kills.len()).sum();
+        (counted.max(0) + predicted as i32).max(change.enemies_hit.iter().filter(kills).count() as i32)
     }
 
     /// At a streak of 15, a monster of type `id` never drops while another in the room can make the 16th kill.
@@ -883,6 +935,13 @@ impl GameplayCritic {
 
     fn critique_attack(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
+        // With `reward.swing_damage` a swing's hits are that term's alone, whatever step they land on; every other
+        // weapon's pay as without it.
+        let by_damage = self.swing.is_some();
+        let credited = match &change.count {
+            Some(count) if by_damage => &count.others,
+            _ => &change.enemies_hit,
+        };
         let (prev, curr) = (&change.previous, &change.state);
         let kind = change.action.kind;
         let is_boss = |index: u8| {
@@ -904,8 +963,8 @@ impl GameplayCritic {
         // charged as a plain swing (`penalty-attack-cave`).
         let split = change
             .split_sides_hit(|slot| counts(slot) && !Self::is_child(change, slot))
-            .filter(|_| !curr.in_cave());
-        for hit in change.enemies_hit.iter().filter(|&&(slot, _)| counts(slot)) {
+            .filter(|_| !curr.in_cave() && !by_damage);
+        for hit in credited.iter().filter(|&&(slot, _)| counts(slot)) {
             if Self::is_child(change, hit.0) {
                 children += 1;
             } else if splits(hit) {
@@ -929,6 +988,7 @@ impl GameplayCritic {
             .sum();
         let hits = paid.len();
         let beam_hit = hits != 0
+            && !(by_damage && zelda::actions::has_forms(kind))
             && prev.are_beams_available()
             && curr.animation_state(AnimationKind::Beams) != AnimationState::Inactive;
         let beam_far = beam_hit
@@ -964,7 +1024,7 @@ impl GameplayCritic {
             if !curr.in_cave() {
                 let decay = self.combat_decay(curr.full_location());
                 rewards.add(Outcome::reward("reward-hit", REWARD_SMALL * decay));
-            } else {
+            } else if !rewards.contains("penalty-attack-cave") {
                 rewards.add(Outcome::penalty("penalty-attack-cave", -REWARD_MAXIMUM));
             }
         } else if !matches!(

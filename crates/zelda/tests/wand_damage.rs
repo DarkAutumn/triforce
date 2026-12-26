@@ -7,7 +7,7 @@
 //! The lab: the room is entered as the named state has it and played until its monsters are out; the clock is set
 //! (monsters that walk stand still, nothing touches Link, asm:Walker_Move, asm:Link_CheckMonsterTouch) and the monster
 //! under test is put where the weapon reaches it, Link at a place and facing, by RAM writes (test setup, as zelda-asm's
-//! own traces held a Stalfos in place); the swing itself is pressed by the executor ([`Session::use_wand`]).
+//! own traces held a Stalfos in place); the swing itself is pressed by the executor ([`Session::swing_wand`]).
 #![cfg(feature = "zcore")]
 
 mod common;
@@ -22,7 +22,7 @@ use zelda::enums::enemy;
 use zelda::ledger::{ARROW, BOMB_1, BOMB_2, FrameHit, FrameLog, HitFrame, SHOT, weapon_bit};
 use zelda::room_state::decode_room_state;
 use zelda::tiles::build_grid;
-use zelda::wand::{self, Part};
+use zelda::wand::{self, Part, WandSwing};
 use zelda::{Direction, GameMap, LoadOptions, LookAhead, Session};
 
 type S = Session<ZCore>;
@@ -204,7 +204,7 @@ fn the_shot_and_the_fire_on_each_monster() {
         // flight is a walker's move, which the clock stops).
         let vire = case.id == enemy::VIRE;
         let frames = watch(&mut s, |s| {
-            s.use_wand(Direction::N).unwrap();
+            s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
             if vire {
                 while s.state().peek(wand::ADDR_SHOT) == wand::SHOT_STATE {
                     hold(s, slot, (0x78, 0x65), 1);
@@ -282,7 +282,7 @@ fn the_swing_on_each_monster() {
             let grid = build_grid(&view, &decode_room_state(view.ram()));
             let forecast = wand::swing_meets(&view, &grid, Direction::N);
             let frames = watch(&mut s, |s| {
-                s.use_wand(Direction::N).unwrap();
+                s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
             });
             let press = press_frame(&frames) as u64;
             let hits: Vec<FrameHit> = log(&frames).hits.into_iter().filter(|h| h.slot == slot).collect();
@@ -319,7 +319,7 @@ fn the_swings_a_kill_takes() {
         let name = format!("{} {:#04x} HP {hp:#04x}", case.state, case.id);
         if case.id == enemy::VIRE && hp > Part::Swing.damage() {
             let frames = watch(&mut s, |s| {
-                s.use_wand(Direction::N).unwrap();
+                s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
                 s.nes_mut().poke(CLOCK, 0);
                 s.apply_ram(&[]);
                 s.press(0, 120);
@@ -332,7 +332,7 @@ fn the_swings_a_kill_takes() {
         let mut swings = 0;
         while s.state().enemy_by_index(slot).is_some_and(|e| e.id == case.id && !e.is_dying()) && swings < 12 {
             pin(&mut s, slot, at);
-            s.use_wand(Direction::N).unwrap();
+            s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
             hold(&mut s, slot, at, 24);
             swings += 1;
         }
@@ -350,7 +350,7 @@ fn the_fires_reach() {
         let slot = enter(&mut s, case.state, case.id, true);
         // The monster far off while the shot flies up from the room's middle to the top bound.
         set_up(&mut s, slot, (0x20, 0xA5, 0), (0x78, 0x8D, Direction::N.value()));
-        s.use_wand(Direction::N).unwrap();
+        s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
         while s.state().peek(wand::ADDR_SHOT) == wand::SHOT_STATE {
             hold(&mut s, slot, (0x20, 0xA5), 1);
         }
@@ -406,7 +406,7 @@ fn the_forecast_names_the_shots_monster_and_frame() {
         let grid = build_grid(&view, &decode_room_state(view.ram()));
         let forecast = wand::shot_meets(&view, &grid, d);
         let frames = watch(&mut s, |s| {
-            s.use_wand(d).unwrap();
+            s.swing_wand(WandSwing::plain(d)).unwrap();
             s.press(0, 90);
         });
         let press = press_frame(&frames);
@@ -424,7 +424,7 @@ fn the_forecast_names_the_shots_monster_and_frame() {
     let grid = build_grid(&view, &decode_room_state(view.ram()));
     assert_eq!(wand::shot_meets(&view, &grid, Direction::N), None, "the swing's flash lets the shot through");
     let frames = watch(&mut s, |s| {
-        s.use_wand(Direction::N).unwrap();
+        s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
         s.press(0, 60);
     });
     let end = frames.windows(2).position(|w| w[0][0xBA] == 0x80 && w[1][0xBA] == 0).expect("the shot ends") + 1;
@@ -441,7 +441,7 @@ fn the_look_ahead_credits_the_shot_and_the_fire() {
         let slot = enter(&mut s, case.state, case.id, true);
         set_up(&mut s, slot, (0x78, 0x65, 0), (0x78, 0x95, Direction::N.value()));
         let name = format!("{} {:#04x}", case.state, case.id);
-        let change = s.use_wand(Direction::N).unwrap();
+        let change = s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
         let rod: Vec<_> = change.credit.predictions.iter().filter(|p| p.rod).collect();
         assert_eq!(rod.len(), 1, "{name}: one rod prediction");
         let (id, credited) = (rod[0].id, rod[0].credited.clone());
@@ -483,7 +483,7 @@ fn shots_back_to_back_with_both_fire_slots_busy() {
             hold(&mut s, slot, away, 1);
         }
         assert!(wand::ready(s.state()));
-        s.use_wand(Direction::N).unwrap();
+        s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
         while s.state().peek(wand::ADDR_SHOT) == wand::SHOT_STATE {
             hold(&mut s, slot, away, 1);
         }
@@ -496,7 +496,7 @@ fn shots_back_to_back_with_both_fire_slots_busy() {
     let at = (0x78, 0x65);
     set_up(&mut s, slot, (at.0, at.1, 0), (0x78, 0x95, Direction::N.value()));
     let hp = s.state().peek(HP + u16::from(slot));
-    let change = s.use_wand(Direction::N).unwrap();
+    let change = s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
     let rod: Vec<_> = change.credit.predictions.iter().filter(|p| p.rod).cloned().collect();
     assert_eq!(rod.len(), 1, "the third shot's look-ahead");
     assert_eq!(rod[0].credited, vec![(slot, if hp <= 0x20 { i32::from(hp >> 4) } else { 2 })], "the shot alone");
@@ -523,7 +523,7 @@ fn the_item_screen_pauses_the_fire_and_the_ledger_waits() {
     let case = case(enemy::GIBDO);
     let slot = enter(&mut s, case.state, case.id, true);
     set_up(&mut s, slot, (0x78, 0x5D, 0), (0x78, 0x8D, Direction::N.value()));
-    let change = s.use_wand(Direction::N).unwrap();
+    let change = s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
     let rod: Vec<_> = change.credit.predictions.iter().filter(|p| p.rod).cloned().collect();
     assert_eq!(rod.len(), 1);
     let credited: i32 = rod[0].credited.iter().filter(|(sl, _)| *sl == slot).map(|(_, d)| d).sum();

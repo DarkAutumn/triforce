@@ -208,6 +208,16 @@ impl SwordKind {
             _ => SwordKind::Magic,
         }
     }
+
+    /// What the blade, and its beam, take of a monster's health, in units of `$10` (asm:Sword_DamagePoints).
+    pub const fn units(self) -> i32 {
+        match self {
+            SwordKind::None => 0,
+            SwordKind::Wood => 1,
+            SwordKind::White => 2,
+            SwordKind::Magic => 4,
+        }
+    }
 }
 
 /// Link's arrows ($659).

@@ -18,6 +18,7 @@ pub mod reward_track;
 pub mod rewards;
 pub mod specialist_env;
 pub mod start_states;
+pub mod swing_pay;
 
 pub use chain::{ChainEnv, ChainStatus, RoomRecord, Route, RunResult};
 pub use config::{ConfigError, GameData, SpecialistConfig};

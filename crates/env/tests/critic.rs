@@ -27,7 +27,7 @@ use zelda::objectives::{Objective, ObjectiveKind};
 use zelda::room::{Target, Wavefront};
 use zelda::tables::{self, RAM_SIZE};
 use zelda::enums::AnimationKind;
-use zelda::ledger::{EarlySpoil, Prediction, Settlement};
+use zelda::ledger::{Burn, EarlySpoil, Prediction, SettledSwing, Settlement, SwingAccount, SwingCount, SwingHit};
 use zelda::change::SplitSides;
 use zelda::split::SplitPlay;
 use zelda::{Action, ActionMask, Change, GameMap, GameView, MapLocation, Observed, Var};
@@ -120,6 +120,8 @@ fn step(prev: &Ram, curr: &Ram, action: &str) -> Change {
         credit: Default::default(),
         split: None,
         swing: None,
+        wand: None,
+        count: None,
     }
 }
 
@@ -3585,4 +3587,190 @@ fn cellar_keese_read_the_objective_the_step_began_with() {
     };
     assert!(pay(&treasure), "the item taken in this step");
     assert!(!pay(&exit), "the exit already the objective");
+}
+
+// --- reward.swing_damage (docs/wand-swing-study.md 5; against the game: tests/swing_damage.rs) ---
+
+const UNIT: f64 = 0.0625;
+
+/// A critic that pays swings by damage, the terms that would pay them twice off, as `SpecialistConfig` demands.
+fn by_damage() -> GameplayCritic {
+    let mut c = critic();
+    (c.beam_kill_reward, c.beam_timed_reward, c.beam_unfired_penalty) = (0.0, 0.0, 0.0);
+    c.swing = Some(env::swing_pay::SwingPay::new(UNIT, 1.0));
+    c
+}
+
+fn units(state: &GameView, hits: &[(u8, i32)]) -> Vec<SwingHit> {
+    let kind = |slot: u8| state.enemy_by_index(slot).map_or(0, |e| e.id);
+    hits.iter().map(|&(slot, units)| SwingHit { slot, kind: kind(slot), units, burn: Burn::No }).collect()
+}
+
+/// A step whose own swing landed `landed` and whose other weapons' credited hits are `others`.
+fn counted(change: Change, landed: &[(u8, i32)], others: &[(u8, i32)]) -> Change {
+    let all: Vec<(u8, i32)> = landed.iter().chain(others).copied().collect();
+    let mut change = hits(change, &all);
+    let landed = units(&change.previous, landed);
+    change.count = Some(SwingCount { landed, others: others.to_vec(), ..SwingCount::default() });
+    change
+}
+
+/// `change` fired a shot the look-ahead sees take `hits`: the account `id`.
+fn shot(mut change: Change, id: u64, hits: &[(u8, i32)]) -> Change {
+    hits.iter().for_each(|&(slot, units)| zelda::ledger::add_hit(&mut change.enemies_hit, slot, units));
+    let predicted = units(&change.previous, hits);
+    let swing = Some(SwingAccount { unit: 4, frames: change.frames, predicted, ..SwingAccount::default() });
+    change.credit.predictions.push(Prediction { id, weapon: Some(AnimationKind::Beams), swing, ..Default::default() });
+    change
+}
+
+/// The WAIT step on which account `id` is over: it took `landed`, `frames` after it was paid.
+fn over(ram: &Ram, id: u64, frames: u64, predicted: &[(u8, i32)], landed: &[(u8, i32)]) -> Change {
+    let mut change = counted(step(ram, ram, "WAIT 8"), &[], &[]);
+    let units = |hits| units(&change.previous, hits);
+    let swing = Some(SettledSwing { frames, predicted: units(predicted), landed: units(landed) });
+    change.credit.settled.push(Settlement { id, swing, ..Default::default() });
+    change
+}
+
+#[test]
+fn a_swing_is_paid_by_its_units_whatever_else_the_step_holds() {
+    let mut ram = Ram::new();
+    for (i, slot) in (1..=6).enumerate() {
+        ram.enemy(slot, enemy::STALFOS, 40 + 16 * i as u8, 100);
+    }
+    let six: Vec<(u8, i32)> = (1..=6).map(|s| (s, 4)).collect();
+    let r = critique(&mut by_damage(), &counted(step(&ram, &ram, "SWORD N"), &six, &[]));
+    assert_eq!(names(&r), ["reward-swing-damage"]);
+    assert!(approx(r.value(), UNIT * 24.0) && r.value() > REWARD_MAXIMUM, "outside the clamp: {}", r.value());
+    // A hit to Link in the step halves no part of it.
+    let mut hurt = counted(step(&ram, &ram, "SWORD N"), &six, &[]);
+    hurt.health_lost = 0.5;
+    assert!(approx(value(&critique(&mut by_damage(), &hurt), "reward-swing-damage"), UNIT * 24.0));
+    // The wand's cost and the turn's, a hit or not; a miss is charged as ever.
+    let split = zelda::wand::WandSwing { direction: zelda::Direction::N, sword: true, split: true };
+    let turned = SplitSides { play: SplitPlay { turn: Some((5, 5)) }, ..Default::default() };
+    for (landed, want, terms) in [
+        (&[(1, 4), (2, 6)][..], 9.25, &["reward-swing-damage"][..]),
+        (&[][..], -0.75, &["penalty-swing-damage", "penalty-attack-miss"][..]),
+    ] {
+        let mut change = counted(step(&ram, &ram, "SWORD N"), landed, &[]);
+        (change.wand, change.split) = (Some(split), Some(turned.clone()));
+        let r = critique(&mut by_damage(), &change);
+        assert_eq!(names(&r), terms);
+        assert!(approx(r.iter().next().unwrap().value, UNIT * want));
+    }
+}
+
+#[test]
+fn a_unit_is_worth_the_room_it_is_dealt_in() {
+    let paid = |critic: &mut GameplayCritic, ram: &Ram, kind: ObjectiveKind, slot: u8| {
+        let change = counted(step(ram, ram, "SWORD N"), &[(slot, 4)], &[]);
+        let objective = Objective { kind, ..objective(&[EAST]) };
+        critique_with(critic, &change, &objective, None, 0).value() / (UNIT * 4.0)
+    };
+    // A room of plain monsters: 1, decayed as its combat rewards are.
+    let mut plain = Ram::new();
+    plain.enemy(1, enemy::STALFOS, 40, 100);
+    let mut critic = by_damage();
+    for _ in 0..=COMBAT_DECAY_THRESHOLD {
+        assert!(approx(paid(&mut critic, &plain, ObjectiveKind::Fight, 1), 1.0));
+    }
+    assert!(approx(paid(&mut critic, &plain, ObjectiveKind::Fight, 1), 0.5));
+    // A boss's: 4 for every monster in it, never decayed, until he dies.
+    let mut boss = plain.clone();
+    boss.enemy(2, enemy::AQUAMENTUS, 100, 100);
+    let mut critic = by_damage();
+    for _ in 0..COMBAT_DECAY_THRESHOLD + 4 {
+        assert!(approx(paid(&mut critic, &boss, ObjectiveKind::Fight, 1), 4.0));
+        assert!(approx(paid(&mut critic, &boss, ObjectiveKind::Fight, 2), 4.0));
+    }
+    // Patra's: 1 in her fight; crossing her room 3, until four of the children were hit there.
+    let mut patra = Ram::new();
+    patra.enemy(1, enemy::PATRA, 100, 100).enemy(2, enemy::PATRA_CHILD1, 60, 100);
+    assert!(approx(paid(&mut by_damage(), &patra, ObjectiveKind::Fight, 2), 1.0));
+    let mut critic = by_damage();
+    let crossing: Vec<f64> = (0..5).map(|_| paid(&mut critic, &patra, ObjectiveKind::Move, 2)).collect();
+    assert!(crossing.iter().zip([3.0, 3.0, 3.0, 3.0, 1.0]).all(|(&a, b)| approx(a, b)), "{crossing:?}");
+}
+
+#[test]
+fn a_child_a_shot_never_hit_is_none_of_the_four() {
+    let mut patra = Ram::new();
+    patra.enemy(1, enemy::PATRA, 100, 100).enemy(2, enemy::PATRA_CHILD1, 60, 100).enemy(3, enemy::PATRA_CHILD1, 80, 100);
+    let crossing = Objective { kind: ObjectiveKind::Move, ..objective(&[EAST]) };
+    let mut critic = by_damage();
+    // The shot is foreseen to hit two children and hits one.
+    let foreseen = [(2, 4), (3, 4)];
+    let fired = shot(counted(step(&patra, &patra, "BEAMS N"), &[], &[]), 7, &foreseen);
+    assert!(approx(critique_with(&mut critic, &fired, &crossing, None, 0).value(), UNIT * 3.0 * 8.0));
+    let ended = over(&patra, 7, 80, &foreseen, &[(3, 4)]);
+    critique_with(&mut critic, &ended, &crossing, None, 0);
+    let paid: Vec<f64> = (0..4)
+        .map(|_| {
+            let change = counted(step(&patra, &patra, "SWORD N"), &[(2, 4)], &[]);
+            critique_with(&mut critic, &change, &crossing, None, 0).value() / (UNIT * 4.0)
+        })
+        .collect();
+    assert!(paid.iter().zip([3.0, 3.0, 3.0, 1.0]).all(|(&a, b)| approx(a, b)), "one of the four is hit: {paid:?}");
+}
+
+#[test]
+fn bodies_that_cannot_die_pay_no_swing_and_dodongo_pays_a_blade() {
+    let mut ram = Ram::new();
+    ram.enemy(5, enemy::MANHANDLA, 100, 100).enemy(1, enemy::MANHANDLA, 84, 100);
+    let r = critique(&mut by_damage(), &counted(step(&ram, &ram, "SWORD N"), &[(5, 4), (1, 1)], &[]));
+    assert!(approx(r.value(), UNIT * 4.0), "the hand alone: {}", r.value());
+    let r = critique(&mut by_damage(), &counted(step(&ram, &ram, "SWORD N"), &[(5, 4)], &[]));
+    assert!(r.is_empty(), "no pay, and no miss: {:?}", names(&r));
+    // Dodongo has 15 and one stab of a stunned one takes them all: what the blade deals.
+    let mut ram = Ram::new();
+    ram.enemy(1, enemy::DODONGO, 100, 100).set(Var::Sword, 3);
+    let r = critique(&mut by_damage(), &counted(step(&ram, &ram, "SWORD N"), &[(1, 15)], &[]));
+    assert!(approx(r.value(), UNIT * 4.0 * 4.0));
+}
+
+#[test]
+fn a_shot_is_paid_what_it_took_in_the_end() {
+    let mut ram = Ram::new();
+    ram.enemy(1, enemy::AQUAMENTUS, 100, 100);
+    let back = |frames: f64| PBRS_GAMMA.powf(-frames / 8.0);
+    for (landed, units) in [(&[][..], -4.0), (&[(1, 4)][..], 0.0), (&[(1, 6)][..], 2.0)] {
+        let mut critic = by_damage();
+        let fired = shot(counted(step(&ram, &ram, "BEAMS N"), &[(1, 4)], &[]), 7, &[(1, 4)]);
+        assert!(approx(critique(&mut critic, &fired).value(), UNIT * 4.0 * 8.0), "blade and beam");
+        // The boss died meanwhile: the shot is settled at the price it was paid by, over the frames since.
+        let r = critique(&mut critic, &over(&Ram::new(), 7, 80, &[(1, 4)], landed));
+        assert!(approx(r.value(), UNIT * 4.0 * units * back(80.0)), "{landed:?}: {}", r.value());
+        assert!(critique(&mut critic, &over(&Ram::new(), 7, 80, &[(1, 4)], landed)).is_empty(), "once");
+    }
+    let mut critic = by_damage();
+    critique(&mut critic, &shot(counted(step(&ram, &ram, "BEAMS N"), &[], &[]), 7, &[(1, 4)]));
+    let r = critique(&mut critic, &over(&ram, 7, 5000, &[(1, 4)], &[]));
+    assert!(approx(r.value(), -UNIT * 4.0 * 4.0 * back(400.0)), "no longer than the look-ahead: {}", r.value());
+}
+
+#[test]
+fn other_weapons_pay_as_without_the_term() {
+    let mut ram = Ram::new();
+    ram.enemy(1, enemy::STALFOS, 40, 100).enemy(2, enemy::STALFOS, 60, 100);
+    for action in ["ARROW N", "CANDLE N", "MOVE N 8", "WAIT 8", "BOMB N"] {
+        let change = counted(step(&ram, &ram, action), &[], &[(1, 2)]);
+        let (with, without) = (critique(&mut by_damage(), &change), critique(&mut critic(), &change));
+        assert_eq!(with.value(), without.value(), "{action}");
+        assert!(with.contains("reward-hit"), "{action}");
+    }
+    // An earlier swing's shot landing on a walking step pays nothing there: its account does.
+    let mut change = counted(step(&ram, &ram, "MOVE N 8"), &[], &[]);
+    change.enemies_hit = vec![(1, 2)];
+    assert!(critique(&mut by_damage(), &change).is_empty());
+    // A blast that lands on a swing's step beside it.
+    let r = critique(&mut by_damage(), &counted(step(&ram, &ram, "SWORD N"), &[(2, 1)], &[(1, 4)]));
+    assert_eq!(names(&r), ["reward-swing-damage", "reward-hit"]);
+    assert!(approx(r.value(), UNIT + REWARD_SMALL));
+    // In a cave a swing that hits is charged once, and pays nothing.
+    let mut cave = ram.clone();
+    cave.set(Var::Level, 0).set(Var::Mode, 11);
+    let r = critique(&mut by_damage(), &counted(step(&cave, &cave, "SWORD N"), &[(2, 1)], &[(1, 4)]));
+    assert_eq!(names(&r), ["penalty-attack-cave"]);
 }

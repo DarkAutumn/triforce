@@ -1093,7 +1093,7 @@ fn buttons_can_wand(s: &mut S, spot: &Snap, d: Direction) -> Option<u32> {
 }
 
 /// The wand (`zelda::wand`, a 100% run's item no action kind names yet) in the scan's rooms: from a sample of
-/// positions, a swing [`zelda::attack::plan_wand`] offers is made by the controller alone (`Session::use_wand`: the rod
+/// positions, a swing [`zelda::attack::plan_wand`] offers is made by the controller alone (`Session::swing_wand`: the rod
 /// faces the direction, no memory is written, Link stays in the room), and one it refuses is not; a refused swing
 /// plain buttons can make is reported (the sword's scan reports its own the same way).
 #[test]
@@ -1119,7 +1119,7 @@ fn the_wand_swings_exactly_where_the_plan_says() {
                 let sink = seen.clone();
                 s.set_frame_sink(Some(Box::new(move |n: &Poked| sink.lock().push(*n.ram()))));
                 pokes.store(0, Ordering::Relaxed);
-                s.use_wand(d).unwrap();
+                s.swing_wand(zelda::wand::WandSwing::plain(d)).unwrap();
                 let written = pokes.load(Ordering::Relaxed);
                 s.set_frame_sink(None);
                 let (struck, stayed) = (wand_seen(d, &seen.lock()), in_play(&s, room));
@@ -1173,7 +1173,7 @@ fn the_sub_screen_selects_the_wand() {
             let sink = seen.clone();
             s.set_frame_sink(Some(Box::new(move |n: &Poked| sink.lock().push(*n.ram()))));
             pokes.store(0, Ordering::Relaxed);
-            let change = s.use_wand(d).unwrap();
+            let change = s.swing_wand(zelda::wand::WandSwing::plain(d)).unwrap();
             s.set_frame_sink(None);
             let r = ram(&s);
             assert_eq!(change.menu_frames, open + steps + 59, "{name} from {from}");

@@ -1,7 +1,7 @@
 //! The wand (the magic rod, B item slot 8) and the book: the swing, the magic shot it makes, and the fire the book
 //! leaves where the shot ends (zelda-asm `items.md` "Magic Rod and Book"). A 100% run's item: no action kind offers it
 //! yet (the integration step names one); the executor plays it by buttons ([`crate::executor::Executor::execute_wand`],
-//! the press of [`crate::attack::next_wand`]), the session steps it ([`crate::session::Session::use_wand`]), the
+//! the press of [`crate::attack::next_wand`]), the session steps it ([`crate::session::Session::swing_wand`]), the
 //! look-ahead credits its shot and the book's fire to the step that swung (`crate::change`), and the ledger attributes
 //! the fire to that shot (`crate::ledger`). Arithmetic on the state here: no emulator step, nothing looked ahead.
 //!
@@ -150,6 +150,28 @@ pub fn ready(view: &GameView) -> bool {
         && view.peek(ADDR_ROD) == 0
         && view.peek(ROOM_BRIGHTENING) == 0
         && reachable
+}
+
+/// A swing with the wand in it: B alone, or A and B on one frame (`sword`), each with an optional split turn
+/// (`crate::split`), which starts facing away from `direction` and ends facing it. No action kind names one yet
+/// ([`crate::Session::swing_wand`] plays it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WandSwing {
+    pub direction: Direction,
+    pub sword: bool,
+    pub split: bool,
+}
+
+impl WandSwing {
+    /// The wand alone in `direction`, no turn.
+    pub fn plain(direction: Direction) -> WandSwing {
+        WandSwing { direction, sword: false, split: false }
+    }
+
+    /// The way Link faces as he presses.
+    pub fn pressed(self) -> Direction {
+        if self.split { self.direction.opposite() } else { self.direction }
+    }
 }
 
 /// The directions a swing can be made in by buttons from here ([`attack::plan_wand`]), when [`ready`]: the mask's

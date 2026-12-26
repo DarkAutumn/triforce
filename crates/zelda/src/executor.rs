@@ -16,6 +16,7 @@ use crate::split::SplitPlay;
 use crate::submenu;
 use crate::vars::Var;
 use crate::watch::Watch;
+use crate::wand::WandSwing;
 use crate::whirlwind::Warp;
 use std::fmt;
 
@@ -243,6 +244,8 @@ pub struct OptionResult {
     pub menu_frames: u32,
     /// A split swing's play (`crate::split`): when its press was read and when its turn landed.
     pub split: Option<crate::split::SplitPlay>,
+    /// A swing with the wand in it ([`Executor::execute_wand`]).
+    pub wand: Option<WandSwing>,
 }
 
 impl OptionResult {
@@ -260,6 +263,7 @@ struct Played {
     in_shove: bool,
     /// A split swing's play (`crate::split`).
     split: Option<SplitPlay>,
+    wand: Option<WandSwing>,
 }
 
 /// A per-frame callback (watching).
@@ -608,26 +612,26 @@ impl<S> Executor<S> {
                     }
                 }
             };
-            Played { interrupt, clip, menu_frames, in_shove, split }
+            Played { interrupt, clip, menu_frames, in_shove, split, wand: None }
         })
     }
 
-    /// Executes a wand swing in `d` from the controllable `state` (`crate::wand`: a 100% run's item no action kind
-    /// names yet) as [`Self::execute`] executes an attack: the item sub-screen to slot 8 when the wand isn't on B, the
-    /// turn and the press of [`attack::next_wand`] by the controller alone ([`Self::run_wand`]), then until Link is
+    /// Executes a swing with the wand in it from the controllable `state` (`crate::wand`: a 100% run's item no action
+    /// kind names yet) as [`Self::execute`] executes an attack: the item sub-screen to slot 8 when the wand isn't on B,
+    /// the turn and the press of [`attack::next_wand`] by the controller alone ([`Self::run_wand`]), then until Link is
     /// controllable again, with the same closing frame of no buttons.
     pub fn execute_wand<N: Nes>(
         &mut self,
         m: &mut Machine<N>,
-        d: Direction,
+        swing: WandSwing,
         state: &GameView,
         capture: &mut dyn FnMut(&Machine<N>, &Self) -> S,
     ) -> Result<OptionResult, ZeldaError> {
         self.run_option(m, state, capture, false, |this, m| {
             // Armed for a SWORD W only (`Session::act`): a wand swing consumes it as every other option does.
             this.ganon_opening = false;
-            let (interrupt, menu_frames) = this.run_wand(m, d, state);
-            Played { interrupt, clip: None, menu_frames, in_shove: false, split: None }
+            let (interrupt, menu_frames, split, swung) = this.run_wand(m, swing, state);
+            Played { interrupt, clip: None, menu_frames, in_shove: false, split, wand: swung.then_some(swing) }
         })
     }
 
@@ -649,7 +653,7 @@ impl<S> Executor<S> {
         self.blocks = Some(Vec::new());
         let result = (|| {
             self.release = latched_held(m);
-            let Played { interrupt, clip, menu_frames, in_shove, split } = play(self, m);
+            let Played { interrupt, clip, menu_frames, in_shove, split, wand } = play(self, m);
             let control_frames = (m.frame - start) as u32;
             if interrupt != Some(Interrupt::GameOver) && !is_game_over_mode(m.read(ADDR_MODE)) {
                 let transition = self.skip_uncontrollable(m, Some(location), capture)?;
@@ -684,6 +688,7 @@ impl<S> Executor<S> {
                 clip,
                 menu_frames,
                 split,
+                wand,
             })
         })();
         self.blocks = None;
@@ -1195,22 +1200,76 @@ impl<S> Executor<S> {
         (None, menu_frames, play)
     }
 
-    /// A wand swing in `d` as [`Self::run_attack`] plays a B item ([`attack::next_wand`]): slot 8 chosen on the item
-    /// sub-screen when the wand isn't on B, the turn, the press, then the swing until Link's state and the rod's slot
-    /// (`$12`) are both 0 (the swing's frame 15, the first a new swing can start on; the magic shot flies on). A swing
-    /// the buttons can't make from here presses nothing. Returns the interrupt that cut the turn short and the
-    /// sub-screen's frames.
-    fn run_wand<N: Nes>(&mut self, m: &mut Machine<N>, d: Direction, state: &GameView) -> (Option<Interrupt>, u32) {
-        let Some(turn_frames) = attack::plan_wand(state, d) else {
-            return (None, 0);
+    /// A swing with the wand in it as [`Self::run_attack`] plays a B item ([`attack::next_wand`]): slot 8 chosen on the
+    /// item sub-screen when the wand isn't on B, the turn, the press (with the sword, A and B on one frame, where both
+    /// make their swing: [`attack::next`]), then the swing until Link's state, the rod's slot (`$12`) and the sword's
+    /// are 0 (the swing's frame 15, the first a new swing can start on; the magic shot flies on), its split turn on the
+    /// way ([`crate::split::turn_now_with_wand`]). A swing the buttons can't make from here presses nothing. Returns
+    /// the interrupt that cut the turn short, the sub-screen's frames, the split's play and whether the wand swung (with
+    /// an arrow in its slot only the sword does).
+    fn run_wand<N: Nes>(
+        &mut self,
+        m: &mut Machine<N>,
+        swing: WandSwing,
+        state: &GameView,
+    ) -> (Option<Interrupt>, u32, Option<SplitPlay>, bool) {
+        let d = swing.pressed();
+        let sword = swing.sword.then(|| attack::plan(state, ActionKind::Sword, d));
+        let (Some(turn_frames), false) = (attack::plan_wand(state, d), sword == Some(None)) else {
+            return (None, 0, None, false);
         };
-        match self.select_and_turn(m, Some(crate::wand::SLOT), turn_frames, |link| attack::next_wand(d, link)) {
-            Ok((press, menu_frames)) => {
-                self.press_and_wait(m, press, usize::from(crate::wand::ADDR_ROD));
-                (None, menu_frames)
-            }
-            Err(cut) => cut,
+        // Both presses want the same way, so while one still turns the other waits for it.
+        let next = |link: &attack::Link| match attack::next_wand(d, link) {
+            attack::Next::Press(b) if swing.sword => match attack::next(ActionKind::Sword, d, link) {
+                attack::Next::Press(a) => attack::Next::Press(a | b),
+                other => other,
+            },
+            other => other,
+        };
+        let (press, menu_frames) = match self.select_and_turn(m, Some(crate::wand::SLOT), turn_frames, next) {
+            Ok(pressed) => pressed,
+            Err((interrupt, frames)) => return (interrupt, frames, None, false),
+        };
+        // An arrow holds the slot in states below `$30`, and the rod can't swing over it (asm:Rod_Wield).
+        let rod_out = |m: &Machine<N>| m.read(usize::from(crate::wand::ADDR_ROD)) & 0xF0 == 0x30;
+        let idle = |m: &Machine<N>| {
+            m.read(ADDR_LINK_STATUS) == 0 && !rod_out(m) && (!swing.sword || m.read(ADDR_SWORD_ANIMATION) == 0)
+        };
+        // In a busy room the game skips input on lag frames: a one-frame press can go unread, so the buttons are held
+        // one more frame when nothing started (holding is no new press once the game has read it).
+        self.step(m, press, 1);
+        if idle(m) {
+            self.step(m, press, 1);
         }
+        let swung = rod_out(m);
+        // The split's turn as [`Self::run_attack`]'s, its clock the wand's own (the sword's when it swings alone). The
+        // first side's hit is one of a frame the blade hits on, from 4: the wand's wind-up reaches monsters over Link's
+        // shoulder, on neither side.
+        let clock = |m: &Machine<N>| crate::split::rod_frame(m.ram()).or_else(|| crate::split::swing_frame(m.ram()));
+        let mut play = swing.split.then(SplitPlay::default);
+        let mut first_side_hit = false;
+        let blade = crate::ledger::weapon_bit(if swing.sword { crate::ledger::SWORD } else { crate::ledger::ARROW });
+        for _ in 0..MAX_ANIMATION_WAIT {
+            let mut input = 0;
+            if play.is_some_and(|p| p.turn.is_none()) {
+                first_side_hit |= clock(m).is_some_and(|f| f >= crate::split::EARLIEST_TURN - 1)
+                    && m.hits.hits.iter().any(|h| h.frame == m.frame && h.weapons & blade != 0);
+                if crate::split::turn_now_with_wand(m.ram(), swing.sword, first_side_hit) {
+                    input = direction_buttons(swing.direction);
+                }
+            }
+            self.step(m, input, 1);
+            if let Some(p) = play.as_mut()
+                && p.turn.is_none()
+                && m.read(ADDR_LINK_DIRECTION) == swing.direction.value()
+            {
+                p.turn = clock(m).map(|f| (f, m.frame));
+            }
+            if idle(m) {
+                break;
+            }
+        }
+        (None, menu_frames, play, swung)
     }
 
     /// An attack's way to its press: B item `slot` chosen on the item sub-screen first when it isn't the selected one
@@ -1268,24 +1327,6 @@ impl<S> Executor<S> {
             before = after;
         };
         press.map(|press| (press, menu_frames)).ok_or((None, menu_frames))
-    }
-
-    /// The wand's press, then its frames until Link's state and the weapon slot at `slot_addr` are both 0. In a busy
-    /// room the game skips input on lag frames: a one-frame press can go unread, so the buttons are held one more frame
-    /// when nothing started (holding is no new press once the game has read it). [`Self::run_attack`] keeps its own
-    /// copy of this wait, which also plays a split swing's turn.
-    fn press_and_wait<N: Nes>(&mut self, m: &mut Machine<N>, press: u8, slot_addr: usize) {
-        let idle = |m: &Machine<N>| m.read(ADDR_LINK_STATUS) == 0 && m.read(slot_addr) == 0;
-        self.step(m, press, 1);
-        if idle(m) {
-            self.step(m, press, 1);
-        }
-        for _ in 0..MAX_ANIMATION_WAIT {
-            self.step(m, 0, 1);
-            if idle(m) {
-                break;
-            }
-        }
     }
 
     /// One play of the recorder: the press (held a second frame when the first started nothing) and the freeze waited

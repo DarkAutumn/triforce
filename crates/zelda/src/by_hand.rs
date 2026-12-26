@@ -750,6 +750,7 @@ impl Segmenter {
             clip: None,
             menu_frames: open.menu_frames,
             split: open.split,
+            wand: None,
         };
         Played { action, result, inputs: open.inputs, reading, game_over }
     }

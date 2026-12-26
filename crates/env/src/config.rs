@@ -456,6 +456,18 @@ pub struct RewardConfig {
     /// Absent from the JSON at its default.
     #[serde(default = "split_both", skip_serializing_if = "is_split_both")]
     pub split_both: f64,
+    /// What a swing is paid for one unit (`$10`) of the health it takes, with the sword, the wand or both
+    /// ([`crate::swing_pay`], docs/wand-swing-study.md 5; 0.0625 proposed): `reward-swing-damage`, in place of
+    /// `reward-hit`, the beam's, the split's and the boss's hit terms for a swing. 0, the default, = off (absent from
+    /// the JSON). The terms that would pay a swing's hit twice must be 0 with it ([`SpecialistConfig::validated`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub swing_damage: f64,
+    /// What a burn of the book's fire on a monster the blade could have reached, from where Link stood as he fired,
+    /// costs, in hits of the weapon Link would swing (4 units with the magic sword); any other burn costs nothing. 0: a
+    /// burn pays its one unit wherever it lands. A task that names `swing_damage` must name it too (no default:
+    /// docs/wand-swing-study.md 5.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burn_in_reach: Option<f64>,
 }
 
 impl Default for RewardConfig {
@@ -492,6 +504,8 @@ impl Default for RewardConfig {
             cellar_keese: false,
             split_one_side: SPLIT_ONE_SIDE,
             split_both: SPLIT_BOTH,
+            swing_damage: 0.0,
+            burn_in_reach: None,
         }
     }
 }
@@ -1877,6 +1891,8 @@ impl SpecialistConfig {
             ("reward.frame_penalty", self.reward.frame_penalty),
             ("reward.split_one_side", self.reward.split_one_side),
             ("reward.split_both", self.reward.split_both),
+            ("reward.swing_damage", self.reward.swing_damage),
+            ("reward.burn_in_reach", self.reward.burn_in_reach.unwrap_or(0.0)),
         ] {
             if !(value >= 0.0 && value.is_finite()) {
                 return Err(fail(key, format!("must be finite and >= 0, got {value}")));
@@ -1890,6 +1906,26 @@ impl SpecialistConfig {
                     self.reward.split_both, self.reward.split_one_side
                 ),
             ));
+        }
+        // More damage always pays more only while nothing else pays a swing's hit.
+        if self.reward.swing_damage > 0.0 {
+            if self.reward.burn_in_reach.is_none() {
+                return Err(fail(
+                    "reward.burn_in_reach",
+                    "reward.swing_damage needs it named: what a burn the blade could have reached costs, in blade hits".into(),
+                ));
+            }
+            for (key, value) in [
+                ("reward.beam_kill_reward", self.reward.beam_kill_reward),
+                ("reward.beam_timed_reward", self.reward.beam_timed_reward),
+                ("reward.beam_unfired_penalty", self.reward.beam_unfired_penalty),
+                ("reward.orbiter_hit", self.reward.orbiter_hit),
+                ("reward.clump_spot.kill", self.reward.clump_spot.kill),
+            ] {
+                if value != 0.0 {
+                    return Err(fail(key, format!("reward.swing_damage pays swings by their damage alone: set 0, got {value}")));
+                }
+            }
         }
         if !(0.0..=1.0).contains(&self.reward.shaping_scale) {
             return Err(fail("reward.shaping_scale", "must be in [0, 1]".into()));
@@ -3330,6 +3366,31 @@ mod tests {
             "reward: {split_one_side: 0.6, split_both: 0.5}",
         ] {
             assert!(minimal(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
+    fn swings_by_damage_are_off_unless_named_and_pay_alone() {
+        // docs/wand-swing-study.md 5: absent from the JSON while off (the pinned task hashes); named, it loads with the
+        // terms that would pay a swing's hit twice at 0, and is refused with any of them on, or with the price of a burn
+        // left unsaid.
+        let json = minimal("").unwrap().to_json();
+        assert!(json["reward"].get("swing_damage").is_none() && json["reward"].get("burn_in_reach").is_none());
+        let alone = "beam_kill_reward: 0, beam_timed_reward: 0, beam_unfired_penalty: 0";
+        for burn in ["0", "0.5", "1"] {
+            let on = minimal(&format!("reward: {{swing_damage: 0.0625, burn_in_reach: {burn}, {alone}}}")).unwrap();
+            let again = SpecialistConfig::from_json(on.to_json(), Some(&GameMap::builtin())).unwrap();
+            assert!(again.reward == on.reward && on.reward.swing_damage == 0.0625, "{burn}");
+        }
+        for bad in [
+            "reward: {swing_damage: 0.0625, burn_in_reach: 1}".to_owned(),
+            format!("reward: {{swing_damage: 0.0625, {alone}}}"),
+            format!("reward: {{swing_damage: 0.0625, burn_in_reach: 1, {alone}, orbiter_hit: 0.5}}"),
+            format!("reward: {{swing_damage: 0.0625, burn_in_reach: 1, {alone}, clump_spot: {{kill: 0.5}}}}"),
+            format!("reward: {{swing_damage: -1, burn_in_reach: 1, {alone}}}"),
+            format!("reward: {{swing_damage: 0.0625, {alone}, burn_in_reach: .nan}}"),
+        ] {
+            assert!(minimal(&bad).is_err(), "{bad} should be rejected");
         }
     }
 

@@ -342,6 +342,8 @@ mod tests {
             credit: Default::default(),
             split: None,
             swing: None,
+            wand: None,
+            count: None,
         }
     }
 

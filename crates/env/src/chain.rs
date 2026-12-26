@@ -1814,6 +1814,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     true => Some(RewardTrack::new(config.clone(), &state, &objective).map_err(|e| e.0)?),
                     false => None,
                 };
+                self.session.set_count_by_damage(self.rewards && config.reward.swing_damage > 0.0);
                 self.current = Some(Acting {
                     name: Arc::from(key.as_str()),
                     config,
