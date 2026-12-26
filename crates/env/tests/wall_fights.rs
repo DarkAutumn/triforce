@@ -40,6 +40,9 @@ use zelda::{Action, ActionKind, Direction, GameMap, MapLocation, Var};
 type C = ChainEnv<ZCore, TfzStore>;
 
 const BOMBS: u16 = 0x658;
+/// Kills since Link was last hurt (asm:HelpDropCount, asm:WorldKillCount).
+const HELP_DROP_COUNT: u16 = 0x50;
+const WORLD_KILL_COUNT: u16 = 0x627;
 const OBJ_TYPE: u16 = 0x34F;
 const FLAG_ITEM_TAKEN: u8 = 0x10;
 const SHIPPED: &str = "    wall_fight_rooms: [{level: 1, room: '0x53'}, {level: 9, room: '0x56'}]\n";
@@ -96,6 +99,9 @@ fn chain(nes: ZCore, dir: &Path, data: &Arc<GameData>, case: Case, rewards: bool
     if let Some(bombs) = case.bombs {
         source.machine.poke(BOMBS, bombs);
     }
+    // No kills in a row: the tenth's drop would offer a bomb in the fight, whatever the wall's rule.
+    source.machine.poke(HELP_DROP_COUNT, 0);
+    source.machine.poke(WORLD_KILL_COUNT, 0);
     let path = dir.join(format!("{}.state", case.state));
     TfzStore::new().save(&path, &source).unwrap();
     let mut route = Route::load(&data.map, &data.states_dir, "d3first", None, Some(path.to_str().unwrap())).unwrap();

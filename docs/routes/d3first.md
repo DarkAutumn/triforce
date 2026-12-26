@@ -526,6 +526,26 @@ Gohma 6:0x1c (213). The explorer needed 8 attempts at 5:0x65 from E (chains 0, 2
 
 ## The states as built
 
+**2.1.0.0, Dec 26 (SecondTiming): the whole route in one walk from power on, on the console's second timing.** 269 doors
+(275 steps, both ways of every stretch) from commit `6393290a`, `LINK` with 16610 idle frames, with no segment
+start, no state set up and no network's game in it: the first walk that is one game from power on to Zelda's room.
+Installed whole; both audits clean (`entry_states audit`, `start_audit`: 270 seed states, 0 fail). What the explorer
+did not play by itself:
+
+| Where (step) | How |
+|---|---|
+| 4:0x32 (38), 5:0x05 (128), 5:0x66 (135), 7:0x49 (161), 7:0x1b (170), 7:0x1c (171) | the fight ended by the game's own deaths (the sparkle), then crossed by the explorer. The old walk had 3:0x59 and not 4:0x32 |
+| 9:0x61 from the cave (262) | the explorer with Link's hearts filled |
+| 0x21 out of the cave (193) | a script: he leaves S at X 32 to 48, where real games do (all of 120 arrivals of 2.0.6.1 enter 0x31 at X 40). The explorer had left at X 144, from where the wrap is no shortcut |
+| 0x31 N to E (194) | a script: down the W side, CLIP W, E: the wrap the owner said yes to on Dec 26. Left to itself the explorer walks across |
+| 9:0x61's block clip (251) | `r44_clip61.py`'s way, made from this walk's machine, unhurt |
+| Ganon (273) | a scripted fighter with the sword and the silver arrow, unhurt from the one heart the walk had left |
+
+0x1e (111) the explorer crossed by the wrap of itself. Link carries fewer bombs than in the walk before from Dodongo
+(2:0x0e) on, 3 instead of 7, and none into Dungeon 9's last part; keys as before. A reset draws hearts and bombs from the
+arrivals anyway. The tools: `~/zelda/research/second-timing/` (`window.sh`, one resumable window of a walk; the scripts'
+makers; the walk itself with its carried machines, `walk-d3first/`).
+
 **2.0.5.0, Dec 13-14 (NoPickup; the owner: 1:0x44 crossed, the boomerang never taken, "restart everything that
 from 1x45 and beyond")**: every door from 1:0x45 (step 76) to Zelda's room 9_32s (274), 195 doors, walked again in
 one walk from the frozen `../triforce-gen55` (no-pickup `60357934`): Walk58's walk resumed at 1x44 from its carried

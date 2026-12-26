@@ -4801,7 +4801,8 @@ use, as the plain movie it is (`tf replay to-mmo`).
 1. `Timing::default` names it: every console a process powers on is one, in training, chains, play and recordings.
 2. The power-on idle states: `python -m triforce.entry_states idle` wrote the 65 files of `power_on_v2/`.
 3. The start states: both walks anew, `d3first`'s and the 100% route's, each from power on, for the rule that a route's
-   states come from one real walk (**to do**: the installed ones are `V1`'s until the walks land). Harvested states and tracks can stay as starts: a state holds no timing.
+   states come from one real walk (`d3first`'s is done; the 100% route's is **to do**, the
+   installed one is `V1`'s). Harvested states and tracks can stay as starts: a state holds no timing.
    A state file doesn't say which console walked it; the walk's record does (`timing`; none: `V1`), a walk is not
    resumed on the other, and doors of two timings are not installed side by side.
 4. The committed goldens (`corpus/golden/`) and the pinned digests of tests that power on: written anew, once, in the
