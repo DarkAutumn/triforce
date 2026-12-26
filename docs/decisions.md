@@ -5295,3 +5295,12 @@ kept: it will come up again.
 Both together were better than either. As a reviewer the same day fable read five pieces of work (the wand's design and its code, the
 generated engine's spec, slice and whole) in 10 to 15 minutes each; every one had real faults to fix, none was sent back. The working
 rule is in AGENTS.md, "A big project gets two independent plans".
+
+## 2026-12-25 — Where the evidence doesn't decide, zcore follows Mesen
+
+The owner: "If we really cannot determine it, then use Mesen's behavior and NOT ours. Mesen is the accepted emulator for zelda
+speedrunning, so whether it's literally actually truly accurate or not, we will default to mesen's emulation as a tiebreaker. If you
+can find real evidence [...] that mesen is wrong, I'd accept a mesen difference." Real evidence: a test ROM verified on consoles, the
+chips' netlists, a console's measurement; not opinion, not another emulator. It covers the power-on phase too. The first question is
+why our record needs one empty line on Mesen 2.1.1 (`~/zelda/movie-check.md`; agent MovieCheck, with a second plan by fable). What
+changes how games play lands with the version that remakes the start states; old replays keep the old timing.
