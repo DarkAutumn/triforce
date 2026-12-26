@@ -101,24 +101,31 @@ def shard_arrays(batch: dict) -> dict:
     return arrays
 
 
+def refuse_label(joint: torch.Tensor, refused: torch.Tensor, least: float = 0.02) -> tuple[torch.Tensor, torch.Tensor]:
+    """A teacher aid's edit of its labels, the only one: ``joint`` ``[n, 352]`` log-probs (-inf where illegal),
+    ``refused`` ``[n, 352]`` bool. A row with a refused legal action gets it at -inf and the rest renormalised; a row
+    whose other actions hold ``least`` of the probability or less stays as it was (scaled up they would be noise), and
+    so does a row that refuses nothing, bit for bit. Returns (the labels, the probability taken out per row ``[n]``
+    float32: above 0 exactly where the row was edited)."""
+    out = refused & torch.isfinite(joint)
+    kept = torch.where(out, torch.full((), float('-inf')), joint.float())
+    left = torch.logsumexp(kept, dim=1, keepdim=True)
+    edit = out.any(dim=1) & (left.squeeze(1).exp() > least)
+    labels = torch.where(edit.unsqueeze(1), kept - left, joint.float()).to(joint.dtype)
+    mass = torch.where(out, joint.float().exp(), torch.zeros(())).sum(dim=1)
+    return labels, torch.where(edit, mass, torch.zeros(()))
+
+
 def spoil_label(joint: torch.Tensor, vetoed: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """The spoil aid's edit of a teacher's labels (a teacher aid, never the full model's: ``docs/spoil-aid.md``):
-    ``joint`` ``[n, 352]`` log-probs, ``vetoed`` ``[n]`` bits over ``_native.SPOIL_AID_JOINTS`` (the swings that would
-    spoil a live weapon bomb). Each row with a veto gets those joint actions at -inf and the rest renormalised; a row
-    with no other legal action (never seen: MOVE and WAIT are never vetoed) is left as it was. Returns (the labels,
-    the vetoed probability per row, 0 where nothing was vetoed)."""
+    """The spoil aid's edit of a teacher's labels (a teacher aid, never the full model's: ``docs/spoil-aid.md``),
+    ``refuse_label`` of ``vetoed`` ``[n]``: bits over ``_native.SPOIL_AID_JOINTS`` (the swings that would spoil a live
+    weapon bomb). A row with no other legal action (never seen: MOVE and WAIT are never vetoed) is left as it was."""
     joints = torch.as_tensor(_native.SPOIL_AID_JOINTS, dtype=torch.int64)
     bits = (vetoed.to(torch.int64).unsqueeze(1) >> torch.arange(len(joints))) & 1
     out = torch.zeros(joint.shape, dtype=torch.bool)
     rows, cols = torch.nonzero(bits, as_tuple=True)
     out[rows, joints[cols]] = True
-    out &= torch.isfinite(joint)
-    mass = torch.where(out, joint.float().exp(), torch.zeros(())).sum(dim=1)
-    kept = torch.where(out, torch.full((), float('-inf')), joint.float())
-    edit = out.any(dim=1) & torch.isfinite(kept).any(dim=1)
-    edited = kept - torch.logsumexp(kept, dim=1, keepdim=True)
-    labels = torch.where(edit.unsqueeze(1), edited, joint.float()).to(joint.dtype)
-    return labels, torch.where(edit, mass, torch.zeros(()))
+    return refuse_label(joint, out, least=0.0)
 
 
 def main(argv=None) -> Path:
