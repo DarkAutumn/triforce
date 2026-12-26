@@ -10,7 +10,7 @@ the stairs; pushed W from the corridor the way is straight, about 50 frames shor
 shorter trip's side; he finds the W push in 1 visit of 40 (~/zelda/research/handoff/Ox1e.md).
 
     taught_ways.py wrap HARVEST --out DIR [--jobs 8]
-    taught_ways.py push SET.jsonl [SET.jsonl ...] --out DIR [--starts 600] [--jobs 8]
+    taught_ways.py push SET.jsonl [SET.jsonl ...] --out DIR [--starts 400] [--part I/K] [--jobs 8]
     taught_ways.py demos --work WORK --name NAME --wrap DIR --out DIR [--jobs 8]
 
 **wrap**: every harvested arrival at 0x31 from N is reset exactly in ow-ghini's task and walked. Two starts an arrival,
@@ -29,15 +29,17 @@ own decisions to the last kill, and on while a drop he will take still lies, the
 visit whose script is hit, touches a Bubble or does not get out is left out, and so is one whose shorter side is not W.
 ``mined-demos.json`` says so in the two steps' rows (``taught``).
 
-**The script** plays the env's own actions: at each decision every MOVE is tried and taken back (``Env.save``,
-``Env.load``), and the one that leaves the shortest rest (frames spent and the walk still to go at 1.5 pixels a frame)
-without a hit, a Bubble's touch or a wrong push is played. Nothing is written into the machine.
+**The script** plays the env's own actions, each tried and taken back first (``Env.save``, ``Env.load``): of the MOVEs the one
+that leaves the shortest rest (frames spent and the walk still to go at 1.5 pixels a frame) without a hit; in 9x10, whose
+Bubbles stay, a search over the moves and waits for the shortest way none of them touches. Nothing is written into the
+machine.
 
 The starts are phase tracks (``env::curriculum`` "Phase starts"; ``<DIR>/<family>/<door>~phase-<kind><...>``), an input of
 a trajectories snapshot (``scripts/experiments/r40_tracks.py audit`` and ``compose --add``). Each says in ``source``
 which game or arrival it comes from and which console timing played it."""
 import argparse
 import collections
+import heapq
 import json
 import random
 import sys
@@ -48,18 +50,23 @@ from typing import Optional
 
 ROUTE = 'd3first'
 LINK_X, LINK_Y, INVINCIBLE, CURSE_LONG, CURSE = 0x70, 0x84, 0x4F0, 0x4C, 0x52E
-BLOCK_X, BLOCK_Y, BLOCK_TYPE, BLOCK_STATE = 0x7B, 0x8F, 0x35A, 0xB7      # the push block's slot, $0B
+BLOCK_X, BLOCK_Y, BLOCK_TYPE, BLOCK_STATE, BLOCK_DIR, WEST = 0x7B, 0x8F, 0x35A, 0xB7, 0xA3, 2   # the push block's slot, $0B
 ALL_DEAD, PUSHABLE = 0x34D, 0x68
 BOMBS, BOMB_MAX = 0x658, 0x67C
 STEPS = {'N': (0, -1), 'S': (0, 1), 'E': (1, 0), 'W': (-1, 0)}
 DURATIONS = (32, 16, 8, 4)
+STRIDES = [f'MOVE {d} {n}' for n in (16, 8) for d in 'NSWE'] + ['WAIT N 8', 'WAIT N 16']
+SHUFFLES = [f'MOVE {d} 4' for d in 'NSWE'] + ['MOVE W 32']
 SPEED = 1.5                             # pixels a frame
-SLACK = 3                               # frames
+SLACK = 3                               # frames a decision more is worth
+NEAR = 40                               # frames: this near its goal a search takes the short steps too
+PRESS = 16                              # frames of pressing before a push block moves
+GAMES_A_START = 1.8                     # games read for a start: E the shorter side in 1 of 7, no safe way in 1 of 3
+EXPANSIONS = 1200                       # states a search looks on from
 WRAP_FAMILY, WRAP_DOOR, WRAP_ROWS = 'ow-ghini', '0_31n', (0x75, 0x7D, 0x85, 0x8D, 0x95, 0x9D)
 OPEN_X = 0x20                           # 0x31: the trees begin a tile E of Link here, the way S is open
 PUSH_FAMILY, PUSH_DOOR, PUSH_STEP, PUSH_ROOM = 'wizzrobe', '9_10s', 256, (9, 0x10, False)
 STAIRS = (26, 4)                        # the tile the pushed block's stairs come up on
-FAR = 10 ** 6
 
 
 class Off(Exception):
@@ -230,7 +237,7 @@ def report(out: Path, name: str, summary: dict, rows: list) -> int:
     from triforce.provenance import code_commit             # pylint: disable=import-outside-toplevel
     summary = {**summary, 'commit': code_commit(), 'dropped': dict(collections.Counter(
         r['dropped'] for r in rows if 'dropped' in r).most_common())}
-    (out / name).write_text(json.dumps({**summary, 'rows': rows}, indent=1), encoding='utf-8')
+    (out / name).write_text(json.dumps({**summary, 'each': rows}, indent=1), encoding='utf-8')
     print(json.dumps(summary, indent=1))
     return 0
 
@@ -318,31 +325,66 @@ def moved(ram) -> bool:
     return ram[BLOCK_TYPE] != PUSHABLE or ram[BLOCK_STATE] != 0
 
 
-def walk(way: Way, dist: dict, to_the_block: bool) -> None:
-    """Along ``dist`` to its goal (``to_the_block``: with the block left where it is, and to within the pixels the push
-    itself takes up), or to the episode's end."""
-    def rest(ram):
-        left = tiles_left(dist, ram)
-        return None if left is None or (to_the_block and moved(ram)) else left * 8 / SPEED
-    for _ in range(80):
-        left = tiles_left(dist, way.env.state.ram)
-        if way.ended or (to_the_block and left is not None and left < 0.75):
+def search(way: Way, rest, arrived) -> None:
+    """Plays the shortest safe way to where ``arrived(ram)`` or out of the room: a search over the env's own steps (weighted
+    A*, ``rest(ram)`` the frames still to walk, None where the way may not lead), since the Bubbles left in the room have to
+    be waited out or walked round."""
+    from triforce.demos import action_indices, legal        # pylint: disable=import-outside-toplevel
+    env, begin = way.env, way.env.save()
+    zero = int(env.snapshot().total_frames)
+    # (estimate, order, path, the state its last step is played from, whether it is there)
+    heap, seen, order = [(0, 0, (), begin, False)], set(), 0
+    for _ in range(EXPANSIONS):
+        if not heap:
+            break
+        _, _, path, saved, there = heapq.heappop(heap)
+        if there:
+            env.load(begin)
+            for text in path:
+                way.play(text)
             return
-        way.step(moves('NSWE') + ['WAIT N 4', 'WAIT N 8'], rest)
-    raise Off('80 decisions and not there')
+        env.load(saved)
+        if path:
+            env.step(path[-1])
+            saved = env.save()
+        before, health, start = bytes(env.state.ram), float(env.state.health), int(env.snapshot().total_frames)
+        for text in STRIDES + (SHUFFLES if (rest(before) or 0) < NEAR else []):
+            if not legal(env.mask, action_indices(text)):
+                continue
+            _, _, terminated, truncated, info = env.step(text)
+            ram, frames, held = bytes(env.state.ram), int(env.snapshot().total_frames), float(env.state.health)
+            env.load(saved)
+            ended = terminated or truncated
+            left = rest(ram) if not ended else 0 if info.get('outcome') == 'success' else None
+            key = (ram[LINK_X] // 8, ram[LINK_Y] // 8, frames // 12, ended)
+            if left is None or hurt(before, ram, health, held) or key in seen:
+                continue
+            seen.add(key)
+            order += 1
+            # The way out's own frames hold the change of rooms: it is as long as the way to it.
+            estimate = (start if ended else frames) - zero + 1.2 * left + SLACK * (len(path) + 1)
+            heapq.heappush(heap, (estimate, order, (*path, text), saved, ended or arrived(ram)))
+    env.load(begin)
+    raise Off('no safe way found')
 
 
 def push_west(way: Way) -> None:
-    """To the corridor's side of the block, W, and on to the stairs."""
+    """To the corridor's side of the block, the push W, and on to the stairs."""
     block = Block(way.env.state.ram)
-    walk(way, field(block.tiles, block.spot('W')), True)
-    for _ in range(4):
-        way.step(['MOVE W 32', 'MOVE W 16'], lambda ram: 0 if moved(ram) else FAR)
-        if moved(way.env.state.ram):
-            break
-    else:
-        raise Off('the block did not move')
-    walk(way, field(block.after('W'), STAIRS), False)
+    to, on = field(block.tiles, block.spot('W')), field(block.after('W'), STAIRS)
+
+    def before_it(ram):
+        if moved(ram):
+            return 0 if ram[BLOCK_DIR] == WEST else None
+        left = tiles_left(to, ram)
+        return None if left is None else left * 8 / SPEED + PRESS
+
+    def after_it(ram):
+        left = tiles_left(on, ram)
+        return None if left is None else left * 8 / SPEED
+
+    search(way, before_it, moved)
+    search(way, after_it, lambda ram: False)
     if not way.success():
         raise Off(f"not out by the stairs ({way.info.get('ending')})")
 
@@ -423,8 +465,8 @@ def push(args) -> int:
             work += [(files.replay(seed), seed, a['record']['index']) for a in run_arrivals(run['rooms'])[0]
                      if a['step'] == PUSH_STEP and a['room'] == PUSH_ROOM and a['record']['outcome'] == 'exit-correct']
     random.Random(args.seed).shuffle(work)
-    # Five games in six give a start with W the shorter side (Ox1e: 240 of 277 cleared); the rest is what fails.
-    work = work[:int(args.starts * 1.35)]
+    part, parts = (int(x) for x in args.part.split('/'))
+    work = work[:int(args.starts * GAMES_A_START)][part::parts]
     done = pooled(_push, [(*w, args.out, args.seed, i % 3 == 2) for i, w in enumerate(work)], args.jobs, 'games')
     written = [r for r in done if 'written' in r]
     frames = [r['frames'] for r in written]
@@ -521,7 +563,8 @@ def main(argv=None) -> int:
     wraps, pushes, corpus = (commands.add_parser(name) for name in ('wrap', 'push', 'demos'))
     wraps.add_argument('harvest', type=Path)
     pushes.add_argument('sets', nargs='+', type=Path, metavar='SET.jsonl')
-    pushes.add_argument('--starts', type=int, default=600)
+    pushes.add_argument('--starts', type=int, default=400)
+    pushes.add_argument('--part', default='0/1', metavar='I/K', help="every K-th of the games from the I-th, a folder a part")
     corpus.add_argument('--work', required=True)
     corpus.add_argument('--name', required=True)
     corpus.add_argument('--wrap', required=True, type=Path)

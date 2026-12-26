@@ -1356,8 +1356,8 @@ the hole (4,639 visits; the 8 games that ended there are deaths, no bomb laid in
 
 The games hardly show either (2.0.6.1's network wraps in 0 of 1,000 visits to 0x31; 2.0.6.0 pushed 9x10's block W in 1 of 40), so
 `scripts/taught_ways.py` plays them with the env's own actions, from real games' machines, and writes both starts and
-demonstrations. Each decision tries every MOVE and takes the one that leaves the shortest rest without a hit or a Bubble's
-touch; nothing is written into the machine.
+demonstrations: at each decision the MOVE that leaves the shortest rest without a hit, in 9x10 a search for the shortest way
+its Bubbles don't touch. Nothing is written into the machine.
 
 - **`wrap HARVEST`**: from every harvested arrival at 0x31 from N, S along the W side, W to the edge, CLIP W, out E. Two
   starts an arrival (phase kind `wrap`): on the way S, and at the W edge on a row that offers the clip. The whole way is
