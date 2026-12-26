@@ -97,6 +97,7 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
                     for p in task.resolve_start_states(str(REPO_STATES_DIR))})
     path = tmp_path / 'chain_hp.d3first.json'
     monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
+    (tmp_path / 'entry_rule.d3first.json').write_text('{}')      # the reset rule is there (check_route_tables)
     # A table of the old format (Teach61's, hearts by room): no table of GENERATION_MODEL's arrivals.
     path.write_text(json.dumps({'7:0x1b': [2.0] * _native.MIN_CHAIN_SAMPLES}))
     with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.8 of its seed resets.*"
