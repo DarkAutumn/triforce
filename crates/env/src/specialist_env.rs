@@ -679,6 +679,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         &self.session
     }
 
+    /// The session and the current state's objective, for a trial judged toward it ([`Session::trial_toward`]).
+    pub fn session_and_objective(&mut self) -> (&mut Session<N>, Option<&zelda::objectives::Objective>) {
+        (&mut self.session, self.attached.as_ref().map(|a| &a.objective))
+    }
+
     /// The pre-entry snapshot of the last room entry (`Session::last_pre_entry`) with the item counts the run really
     /// carried: the grants taken back on leaving the previous room are not in it (F148). Save this, not the raw one.
     pub fn last_pre_entry(&self) -> Option<SessionSnapshot<N::State>> {

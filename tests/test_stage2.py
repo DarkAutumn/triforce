@@ -175,10 +175,12 @@ def test_imitation_trains_the_hit_head_in_the_same_pass(distill, tmp_path, monke
     assert second['init']['sha1'] == registry.checkpoint_sha1(run)
 
 
-def test_the_rows_the_spoil_aid_edited_weigh_more_in_the_policy_term(distill, tmp_path, monkeypatch):
+@pytest.mark.parametrize('column, dtype', [('spoil_vetoed', np.int32), ('hit_mass', np.float16)])
+def test_the_rows_an_aid_edited_weigh_more_in_the_policy_term(distill, tmp_path, monkeypatch, column, dtype):
     monkeypatch.setenv('TRIFORCE_MODELS_DIR', str(tmp_path / 'models'))
     monkeypatch.delenv('TRIFORCE_TEAM', raising=False)
     _recording(tmp_path / 'data', 'zol@d3first', 2, 2, True, 1)
+    _recording(tmp_path / 'more', 'zol@d3first', 1, 2, True, 2)      # made without the aid: none of its rows edited
     distill.build_cache([str(tmp_path / 'data')], tmp_path / 'plain')
     with pytest.raises(SystemExit, match='no row to train on was edited'):
         distill.train(_args(tmp_path / 'plain', epochs=1, edited_weight=10.0))
@@ -186,11 +188,12 @@ def test_the_rows_the_spoil_aid_edited_weigh_more_in_the_policy_term(distill, tm
     label = torch.log_softmax(8.0 * torch.nn.functional.one_hot(torch.tensor(5), 352).float(), -1).numpy()
     for path in (tmp_path / 'data').glob('*/*/shard-*.npz'):
         arrays = dict(np.load(path))
-        arrays['spoil_vetoed'] = (np.arange(len(arrays['teacher_joint'])) % 32 == 0).astype(np.int32)
+        arrays[column] = (np.arange(len(arrays['teacher_joint'])) % 32 == 0).astype(dtype)
         arrays['teacher_joint'][::32] = label
         np.savez_compressed(path, **arrays)
-    distill.build_cache([str(tmp_path / 'data')], tmp_path / 'aided')
+    distill.build_cache([str(tmp_path / 'data'), str(tmp_path / 'more')], tmp_path / 'aided')
     data = distill.Data(tmp_path / 'aided')
+    assert not data.edited[data.data == data.meta['data'].index('more')].any() and data.edited.sum() == 4 * 512 * 2 // 64
     rows = np.flatnonzero(~data.held)
     weights = distill.edited_weights(data, rows, 30.0)
     assert weights[rows].mean() == pytest.approx(1.0) and weights[0] / weights[1] == pytest.approx(30.0)

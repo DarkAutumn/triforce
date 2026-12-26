@@ -21,24 +21,33 @@ probability 0 in ``teacher_joint`` (the rest renormalised) and, the teacher acti
 ``spoil_vetoed`` (int32 bits over ``_native.SPOIL_AID_JOINTS``, 0: the row untouched), ``spoil_mass`` (float16, the
 teacher's probability taken out), ``spoil_left`` (float16, its probability on swings left unjudged: they are judged
 likeliest first until under 0.02) and ``spoil_replaced`` (bool, the actor's draw was swapped); ``dataset.json`` says
-``spoil_aid`` ('act' or 'label')."""
+``spoil_aid`` ('act' or 'label'). ``--hit-aid`` (the hit aid, another teacher aid: docs/rust-actor.md "The hit aid",
+"In a recording"): the actions that cost a hit get probability 0 in ``teacher_joint`` where the visit ended well
+(``hit_label``) and, the teacher acting, are not drawn; every shard has ``hit_refused`` and ``hit_wrong`` (uint8
+``[n, 44]``: the 352 joint actions' bits, ``np.packbits``: refused; out of the room by a wrong way), ``hit_mass``
+(float16, the teacher's probability taken out, 0: the row untouched), ``hit_left`` (float16, its probability on actions
+not judged), ``hit_replaced`` (bool, the actor's draw was swapped) and ``visit_won`` (bool); ``dataset.json`` says
+``hit_aid``."""
 
 import argparse
 import json
 import os
 import sys
+from collections import deque
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from .. import _native, registry
+from .. import _native, registry, store
 from ..events import progress_job
 from ..jobs import announce, work
 from ..nets.serve import flag
 from .collect import MultiCollector, Teachers, data_options, parse_families, teacher_paths
 from .health import Unhealthy, check_allowed, check_teachers
 
+HIT_AID = 'hits:16:4:0.25:8:16'      # the sweep's pick, T1's setting (Dec 26)
+HIT_PLAIN = ('7x0d', '7x2a')         # T1: hardly fewer touches (Wallmaster), 15% and 8% slower
 OVERLAP_ENV = 'TRIFORCE_RECORD_OVERLAP'     # '0': each shard labelled and written before the next rollout starts
 
 
@@ -72,7 +81,32 @@ def parse_args(argv=None):
                         help="the spoil aid, a teacher aid (docs/spoil-aid.md): with a live weapon bomb the swings "
                              "that would spoil it are taken out of the teacher's labels (and, the teacher acting, out "
                              "of its draws); each shard marks the rows it edited")
+    hit_aid_arguments(parser)
     return parser.parse_args(argv)
+
+
+def hit_aid_arguments(parser):
+    """``--hit-aid`` and ``--hit-aid-plain``, this recorder's and stage 2's."""
+    parser.add_argument('--hit-aid', nargs='?', const=HIT_AID, default=None, metavar='hits:K:S:R:A:N',
+                        help="the hit aid, a teacher aid (docs/rust-actor.md \"In a recording\"; bare: "
+                             f"{HIT_AID}): the actions that cost a hit are taken out of the teacher's labels in visits "
+                             "that end well and, the teacher acting, out of its draws")
+    parser.add_argument('--hit-aid-plain', nargs='*', default=list(HIT_PLAIN), metavar='ROOM',
+                        help=f"rooms the hit aid leaves alone (default {' '.join(HIT_PLAIN)})")
+
+
+def hit_options(args) -> dict | None:
+    """``MultiCollector``'s ``hit_aid`` of ``hit_aid_arguments``' options; None: off."""
+    if args.hit_aid is None:
+        return None
+    if not args.hit_aid.startswith('hits:'):
+        raise SystemExit(f"--hit-aid {args.hit_aid}: hits:K:S:R:A:N")
+    try:
+        registry.parse_act(f'sample+{args.hit_aid}')
+    except ValueError as error:
+        raise SystemExit(f"--hit-aid: {error}") from None
+    rooms = [store.parse_room(room).split('x') for room in args.hit_aid_plain]
+    return {'aid': args.hit_aid, 'plain': [(int(level), int(room, 16), False) for level, room in rooms]}
 
 
 def shard_arrays(batch: dict) -> dict:
@@ -82,7 +116,8 @@ def shard_arrays(batch: dict) -> dict:
     ``scripts/experiments/r36_merge_record.py`` writes its shards with it too (stage 2: one recording carries the
     teachers' labels and the hit labels). With the spoil aid (a teacher aid: ``spoil_label``) the teacher's labels
     are the aided ones, and ``spoil_vetoed``, ``spoil_mass``, ``spoil_left`` and ``spoil_replaced`` say which rows
-    were edited and how much of the swings' probability was left unjudged."""
+    were edited and how much of the swings' probability was left unjudged. With the hit aid (``hit_label``, after it)
+    the batch is one of ``settled``'s."""
     arrays = {f'obs/{k}': v.numpy() for k, v in batch['obs'].items()}
     joint = batch['teacher_joint']
     if 'spoil_vetoed' in batch:
@@ -90,6 +125,14 @@ def shard_arrays(batch: dict) -> dict:
         arrays.update(spoil_vetoed=batch['spoil_vetoed'].numpy().astype(np.int32),
                       spoil_mass=mass.numpy().astype(np.float16), spoil_replaced=batch['spoil_replaced'].numpy(),
                       spoil_left=batch['spoil_left'].numpy().astype(np.float16))
+    if 'hit_refused' in batch:
+        judged = batch['hit_judged']
+        left = torch.where(judged, 0.0, joint.float().exp()).sum(dim=1)
+        joint, mass = hit_label(joint, batch['hit_refused'], batch['hit_wrong'], batch['visit_won'])
+        arrays.update(hit_mass=mass.numpy().astype(np.float16), hit_left=left.numpy().astype(np.float16),
+                      hit_replaced=batch['hit_replaced'].numpy(), visit_won=batch['visit_won'].numpy(),
+                      hit_refused=np.packbits(batch['hit_refused'].numpy(), axis=1),
+                      hit_wrong=np.packbits(batch['hit_wrong'].numpy(), axis=1))
     arrays.update(action_mask=batch['masks'].numpy(), action=batch['actions'].numpy(),
                   teacher_joint=joint.numpy(), teacher_value=batch['teacher_value'].numpy(),
                   family=batch['family'].numpy(), health_lost=batch['health_lost'].numpy(),
@@ -128,8 +171,38 @@ def spoil_label(joint: torch.Tensor, vetoed: torch.Tensor) -> tuple[torch.Tensor
     return refuse_label(joint, out, least=0.0)
 
 
+def hit_label(joint: torch.Tensor, refused: torch.Tensor, wrong: torch.Tensor,
+              won: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The hit aid's edit of a teacher's labels (``refuse_label``): ``refused`` and ``wrong`` ``[n, 352]`` bool, ``won``
+    ``[n]`` bool. A row is edited only in a visit that ended well and where an action was refused, and then every way
+    out of the room but the objective's goes too: scaling up what is left must not feed a wrong door (T1: the aid's
+    lost runs were wrong exits after a run of refusals beside one)."""
+    edits = won & (refused & torch.isfinite(joint)).any(dim=1)
+    return refuse_label(joint, (refused | wrong) & edits.unsqueeze(1))
+
+
+def settled(shards):
+    """``rollout_shards``' pairs under the hit aid, each held back until every visit in it has ended, with
+    ``visit_won`` ``[n]`` (the visit ended in success) in the batch. A visit still open when the recording ends
+    hasn't."""
+    waiting, won = deque(), {}
+
+    def done(batch, episodes):
+        batch['visit_won'] = torch.tensor([won.get(job, False) for job in batch['job'].tolist()], dtype=torch.bool)
+        return batch, episodes
+
+    for batch, episodes in shards:
+        won.update({e['job']: e['info']['outcome'] == 'success' for e in episodes})
+        waiting.append((batch, episodes))
+        while waiting and all(job in won for job in waiting[0][0]['job'].unique().tolist()):
+            yield done(*waiting.popleft())
+    while waiting:
+        yield done(*waiting.popleft())
+
+
 def main(argv=None) -> Path:
     args = parse_args(argv)
+    hit_aid = hit_options(args)
     from ..nets.serve import learner_process  # pylint: disable=import-outside-toplevel
     # Its labelling uses the GPU beside the actors' server: graphs captured at a network's first batch, while nothing
     # else uses the GPU, replayed from then on (as the lab trainer; Perf56). ``TRIFORCE_SERVE_GRAPHS=0``: eager.
@@ -163,15 +236,17 @@ def main(argv=None) -> Path:
         from .train import parse_try_others  # pylint: disable=import-outside-toplevel
         collector = MultiCollector(families, out / 'run', args.steps_per_env, 0.99, 0.95, seed=args.seed,
                                    states_dir=args.states_dir, teachers=teachers, actor=args.actor,
-                                   tried=parse_try_others(args.try_others), spoil_aid=args.spoil_aid)
+                                   tried=parse_try_others(args.try_others), spoil_aid=args.spoil_aid,
+                                   hit_aid=hit_aid)
         (out / 'dataset.json').write_text(json.dumps({
             'families': keys, 'actor': args.actor, 'student': args.student, 'teachers': teachers.paths,
             'teacher_health': health, 'try_others': args.try_others, 'state_route': args.state_route,
-            'spoil_aid': collector.spoil_aid,
+            'spoil_aid': collector.spoil_aid, 'hit_aid': collector.hit_aid,
             'envs': collector.shares, 'steps_per_env': args.steps_per_env, 'seed': args.seed}, indent=2),
             encoding='utf-8')
         try:
-            for shard, (batch, _) in enumerate(rollout_shards(collector, student, args.device, args.rollouts)):
+            shards = rollout_shards(collector, student, args.device, args.rollouts)
+            for shard, (batch, _) in enumerate(settled(shards) if hit_aid else shards):
                 np.savez_compressed(out / f'shard-{shard:04d}.npz', **shard_arrays(batch))
                 print(f"[record] shard {shard}: {batch['masks'].shape[0]} rows", flush=True)
                 progress.update(progress.done + batch['masks'].shape[0])

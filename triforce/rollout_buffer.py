@@ -28,6 +28,9 @@ Layout (``n`` envs, ``T`` steps per env; index ``T`` holds the observation to re
   would spoil a live weapon bomb, the swings judged; 0 where nothing was), ``spoil_replaced`` bool ``[n, T]`` (the
   actor's draw was swapped), ``spoil_frames`` int64 ``[n, T]`` (what the windows emulated) and ``spoil_left``
   float32 ``[n, T]`` (the policy's probability on swings left unjudged, under 0.02 a row).
+- With ``hit`` (the hit aid, a teacher aid: docs/rust-actor.md "The hit aid"; ``EnvPool.rollout(hit_aid=...)``):
+  ``hit_judged``, ``hit_refused`` and ``hit_wrong`` bool ``[n, T, 352]`` (the joint actions judged, refused, and those
+  that left the room by a wrong way), ``hit_replaced`` bool and ``hit_frames`` int64 ``[n, T]``.
 - A recurrent network's sequences (``recompute_sequence``): ``chunk_states`` ``[n, T / L, *state]``, the learner's
   state at the start of every ``L`` decisions (``chunk_length``), for truncated back-propagation through time.
 - The lean update's copy (``triforce.lean``): ``card``, what ``upload`` put on the device: ``obs`` (the flat rows of the
@@ -135,10 +138,10 @@ class RolloutBuffer:
     # pylint: disable=too-many-instance-attributes
 
     def __init__(self, memory_length: int, n_envs: int, observation_space, gamma: float, lam: float,
-                 search: bool = False, tried: int = 0, spoil: bool = False, pinned: bool = False):
+                 search: bool = False, tried: int = 0, spoil: bool = False, pinned: bool = False, hit: bool = False):
         """``observation_space``: a ``spaces.Dict``, or a pool's ``obs_spec`` (key → ``{'shape', 'dtype'}``).
         ``search``: also keep the search's ``search_mask`` and ``search_policy``; ``tried``: candidates a decision
-        of ``EnvPool.rollout(tried=...)``; ``spoil``: keep the spoil aid's verdicts (``spoil_aid=...``); ``pinned``:
+        of ``EnvPool.rollout(tried=...)``; ``spoil``: keep the spoil aid's verdicts (``spoil_aid=...``), ``hit``: the hit aid's (``hit_aid=...``); ``pinned``:
         what ``upload`` copies lies in page-locked memory (needs the GPU)."""
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.memory_length = memory_length
@@ -191,6 +194,12 @@ class RolloutBuffer:
         self.spoil_replaced = torch.zeros(n_envs, memory_length, dtype=torch.bool) if spoil else None
         self.spoil_frames = torch.zeros(n_envs, memory_length, dtype=torch.int64) if spoil else None
         self.spoil_left = torch.zeros(n_envs, memory_length, dtype=torch.float32) if spoil else None
+        self.hit = hit
+        self.hit_judged = torch.zeros(n_envs, memory_length, JOINT_SIZE, dtype=torch.bool) if hit else None
+        self.hit_refused = torch.zeros(n_envs, memory_length, JOINT_SIZE, dtype=torch.bool) if hit else None
+        self.hit_wrong = torch.zeros(n_envs, memory_length, JOINT_SIZE, dtype=torch.bool) if hit else None
+        self.hit_replaced = torch.zeros(n_envs, memory_length, dtype=torch.bool) if hit else None
+        self.hit_frames = torch.zeros(n_envs, memory_length, dtype=torch.int64) if hit else None
         self.chunk_states: Optional[torch.Tensor] = None
         self.chunk_length = 0
 
@@ -220,6 +229,10 @@ class RolloutBuffer:
             views.update(spoil_vetoed=self.spoil_vetoed.numpy(), spoil_judged=self.spoil_judged.numpy(),
                          spoil_replaced=self.spoil_replaced.numpy(), spoil_frames=self.spoil_frames.numpy(),
                          spoil_left=self.spoil_left.numpy())
+        if self.hit:
+            views.update(hit_judged=self.hit_judged.numpy(), hit_refused=self.hit_refused.numpy(),
+                         hit_wrong=self.hit_wrong.numpy(), hit_replaced=self.hit_replaced.numpy(),
+                         hit_frames=self.hit_frames.numpy())
         if self.search_mask is not None:
             views['search_mask'] = self.search_mask.numpy()
             views['search_policy'] = self.search_policy.numpy()
@@ -377,6 +390,12 @@ class RolloutBuffer:
             batch['spoil_replaced'] = self.spoil_replaced.reshape(-1).to(device)
             batch['spoil_frames'] = self.spoil_frames.reshape(-1).to(device)
             batch['spoil_left'] = self.spoil_left.reshape(-1).to(device)
+        if self.hit:
+            for name in ('hit_judged', 'hit_refused', 'hit_wrong'):
+                batch[name] = getattr(self, name).reshape(-1, JOINT_SIZE).to(device)
+            batch['hit_replaced'] = self.hit_replaced.reshape(-1).to(device)
+            batch['hit_frames'] = self.hit_frames.reshape(-1).to(device)
+            batch['job'] = self.jobs.reshape(-1).to(device)
         if self.chunk_states is not None:
             batch['chunk_states'] = self.chunk_states.reshape(-1, *self.chunk_states.shape[2:]).to(device)
             batch['starts'] = self.dones[:, :length].reshape(-1).bool().to(device)

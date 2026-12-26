@@ -217,6 +217,23 @@ the spoil aid vetoes is no alternative. The visits' `decisions.foresight` say wh
 refuses it (`runner.Policies.modes`, and the chain env itself), and `eval-batch` allows it in `--evaluate` / `--acts`
 only with `--teacher-aid`.
 
+**In a recording** (`pool::hit_aid`, `EnvPool.rollout(hit_aid=...)`; `lab.record` and stage 2's recorder, `--hit-aid`, off by
+default) the aid edits the teacher's labels as the spoil aid does (`docs/spoil-aid.md`), so that a student can learn it:
+
+- **Every decision's likeliest actions are judged** (the teacher's own, also where a student acts) until the ones left
+  hold under 2% of what the label may keep. The refused get probability 0 and the rest is scaled up
+  (`lab.record.refuse_label`; a row whose other actions held 2% or less stays the teacher's own). The teacher acting, a
+  refused draw is replaced as in a play; a student's play is left alone.
+- **Only visits that ended in success teach** (`lab.record.settled`, `hit_label`): the rows of the others keep the
+  teacher's own label, and so do those of a visit still open at the recording's end.
+- **An edit feeds no wrong door.** In an edited row every action that leaves the room otherwise than by the objective's
+  exit (`zelda::objectives::leaves_wrongly`) gets probability 0 too, unlikely ones tried for it once.
+- **Silent as in a play:** after N refused draws without progress, counted from the rollout's start at the earliest.
+- **Rooms left plain** (`--hit-aid-plain`): 7x0d and 7x2a, where it made the teachers slower and hardly spared a hit.
+- **Count before training on it:** `meta.json`'s `visits` (every recording's: door, ending, visits) and `hit_aid.doors`
+  (rows, refused, edited, the probability of a wrong way out before and after). A door whose visits end in `exit-wrong` more
+  often than in a recording without the aid is recorded without it.
+
 **The stall signal of `escape` and `relax`** is the env's linger count (`zelda::linger`,
 `LingerTracker::tail_steps`): steps since the last hit, kill, pickup, heal, room change or new best approach to the
 objective on a frozen wavefront, the same count the `no-room-progress` ending and the chain's stall check read. The

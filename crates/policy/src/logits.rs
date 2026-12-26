@@ -145,6 +145,12 @@ impl Heads {
         s.joint[self.joint_index(action)]
     }
 
+    /// Every legal joint action with its log-prob at the decision [`Heads::act`] last ran on with `s`.
+    pub fn last_legal(self, s: &LogitScratch) -> impl Iterator<Item = ([usize; 3], f32)> {
+        let legal = s.joint.iter().enumerate().filter(|(_, lp)| lp.is_finite());
+        legal.map(move |(i, &lp)| (self.joint_action(i), lp))
+    }
+
     /// `action` at the decision [`Heads::act`] last ran on with `s`: its joint index, its log-prob and its rank among
     /// the joint actions by log-prob (0: the likeliest).
     pub fn last_rank(&self, s: &LogitScratch, action: [usize; 3]) -> (usize, f32, usize) {

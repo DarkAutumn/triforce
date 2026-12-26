@@ -1,0 +1,81 @@
+"""The hit aid in a recording, a teacher aid (docs/rust-actor.md "In a recording"): which rows its labels are edited in, the
+verdicts held back until a visit's end is known, and a student's play that it leaves alone."""
+
+import json
+
+import pytest
+import torch
+
+from triforce import _native
+from triforce.lab.record import hit_label, settled
+from triforce.rollout_buffer import RolloutBuffer
+
+from .conftest import REPO_STATES_DIR, require_state
+from .networks import random_network
+
+NEVER = float('-inf')
+
+
+def test_only_a_visit_that_ended_well_teaches_and_no_wrong_door_is_fed():
+    joint = torch.tensor([[0.5, 0.3, 0.15, 0.05]]).log().repeat(5, 1)
+    refused = torch.tensor([[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [1, 1, 1, 0]], dtype=torch.bool)
+    wrong = torch.tensor([[0, 0, 1, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], dtype=torch.bool)
+    labels, mass = hit_label(joint, refused, wrong, torch.tensor([True, False, True, True, True]))
+    assert labels[0].exp().tolist() == pytest.approx([0, 0.3 / 0.35, 0, 0.05 / 0.35])
+    assert labels[2].exp().tolist() == pytest.approx([0, 0.6, 0.3, 0.1])
+    for row in (1, 3, 4):       # a lost visit; nothing refused; nothing left but a wrong door
+        assert torch.equal(labels[row], joint[row]) and mass[row] == 0
+    assert mass[[0, 2]].tolist() == pytest.approx([0.65, 0.5])
+
+
+def test_a_shard_waits_for_the_end_of_its_visits():
+    def shard(jobs, ended):
+        return {'job': torch.tensor(jobs)}, [{'job': j, 'info': {'outcome': o}} for j, o in ended]
+    given = [shard([1, 1, 2], [(1, 'success')]), shard([2, 2, 3], []),
+             shard([2, 3, 4], [(2, 'soft-failure'), (3, 'success')])]
+    taken = []
+
+    def shards():
+        for one in given:
+            taken.append(len(taken))
+            yield one
+    out = settled(shards())
+    first, events = next(out)
+    assert len(taken) == 3, "visit 2 is open until the third shard"
+    assert first['visit_won'].tolist() == [True, True, False] and events[0]['job'] == 1
+    assert [batch['visit_won'].tolist() for batch, _ in out] == [[False, False, True], [False, True, False]]
+
+
+def _rollout(tmp_path, name, aid=None, steps=64):
+    require_state('3_5bs_0')
+    config = _native.SpecialistConfig.load('darknut').replace(state_routes=['d2first'], start_states=['3_5bs_0'],
+                                                              max_steps=60)
+    task = _native.TrainTask(config, str(tmp_path / name), states_dir=str(REPO_STATES_DIR))
+    with _native.EnvPool(task, num_envs=2, threads=2, seed=1) as pool:
+        buffer = RolloutBuffer(steps, 2, pool.obs_spec, 0.99, 0.95, hit=aid is not None)
+        extra = {} if aid is None else {'hit_aid': aid}
+        pool.rollout([random_network(7).to_native()], steps, buffer.rollout_buffers(), **extra)
+    return buffer
+
+
+def test_labelling_judges_the_teachers_actions_and_leaves_the_play_alone(tmp_path):
+    aid = {'aid': 'hits:16:4:0.25:8:16', 'act': False, 'plain': [], 'teacher': random_network(3).to_native()}
+    plain, labelled = _rollout(tmp_path, 'plain'), _rollout(tmp_path, 'labelled', aid)
+    for name in ('actions', 'logp_ent_val', 'rewards', 'frames', 'health_lost', 'dones', 'masks'):
+        assert torch.equal(getattr(plain, name), getattr(labelled, name)), name
+    for key, value in plain.observation.items():
+        assert torch.equal(value, labelled.observation[key]), key
+    assert labelled.hit_refused.any() and not (labelled.hit_refused & ~labelled.hit_judged).any()
+    assert ((labelled.hit_frames > 0) == labelled.hit_judged.any(dim=2)).all() and not labelled.hit_replaced.any()
+    acting = _rollout(tmp_path, 'acting', {**aid, 'act': True, 'teacher': None})
+    assert acting.hit_replaced.any()
+    taken = torch.nn.functional.one_hot(acting.actions @ torch.tensor([32, 4, 1]), 352).bool()
+    assert not (acting.hit_refused & taken)[acting.hit_replaced].any(), "no refused action takes a refused one's place"
+    off = _rollout(tmp_path, 'off', {**aid, 'plain': [(3, 0x5b, False)]})
+    assert not off.hit_judged.any()
+
+
+def test_the_rollout_refuses_what_is_no_hit_aid(tmp_path):
+    for aid in ({'aid': 'plan:4:2'}, {'act': True}, {'aid': 'hits:16:4:0.25:8:16', 'share': 1}):
+        with pytest.raises(ValueError, match='hit_aid'):
+            _rollout(tmp_path, json.dumps(aid)[:8].strip('{"'), aid, steps=8)

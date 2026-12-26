@@ -3,8 +3,8 @@
 use crate::control::EnvControl;
 use crate::layout::{ObsData, ObsLayout, ObsRow, Staged};
 use crate::rollout::{
-    Actor, Decision, EnvRollout, Foresee, Foreseen, Play, PlanError, Planner, Record, SPOIL_LEFT, SearchRow, Situation,
-    SpoilAid, SpoilVerdict, Trial, TryOthers,
+    Actor, Decision, EnvRollout, Exit, Foresee, Foreseen, HIT_LEAST, HIT_LEFT, HitRollout, HitRow, HitVerdict, Play,
+    PlanError, Planner, Record, SPOIL_LEFT, SearchRow, Situation, SpoilAid, SpoilVerdict, Trial, TryOthers, WRONG_LEFT,
 };
 use parking_lot::{Condvar, Mutex};
 use rand_chacha::ChaCha8Rng;
@@ -52,6 +52,11 @@ pub trait PoolEnv: Send + 'static {
     /// env's own measure; `escape` and `relax`) and the agent's health (`low`). Default: neither.
     fn situation(&self) -> crate::rollout::Situation {
         crate::rollout::Situation::default()
+    }
+
+    /// The room the agent is in, by the env's own number (None: the env has none).
+    fn room(&self) -> Option<u32> {
+        None
     }
 
     /// Act modes' foresight ([`Actor::foresight`]): executes `action` from the current state as a trial and returns to
@@ -494,7 +499,7 @@ impl<E: PoolEnv> Pool<E> {
         steps: usize,
         actor: Arc<Ac>,
     ) -> Res<Rollouts<E::Action>, E> {
-        self.rollout_with(steps, actor, None::<Arc<NoPlanner>>, None, None)
+        self.rollout_with(steps, actor, None::<Arc<NoPlanner>>, None, None, None)
     }
 
     /// [`Pool::rollout`] that also tries each chosen decision's next candidates in the env ([`TryOthers`]: look-ahead
@@ -505,20 +510,22 @@ impl<E: PoolEnv> Pool<E> {
         actor: Arc<Ac>,
         others: TryOthers,
     ) -> Res<Rollouts<E::Action>, E> {
-        self.rollout_with(steps, actor, None::<Arc<NoPlanner>>, Some(others), None)
+        self.rollout_with(steps, actor, None::<Arc<NoPlanner>>, Some(others), None, None)
     }
 
-    /// [`Pool::rollout`] (with [`TryOthers`] where given) under the spoil aid ([`SpoilAid`]; a teacher aid, never the
-    /// full model's: `docs/spoil-aid.md`): every decision's verdict in [`EnvRollout::spoil`], and with
-    /// [`SpoilAid::Act`] a vetoed draw replaced by the decision's next alternative that isn't vetoed.
-    pub fn rollout_spoil<Ac: Actor<E::Action> + 'static>(
+    /// [`Pool::rollout`] (with [`TryOthers`] where given) under a recording's teacher aids, never the full model's:
+    /// the spoil aid ([`SpoilAid`], `docs/spoil-aid.md`: every decision's verdict in [`EnvRollout::spoil`], and with
+    /// [`SpoilAid::Act`] a vetoed draw replaced by the decision's next alternative that isn't vetoed) and, after it, the
+    /// hit aid ([`HitRollout`]: [`EnvRollout::hit`]).
+    pub fn rollout_aided<Ac: Actor<E::Action> + 'static>(
         &self,
         steps: usize,
         actor: Arc<Ac>,
         others: Option<TryOthers>,
-        spoil: SpoilAid,
+        spoil: Option<SpoilAid>,
+        hits: Option<HitRollout<Ac>>,
     ) -> Res<Rollouts<E::Action>, E> {
-        self.rollout_with(steps, actor, None::<Arc<NoPlanner>>, others, Some(spoil))
+        self.rollout_with(steps, actor, None::<Arc<NoPlanner>>, others, spoil, hits)
     }
 
     /// [`Pool::rollout`] with `planner` deciding first ([`Planner`]: search): each decision it takes acts with its
@@ -529,7 +536,7 @@ impl<E: PoolEnv> Pool<E> {
         actor: Arc<Ac>,
         planner: Arc<P>,
     ) -> Res<Rollouts<E::Action>, E> {
-        self.rollout_with(steps, actor, Some(planner), None, None)
+        self.rollout_with(steps, actor, Some(planner), None, None, None)
     }
 
     /// [`Pool::rollout_planned`] with [`TryOthers`] (see [`Pool::rollout_trying`]).
@@ -540,7 +547,7 @@ impl<E: PoolEnv> Pool<E> {
         planner: Arc<P>,
         others: TryOthers,
     ) -> Res<Rollouts<E::Action>, E> {
-        self.rollout_with(steps, actor, Some(planner), Some(others), None)
+        self.rollout_with(steps, actor, Some(planner), Some(others), None, None)
     }
 
     /// Ends the running rollouts before their next step or search simulation: they return a usage error and their
@@ -556,8 +563,10 @@ impl<E: PoolEnv> Pool<E> {
         planner: Option<Arc<P>>,
         others: Option<TryOthers>,
         spoil: Option<SpoilAid>,
+        hits: Option<HitRollout<Ac>>,
     ) -> Res<Rollouts<E::Action>, E> {
         let n = self.num_envs();
+        let hits = hits.map(Arc::new);
         let results: Results<E::Action> = Arc::new(Mutex::new((0..n).map(|_| None).collect()));
         let ids = self.claim_idle("rollout", false)?;
         if ids.is_empty() {
@@ -572,6 +581,7 @@ impl<E: PoolEnv> Pool<E> {
                 planner: planner.clone(),
                 others,
                 spoil,
+                hits: hits.clone(),
                 results: results.clone(),
                 stop: self.stop.clone(),
                 halt: self.halt.clone(),
@@ -879,6 +889,7 @@ struct RolloutWork<E: PoolEnv, Ac, P> {
     planner: Option<Arc<P>>,
     others: Option<TryOthers>,
     spoil: Option<SpoilAid>,
+    hits: Option<Arc<HitRollout<Ac>>>,
     results: Results<E::Action>,
     /// The pool's stop flag (`close`) and halt flag (`close`, `cancel_rollouts`): checked before every step.
     stop: Arc<AtomicBool>,
@@ -896,7 +907,7 @@ impl<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>> Work<E> for RolloutWork<E,
             &*self.actor,
             self.planner.as_deref(),
             self.others,
-            self.spoil,
+            (self.spoil, self.hits.as_deref()),
             (&self.stop, &self.halt),
         )?;
         self.results.lock()[id] = Some(rollout);
@@ -930,7 +941,7 @@ impl<E: PoolEnv> Planner<E> for NoPlanner {
 /// step resets the env at once). Once `halt` is set it ends before the next step (and the planner before its next
 /// simulation): [`PoolError::Closed`] when the pool closes (`stop`), else a usage error (cancelled; the env stays).
 /// With `others`, a chosen decision's next candidates are tried in the env before it executes ([`TryOthers`]); with
-/// `spoil`, the spoil aid judges every decision first ([`SpoilAid`]).
+/// `spoil`, the spoil aid judges every decision first ([`SpoilAid`]), and with `hits` then the hit aid ([`hit_aid`]).
 #[allow(clippy::too_many_arguments)]
 fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
     env: &mut E,
@@ -941,7 +952,7 @@ fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
     actor: &Ac,
     planner: Option<&P>,
     others: Option<TryOthers>,
-    spoil: Option<SpoilAid>,
+    (spoil, hits): (Option<SpoilAid>, Option<&HitRollout<Ac>>),
     (stop, halt): (&AtomicBool, &AtomicBool),
 ) -> Res<EnvRollout<E::Action>, E> {
     let usage = |e: String| PoolError::Usage(format!("env {id}: {e}"));
@@ -957,6 +968,7 @@ fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
     let mut out = EnvRollout::new(slot.obs.layout(), steps);
     let mut alternatives = Vec::new();
     let mut spoil_scratch = SpoilScratch::default();
+    let mut hit_scratch = HitScratch::new(hits.and_then(|h| h.teacher.as_deref()));
     for _ in 0..steps {
         if halt.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed) {
             return Err(halted());
@@ -991,6 +1003,7 @@ fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
                     .map_err(usage)?
             }
         };
+        let mut vetoes = None;
         if let Some(aid) = spoil {
             let judged = spoil_aid(
                 env,
@@ -1003,7 +1016,22 @@ fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
                 (&mut action, &mut decision),
                 &mut spoil_scratch,
             )?;
+            vetoes = judged.map(|(verdict, _)| verdict);
             out.spoil.push(judged.unwrap_or_default());
+        }
+        if let Some(aid) = hits {
+            out.hit.push(hit_aid(
+                env,
+                id,
+                actor,
+                &mut scratch,
+                slot,
+                situation,
+                aid,
+                vetoes.map(|v| (v, &spoil_scratch.candidates[..])),
+                (&mut action, &mut decision),
+                &mut hit_scratch,
+            )?);
         }
         out.job.push(slot.job);
         out.step.push(slot.step);
@@ -1189,6 +1217,176 @@ fn spoil_judge_one<E: PoolEnv>(
     Ok(vetoed)
 }
 
+/// The hit aid's buffers in a rollout, kept for their allocations, and its count of replaced decisions, which begins
+/// again with each rollout.
+struct HitScratch<A, S> {
+    /// The label's legal actions, likeliest first, and the labelling teacher's own scratch.
+    legal: Vec<(A, f32)>,
+    teacher: Option<S>,
+    /// The ways out each judged action took: (its place among the verdicts, the way).
+    exits: Vec<(usize, Exit)>,
+    ways: Vec<Exit>,
+    alternatives: Vec<(A, Decision)>,
+    patience: Patience,
+}
+
+impl<A, S> HitScratch<A, S> {
+    fn new<Ac: Actor<A, Scratch = S>>(teacher: Option<&Ac>) -> Self {
+        HitScratch {
+            legal: Vec::new(),
+            teacher: teacher.map(Ac::scratch),
+            exits: Vec::new(),
+            ways: Vec::new(),
+            alternatives: Vec::new(),
+            patience: Patience::default(),
+        }
+    }
+}
+
+/// The hit aid at one decision of a rollout ([`HitRollout`]), every action judged once, as a play judges it
+/// ([`refused`]):
+///
+/// - the label's legal actions in descending probability until the unjudged ones hold under [`HIT_LEFT`] of the ones
+///   that may stay (neither refused, nor out by a wrong way, nor `vetoed`), or nothing over [`HIT_LEAST`] could stay;
+/// - where one was refused and enough may stay, so that the label will be edited, the rest once each for a wrong way out
+///   ([`WRONG_LEFT`]): the edit scales up what is left, and may not feed a wrong door;
+/// - the drawn `action`; refused, and the teacher acting: the first of the actor's alternatives that isn't, isn't
+///   vetoed and leaves the room only to where the draw itself went.
+///
+/// `vetoed`: the spoil aid's verdict at this decision, and its candidates.
+#[allow(clippy::too_many_arguments)]
+fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
+    env: &mut E,
+    id: usize,
+    actor: &Ac,
+    scratch: &mut Ac::Scratch,
+    slot: &Staged,
+    situation: Situation,
+    aid: &HitRollout<Ac>,
+    mut vetoed: Option<(SpoilVerdict, &[(E::Action, u8)])>,
+    (action, decision): (&mut E::Action, &mut Decision),
+    s: &mut HitScratch<E::Action, Ac::Scratch>,
+) -> Res<HitRow<E::Action>, E> {
+    let usage = |e: String| PoolError::Usage(format!("env {id}: {e}"));
+    let mut row = HitRow::default();
+    s.patience.read(slot.step, situation.stall);
+    if aid.foresight.spent(s.patience.replaced) || env.room().is_some_and(|room| aid.plain.contains(&room)) {
+        return Ok(row);
+    }
+    s.exits.clear();
+    s.legal.clear();
+    let known = match (&aid.teacher, &mut s.teacher) {
+        (Some(teacher), Some(own)) => {
+            teacher.act(&slot.obs, slot.policy, slot.job, slot.step, situation, own).map_err(usage)?;
+            teacher.legal(&slot.obs, slot.policy, own, &mut s.legal)
+        }
+        _ => actor.legal(&slot.obs, slot.policy, scratch, &mut s.legal),
+    };
+    if !known.map_err(usage)? {
+        return Err(usage("the hit aid's teacher can't say what its actions' probabilities are".into()));
+    }
+    s.legal.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut unjudged: f64 = s.legal.iter().map(|&(_, p)| f64::from(p)).sum();
+    let mut stays = 0.0;
+    let mut next = 0;
+    while next < s.legal.len() && unjudged >= HIT_LEFT * stays && stays + unjudged > HIT_LEAST {
+        let (a, p) = &s.legal[next];
+        next += 1;
+        unjudged -= f64::from(*p);
+        if let Some((verdict, candidates)) = vetoed.as_mut()
+            && let Some(i) = candidates.iter().position(|(c, _)| c == a)
+            && spoil_judge_one(env, id, candidates, i, verdict)?
+        {
+            continue;
+        }
+        let i = hit_judge(env, id, slot, &aid.foresight, a, &mut row, &mut s.exits, &mut s.ways)?;
+        if row.judged[i].refused == Some(false) && !row.judged[i].wrong {
+            stays += f64::from(*p);
+        }
+    }
+    let edits = stays > HIT_LEAST && row.judged.iter().any(|v| v.refused == Some(true));
+    if edits {
+        for (a, p) in &s.legal[next..] {
+            if unjudged < WRONG_LEFT * stays {
+                break;
+            }
+            unjudged -= f64::from(*p);
+            let trial = env.trial(a, None, None).map_err(|error| PoolError::Env { env: id, error })?;
+            let Some(Trial { left, frames, .. }) = trial else { break };
+            row.frames += frames;
+            if left.is_some_and(|exit| exit.wrong) {
+                row.judged.push(HitVerdict { action: a.clone(), refused: None, wrong: true });
+            }
+        }
+    }
+    let drawn = hit_judge(env, id, slot, &aid.foresight, action, &mut row, &mut s.exits, &mut s.ways)?;
+    if row.judged[drawn].refused != Some(true) {
+        return Ok(row);
+    }
+    if !aid.act {
+        s.patience.replaced += u32::from(edits);
+        return Ok(row);
+    }
+    s.alternatives.clear();
+    let k = aid.foresight.candidates as usize;
+    actor
+        .alternatives(&slot.obs, slot.policy, slot.job, slot.step, situation, action, k, scratch, &mut s.alternatives)
+        .map_err(usage)?;
+    for (a, d) in s.alternatives.drain(..) {
+        if let Some((verdict, candidates)) = vetoed.as_mut()
+            && let Some(i) = candidates.iter().position(|(c, _)| *c == a)
+            && spoil_judge_one(env, id, candidates, i, verdict)?
+        {
+            continue;
+        }
+        let i = hit_judge(env, id, slot, &aid.foresight, &a, &mut row, &mut s.exits, &mut s.ways)?;
+        let ways = |of: usize| s.exits.iter().filter(move |&&(j, _)| j == of).map(|(_, exit)| exit.room);
+        if row.judged[i].refused == Some(true) || ways(i).any(|room| ways(drawn).all(|r| r != room)) {
+            continue;
+        }
+        // The act mode drew it still: the alternative keeps the decision's draw (as foresight's).
+        let (draw, low) = (decision.draw, decision.low);
+        (*action, *decision) = (a, Decision { draw, low, ..d });
+        row.replaced = true;
+        s.patience.replaced += 1;
+        break;
+    }
+    Ok(row)
+}
+
+/// `action`'s place among `row`'s verdicts, judged ([`refused`]) unless it was: its frames go to the row, the ways out
+/// it took to `exits`.
+#[allow(clippy::too_many_arguments)]
+fn hit_judge<E: PoolEnv>(
+    env: &mut E,
+    id: usize,
+    slot: &Staged,
+    foresight: &policy::act::Foresight,
+    action: &E::Action,
+    row: &mut HitRow<E::Action>,
+    exits: &mut Vec<(usize, Exit)>,
+    ways: &mut Vec<Exit>,
+) -> Res<usize, E> {
+    let known = row.judged.iter().position(|v| v.action == *action);
+    if let Some(i) = known.filter(|&i| row.judged[i].refused.is_some()) {
+        return Ok(i);
+    }
+    ways.clear();
+    let mut foresee = Foresee { outcome: Foreseen::Safe, trials: 0, frames: 0, refused: None };
+    let refused = refused(env, id, slot, foresight, action, Exits::Note(ways), &mut foresee)?
+        .ok_or_else(|| PoolError::Usage(format!("env {id}: the env can't try actions (the hit aid needs a TrainTask)")))?;
+    row.frames += foresee.frames;
+    let i = known.unwrap_or(row.judged.len());
+    let wrong = ways.iter().any(|exit| exit.wrong) || known.is_some_and(|i| row.judged[i].wrong);
+    let verdict = HitVerdict { action: action.clone(), refused: Some(refused), wrong };
+    match known {
+        Some(i) => row.judged[i] = verdict,
+        None => row.judged.push(verdict),
+    }
+    exits.extend(ways.iter().map(|&exit| (i, exit)));
+    Ok(i)
+}
+
 /// [`Pool::play`]'s job for one env: one decision per run, then again (or park, or done).
 struct PlayWork<E: PoolEnv, Ac: Actor<E::Action>> {
     actor: Arc<Ac>,
@@ -1205,17 +1403,17 @@ struct PlayWork<E: PoolEnv, Ac: Actor<E::Action>> {
     spoil: SpoilScratch<E::Action>,
     patience: Patience,
     /// The rooms the last foreseen decision's own action left to (kept for its allocation).
-    exits: Vec<u32>,
+    exits: Vec<Exit>,
 }
 
-/// What [`PlayWork::refused`] makes of an action that leaves the room ([`Trial::left`]).
+/// What [`refused`] makes of an action that leaves the room ([`Trial::left`]).
 enum Exits<'a> {
     /// Nothing.
     Any,
     /// Notes where to: the decision's own action, whose way out is the actor's to choose.
-    Note(&'a mut Vec<u32>),
+    Note(&'a mut Vec<Exit>),
     /// Refuses it in any future, whatever the share, unless it is one of these: the hit aid's alternatives.
-    Only(&'a [u32]),
+    Only(&'a [Exit]),
 }
 
 /// What the hit aid's release counts (`policy::act::HitAid::release`): the decisions it replaced since the last progress.
@@ -1240,45 +1438,45 @@ impl Patience {
 /// Key tag of a plan's redrawn futures (`plan:K:S`).
 const TAG_FUTURE: u64 = 0x504C_414E_4655_5452;
 
-impl<E: PoolEnv, Ac: Actor<E::Action>> PlayWork<E, Ac> {
-    /// Whether `action` is refused by `foresight` (its trials in the env), counting the trials and their frames into
-    /// `foresee`; None: the env can't try actions. Future `f` of decision `step` of job `job` is keyed by the three
-    /// alone, so every candidate of a decision meets the same futures.
-    fn refused(
-        env: &mut E,
-        id: usize,
-        slot: &Staged,
-        foresight: &policy::act::Foresight,
-        action: &E::Action,
-        mut exits: Exits<'_>,
-        foresee: &mut Foresee,
-    ) -> Res<Option<bool>, E> {
-        let ahead = foresight.aid.map(|aid| aid.ahead);
-        let mut losses = 0;
-        for f in 0..foresight.trials() {
-            let future = (foresight.futures > 0)
-                .then(|| policy::noise::key_of(&[TAG_FUTURE, slot.job as u64, slot.step as u64, f as u64]));
-            let Some(Trial { lost, blocked, left, frames }) =
-                env.trial(action, future, ahead).map_err(|error| PoolError::Env { env: id, error })?
-            else {
-                return Ok(None);
-            };
-            foresee.trials += 1;
-            foresee.frames += frames;
-            match (&mut exits, left) {
-                (Exits::Note(to), Some(room)) => to.push(room),
-                (Exits::Only(to), Some(room)) if !to.contains(&room) => return Ok(Some(true)),
-                _ => {}
-            }
-            // A Bubble's touch costs the hit aid what a hit does; `guard` and `plan` judge health alone.
-            losses += (lost || ahead.is_some() && blocked) as u32;
-            if foresight.decided(losses, f + 1) {
-                break;
-            }
+/// Whether `action` is refused by `foresight` (its trials in the env), counting the trials and their frames into
+/// `foresee`; None: the env can't try actions. Future `f` of decision `step` of job `job` is keyed by the three
+/// alone, so every candidate of a decision meets the same futures.
+fn refused<E: PoolEnv>(
+    env: &mut E,
+    id: usize,
+    slot: &Staged,
+    foresight: &policy::act::Foresight,
+    action: &E::Action,
+    mut exits: Exits<'_>,
+    foresee: &mut Foresee,
+) -> Res<Option<bool>, E> {
+    let ahead = foresight.aid.map(|aid| aid.ahead);
+    let mut losses = 0;
+    for f in 0..foresight.trials() {
+        let future = (foresight.futures > 0)
+            .then(|| policy::noise::key_of(&[TAG_FUTURE, slot.job as u64, slot.step as u64, f as u64]));
+        let Some(Trial { lost, blocked, left, frames }) =
+            env.trial(action, future, ahead).map_err(|error| PoolError::Env { env: id, error })?
+        else {
+            return Ok(None);
+        };
+        foresee.trials += 1;
+        foresee.frames += frames;
+        match (&mut exits, left) {
+            (Exits::Note(to), Some(exit)) => to.push(exit),
+            (Exits::Only(to), Some(exit)) if to.iter().all(|t| t.room != exit.room) => return Ok(Some(true)),
+            _ => {}
         }
-        Ok(Some(foresight.refuses(losses)))
+        // A Bubble's touch costs the hit aid what a hit does; `guard` and `plan` judge health alone.
+        losses += (lost || ahead.is_some() && blocked) as u32;
+        if foresight.decided(losses, f + 1) {
+            break;
+        }
     }
+    Ok(Some(foresight.refuses(losses)))
+}
 
+impl<E: PoolEnv, Ac: Actor<E::Action>> PlayWork<E, Ac> {
     /// The foresight of the decision (`action`, `decision`) of `slot`: keeps it when its trials don't refuse it, else
     /// takes the first of the actor's alternatives they don't refuse (none: keeps it). `spoil`: the spoil aid's
     /// verdict at this decision; what it vetoes is no alternative. The hit aid takes no alternative out of the room
@@ -1304,7 +1502,7 @@ impl<E: PoolEnv, Ac: Actor<E::Action>> PlayWork<E, Ac> {
         };
         self.vetoed.clear();
         self.exits.clear();
-        match Self::refused(env, id, slot, foresight, action, Exits::Note(&mut self.exits), &mut foresee)? {
+        match refused(env, id, slot, foresight, action, Exits::Note(&mut self.exits), &mut foresee)? {
             None => return Ok(None),
             Some(false) => return Ok(Some(foresee)),
             Some(true) => {
@@ -1345,7 +1543,7 @@ impl<E: PoolEnv, Ac: Actor<E::Action>> PlayWork<E, Ac> {
                         }
                     }
                     let exits = if foresight.aid.is_some() { Exits::Only(&self.exits) } else { Exits::Any };
-                    match Self::refused(env, id, slot, foresight, &a, exits, &mut foresee) {
+                    match refused(env, id, slot, foresight, &a, exits, &mut foresee) {
                         Ok(Some(true)) => {
                             self.vetoed.push(a);
                             continue;

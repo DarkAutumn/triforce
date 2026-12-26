@@ -20,11 +20,11 @@ use numpy::{
 use crate::external::PyExternalPolicy;
 use crate::policy::{PyPolicy, parse_act_mode};
 use policy::ActMode;
-use pool::rollout::{EnvRollout, Play, Record, SpoilAid, TryOthers};
+use pool::rollout::{EnvRollout, HitRollout, HitVerdict, Play, Record, SpoilAid, TryOthers};
 use pool::zelda::{
     ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, ExternalQueue, GumbelSearch, HybridActor, ModelLease, Net, PolicyActor,
     RgbFn, SearchConfig, TaskEnv, TrainEnv, ZeldaAction,
-    ZeldaEvent,
+    ZeldaEvent, room_number,
 };
 use pool::{Column, Dtype, EnvInit, Jobs, ObsLayout, Pool, PoolOptions};
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
@@ -668,7 +668,7 @@ fn rollout_array<'py, T: numpy::Element>(
 }
 
 /// The `EnvPool.rollout` buffer keys (`obs` holds one per observation key).
-const ROLLOUT_KEYS: [&str; 33] = [
+const ROLLOUT_KEYS: [&str; 38] = [
     "obs",
     "starts",
     "actions",
@@ -702,6 +702,11 @@ const ROLLOUT_KEYS: [&str; 33] = [
     "spoil_replaced",
     "spoil_frames",
     "spoil_left",
+    "hit_judged",
+    "hit_refused",
+    "hit_wrong",
+    "hit_replaced",
+    "hit_frames",
 ];
 
 /// `EnvPool.rollout`'s `search` dict as a [`SearchConfig`] (missing keys keep their defaults).
@@ -799,11 +804,25 @@ struct RolloutOut<'py> {
     spoil_replaced: Option<PyReadwriteArrayDyn<'py, bool>>,
     spoil_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
     spoil_left: Option<PyReadwriteArrayDyn<'py, f32>>,
+    /// The hit aid's verdicts ([`HitRollout`]; a teacher aid: docs/rust-actor.md "The hit aid"): per row the joint
+    /// actions it judged, those it refused and those that left the room by a wrong way, whether the actor's draw was
+    /// replaced, and the frames its trials emulated.
+    hit_judged: Option<PyReadwriteArrayDyn<'py, bool>>,
+    hit_refused: Option<PyReadwriteArrayDyn<'py, bool>>,
+    hit_wrong: Option<PyReadwriteArrayDyn<'py, bool>>,
+    hit_replaced: Option<PyReadwriteArrayDyn<'py, bool>>,
+    hit_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
 }
 
 /// Joint actions of the search's improved policy: `kind * 32 + direction * 4 + duration` (11 kinds × 8 directions
 /// × 4 durations).
 const JOINT: usize = zelda::actions::NUM_KINDS * zelda::actions::NUM_DIRECTIONS * zelda::actions::NUM_DURATIONS;
+
+/// `action`'s place among the [`JOINT`] actions (an action an actor made: its indices are in range).
+fn joint_index([kind, direction, duration]: ZeldaAction) -> usize {
+    (kind as usize * zelda::actions::NUM_DIRECTIONS + direction as usize) * zelda::actions::NUM_DURATIONS
+        + duration as usize
+}
 
 /// The optional search buffers (`search_*`); `k` candidates per row.
 struct SearchOut<'py> {
@@ -974,6 +993,11 @@ impl<'py> RolloutOut<'py> {
             spoil_replaced: rollout_array(out, "spoil_replaced", &[n, steps])?,
             spoil_frames: rollout_array(out, "spoil_frames", &[n, steps])?,
             spoil_left: rollout_array(out, "spoil_left", &[n, steps])?,
+            hit_judged: rollout_array(out, "hit_judged", &[n, steps, JOINT])?,
+            hit_refused: rollout_array(out, "hit_refused", &[n, steps, JOINT])?,
+            hit_wrong: rollout_array(out, "hit_wrong", &[n, steps, JOINT])?,
+            hit_replaced: rollout_array(out, "hit_replaced", &[n, steps])?,
+            hit_frames: rollout_array(out, "hit_frames", &[n, steps])?,
         })
     }
 
@@ -1086,6 +1110,29 @@ impl<'py> RolloutOut<'py> {
             }
             if let Some(a) = self.spoil_left.as_mut() {
                 let flat: Vec<f32> = (0..steps).map(|t| verdict(t).0.left).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
+            }
+            let holds: [(_, fn(&HitVerdict<ZeldaAction>) -> bool); 3] = [
+                (&mut self.hit_judged, |v| v.refused.is_some()),
+                (&mut self.hit_refused, |v| v.refused == Some(true)),
+                (&mut self.hit_wrong, |v| v.wrong),
+            ];
+            for (array, holds) in holds {
+                let Some(a) = array.as_mut() else { continue };
+                let dst = &mut a.as_slice_mut()?[*env * steps * JOINT..(*env + 1) * steps * JOINT];
+                dst.fill(false);
+                for (row, dst) in r.hit.iter().zip(dst.as_chunks_mut::<JOINT>().0) {
+                    for v in row.judged.iter().filter(|v| holds(v)) {
+                        dst[joint_index(v.action)] = true;
+                    }
+                }
+            }
+            if let Some(a) = self.hit_replaced.as_mut() {
+                let flat: Vec<bool> = (0..steps).map(|t| r.hit.get(t).is_some_and(|h| h.replaced)).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
+            }
+            if let Some(a) = self.hit_frames.as_mut() {
+                let flat: Vec<i64> = (0..steps).map(|t| r.hit.get(t).map_or(0, |h| i64::from(h.frames))).collect();
                 rows(a.as_slice_mut()?, *env, steps, &flat);
             }
         }
@@ -1394,8 +1441,14 @@ impl PyEnvPool {
     /// `spoil_judged` `[n, steps]` int64 (bits over `SPOIL_AID_JOINTS`), `spoil_frames` `[n, steps]` int64,
     /// `spoil_left` `[n, steps]` float32 (the probability left on unjudged swings); the actions unchanged) or 'act'
     /// (also the draw judged and a vetoed one replaced by the decision's next alternative that isn't,
-    /// `spoil_replaced` `[n, steps]` bool). Not with `search`.
-    #[pyo3(signature = (policies, steps, out, deterministic=false, search=None, tried=None, spoil_aid=None))]
+    /// `spoil_replaced` `[n, steps]` bool). `hit_aid` (train pools only; a teacher aid and never the full model's,
+    /// docs/rust-actor.md "The hit aid"): None, or `{'aid': 'hits:K:S:R:A:N', 'act': bool, 'plain': [(level, room,
+    /// in_cave)], 'teacher': policy}`: every decision outside the `plain` rooms is judged for the labels, the likeliest
+    /// actions of `teacher` (None: of the policy acting) first (`pool::rollout::HitRollout`): `hit_judged`,
+    /// `hit_refused` and `hit_wrong` `[n, steps, 352]` bool over the joint actions (judged for hits; refused; out of the
+    /// room by a wrong way) and `hit_frames` `[n, steps]` int64; with `act` a refused draw is replaced as a play's is
+    /// (`hit_replaced` `[n, steps]` bool). It comes after `spoil_aid`. Neither goes with `search`.
+    #[pyo3(signature = (policies, steps, out, deterministic=false, search=None, tried=None, spoil_aid=None, hit_aid=None))]
     #[allow(clippy::too_many_arguments)]
     fn rollout(
         &self,
@@ -1407,6 +1460,7 @@ impl PyEnvPool {
         search: Option<&Bound<'_, PyDict>>,
         tried: Option<&Bound<'_, PyDict>>,
         spoil_aid: Option<&str>,
+        hit_aid: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<usize> {
         self.check_policies(&policies)?;
         let others = tried.map(try_others).transpose()?;
@@ -1428,8 +1482,20 @@ impl PyEnvPool {
                  spoils a bomb would pass unjudged",
             ));
         }
+        if hit_aid.is_some() && (!matches!(self.kind, Kind::Train) || search.is_some()) {
+            return Err(PyValueError::new_err("hit_aid needs a TrainTask pool and no search"));
+        }
+        let (hits, teacher) = hit_aid.map(HitArgs::read).transpose()?.unzip();
         let tried_k = others.map_or(0, |o| o.candidates as usize);
-        let (nets, external) = split_policies(&policies)?;
+        // The labelling teacher, where there is one, last: an actor of its own.
+        let acting = policies.len();
+        let mut networks = policies;
+        if let Some(teacher) = teacher.flatten() {
+            self.check_policies(std::slice::from_ref(&teacher))?;
+            networks.push(teacher);
+        }
+        let taught = networks.len() > acting;
+        let (nets, external) = split_policies(&networks)?;
         // Training samples from the unmodified policy (PPO needs it); act modes are for plays.
         let mode = if deterministic { ActMode::ARGMAX } else { ActMode::SAMPLE };
         if let Some((queue, which, leases)) = external {
@@ -1437,27 +1503,30 @@ impl PyEnvPool {
                 return Err(PyValueError::new_err("search needs Rust networks (an ExternalPolicy has no search)"));
             }
             self.check_queue(&queue)?;
-            let native = PolicyActor::new(self.pool.layout(), nets.clone(), vec![mode; nets.len()])
-                .map_err(PyValueError::new_err)?;
-            let modes = vec![mode; which.len()];
-            let actor = Arc::new(HybridActor::new(native, queue, which, modes, leases).map_err(PyValueError::new_err)?);
+            let hybrid = |which: &[Net]| {
+                let native = PolicyActor::new(self.pool.layout(), nets.clone(), vec![mode; nets.len()])?;
+                HybridActor::new(native, queue.clone(), which.to_vec(), vec![mode; which.len()], leases.clone())
+            };
+            let actor = Arc::new(hybrid(&which[..acting]).map_err(PyValueError::new_err)?);
+            let teacher = taught.then(|| hybrid(&which[acting..])).transpose().map_err(PyValueError::new_err)?;
+            let hits = hits.map(|h| h.rollout(teacher));
             let n = self.pool.num_envs();
             let mut buffers = RolloutOut::borrow(out, self.pool.layout(), n, steps, None, tried_k)?;
             let rollouts = interruptible(
                 py,
-                || match (others, spoil) {
-                    (others, Some(spoil)) => self.pool.rollout_spoil(steps, actor, others, spoil),
-                    (None, None) => self.pool.rollout(steps, actor),
-                    (Some(others), None) => self.pool.rollout_trying(steps, actor, others),
-                },
+                || self.pool.rollout_aided(steps, actor, others, spoil, hits),
                 || self.pool.cancel_rollouts(),
             )?
             .map_err(pool_err)?;
             buffers.write(&rollouts)?;
             return Ok(rollouts.len());
         }
-        let modes = vec![mode; nets.len()];
-        let actor = Arc::new(PolicyActor::new(self.pool.layout(), nets, modes).map_err(PyValueError::new_err)?);
+        let native = |nets: &[Arc<policy::Policy>]| {
+            PolicyActor::new(self.pool.layout(), nets.to_vec(), vec![mode; nets.len()]).map_err(PyValueError::new_err)
+        };
+        let actor = Arc::new(native(&nets[..acting])?);
+        let teacher = taught.then(|| native(&nets[acting..])).transpose()?;
+        let hits = hits.map(|h| h.rollout(teacher));
         let search = search.map(search_config).transpose()?;
         if search.is_some() && !matches!(self.kind, Kind::Train) {
             return Err(PyValueError::new_err("search needs a TrainTask pool"));
@@ -1475,12 +1544,10 @@ impl PyEnvPool {
         };
         let rollouts = interruptible(
             py,
-            || match (planner, others, spoil) {
-                (None, others, Some(spoil)) => self.pool.rollout_spoil(steps, actor, others, spoil),
-                (None, None, None) => self.pool.rollout(steps, actor),
-                (None, Some(others), None) => self.pool.rollout_trying(steps, actor, others),
-                (Some(planner), None, _) => self.pool.rollout_planned(steps, actor, planner),
-                (Some(planner), Some(others), _) => self.pool.rollout_planned_trying(steps, actor, planner, others),
+            || match (planner, others) {
+                (None, others) => self.pool.rollout_aided(steps, actor, others, spoil, hits),
+                (Some(planner), None) => self.pool.rollout_planned(steps, actor, planner),
+                (Some(planner), Some(others)) => self.pool.rollout_planned_trying(steps, actor, planner, others),
             },
             || self.pool.cancel_rollouts(),
         )?
@@ -1756,6 +1823,42 @@ impl PyEnvPool {
     ) -> bool {
         self.close(py);
         false
+    }
+}
+
+/// `EnvPool.rollout`'s `hit_aid`, but its teacher: the rest of a [`HitRollout`].
+struct HitArgs {
+    foresight: policy::act::Foresight,
+    act: bool,
+    plain: Vec<u32>,
+}
+
+impl HitArgs {
+    /// (the settings, the network that labels: None, the acting one).
+    fn read<'py>(d: &Bound<'py, PyDict>) -> PyResult<(HitArgs, Option<Bound<'py, PyAny>>)> {
+        let (mut foresight, mut act, mut plain, mut teacher) = (None, false, Vec::new(), None);
+        for (key, value) in d.iter() {
+            match key.extract::<String>()?.as_str() {
+                "aid" => {
+                    let text: String = value.extract()?;
+                    let mode = parse_act_mode(&format!("sample+{text}"))?;
+                    foresight = mode.foresight.filter(|f| f.aid.is_some());
+                }
+                "act" => act = value.extract()?,
+                "plain" => {
+                    let rooms: Vec<(u8, u8, bool)> = value.extract()?;
+                    plain = rooms.into_iter().map(|(l, r, cave)| room_number(zelda::MapLocation::new(l, r, cave))).collect();
+                }
+                "teacher" => teacher = Some(value).filter(|t| !t.is_none()),
+                other => return Err(PyValueError::new_err(format!("unknown hit_aid key {other:?} (aid, act, plain, teacher)"))),
+            }
+        }
+        let foresight = foresight.ok_or_else(|| PyValueError::new_err("hit_aid needs 'aid': 'hits:K:S:R:A:N'"))?;
+        Ok((HitArgs { foresight, act, plain }, teacher))
+    }
+
+    fn rollout<Ac>(self, teacher: Option<Ac>) -> HitRollout<Ac> {
+        HitRollout { foresight: self.foresight, act: self.act, teacher: teacher.map(Arc::new), plain: self.plain }
     }
 }
 

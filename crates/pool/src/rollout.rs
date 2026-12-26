@@ -63,10 +63,19 @@ pub struct Trial {
     pub lost: bool,
     /// A Bubble's touch landed in it (`zelda::Change::bubble_touched`).
     pub blocked: bool,
-    /// The room it took the agent out to, by the env's own number for it (None: it is where it was).
-    pub left: Option<u32>,
+    /// How it took the agent out of the room (None: it is where it was).
+    pub left: Option<Exit>,
     /// Frames the trial emulated.
     pub frames: u32,
+}
+
+/// A way out of the room a [`Trial`] took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exit {
+    /// The room it leads to, by the env's own number for it ([`crate::PoolEnv::room`]'s).
+    pub room: u32,
+    /// It is no exit of the task's objective (false too where the env doesn't judge it: a chain).
+    pub wrong: bool,
 }
 
 /// The spoil aid's verdict at one decision ([`crate::PoolEnv::spoil_judge`]; a teacher aid, never the full model's:
@@ -85,7 +94,56 @@ pub struct SpoilVerdict {
 /// this share of the row (the lead, Dec 22: twenty swings under 1% each can still hold a lot together).
 pub const SPOIL_LEFT: f32 = 0.02;
 
-/// The spoil aid in a rollout ([`crate::Pool::rollout_spoil`]): `Label` judges each decision's candidates for the
+/// The hit aid in a rollout ([`crate::Pool::rollout_aided`]; `policy::act::HitAid`, docs/rust-actor.md "The hit aid"): a
+/// recording's teacher labels are judged ([`EnvRollout::hit`]), and with `act` (the teacher acting) a refused draw is
+/// replaced as a play's is. It falls silent as in a play: a decision whose draw it refuses counts as replaced, also
+/// where the actor's draw is left alone.
+pub struct HitRollout<Ac> {
+    /// Its `aid` is set.
+    pub foresight: policy::act::Foresight,
+    pub act: bool,
+    /// Who labels the decisions, by the pool's policy index, when it isn't the actor (a student acting): its likeliest
+    /// actions are the ones to judge.
+    pub teacher: Option<std::sync::Arc<Ac>>,
+    /// Rooms it leaves alone ([`crate::PoolEnv::room`]).
+    pub plain: Vec<u32>,
+}
+
+/// What the hit aid found at one decision of a rollout (default: it was silent, or left the room alone).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HitRow<A> {
+    pub judged: Vec<HitVerdict<A>>,
+    /// The actor's draw was swapped.
+    pub replaced: bool,
+    /// Frames its trials emulated.
+    pub frames: u32,
+}
+
+impl<A> Default for HitRow<A> {
+    fn default() -> Self {
+        HitRow { judged: Vec::new(), replaced: false, frames: 0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HitVerdict<A> {
+    pub action: A,
+    /// Refused as the act mode refuses ([`policy::act::Foresight::refuses`]); None: only its way out was looked at.
+    pub refused: Option<bool>,
+    /// It left the room by a wrong exit in one of its futures.
+    pub wrong: bool,
+}
+
+/// A label's actions are judged, likeliest first, until the ones left hold under this share of what the edited label
+/// keeps, or until nothing over [`HIT_LEAST`] could be kept.
+pub const HIT_LEFT: f64 = 0.02;
+/// `lab.record.refuse_label`'s `least`: a label whose other actions hold this much or less stays the teacher's own.
+pub const HIT_LEAST: f64 = 0.02;
+/// Of a label to be edited, the actions left are tried once for a wrong way out until they hold under this share of
+/// what it keeps.
+pub const WRONG_LEFT: f64 = 0.001;
+
+/// The spoil aid in a rollout ([`crate::Pool::rollout_aided`]): `Label` judges each decision's candidates for the
 /// teacher's labels and records the verdicts ([`EnvRollout::spoil`]), the actor's actions untouched (a student acting);
 /// `Act` also has the actor's draw judged first and a vetoed draw replaced by the decision's next alternative that
 /// isn't vetoed (a teacher acting).
@@ -158,6 +216,18 @@ pub trait Actor<A>: Send + Sync {
         _scratch: &mut Self::Scratch,
         _actions: &[A],
         _out: &mut Vec<f32>,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Every legal action with the policy's probability of it at the decision [`Actor::act`] just made with the same
+    /// arguments and `scratch`, appended to `out` in any order; false where the actor can't say.
+    fn legal(
+        &self,
+        _obs: &ObsData,
+        _policy: i64,
+        _scratch: &mut Self::Scratch,
+        _out: &mut Vec<(A, f32)>,
     ) -> Result<bool, String> {
         Ok(false)
     }
@@ -294,6 +364,8 @@ pub struct EnvRollout<A> {
     /// With [`SpoilAid`] only (empty otherwise): per decision the spoil aid's verdict (default where it judged
     /// nothing) and whether it replaced the actor's draw.
     pub spoil: Vec<(SpoilVerdict, bool)>,
+    /// With [`HitRollout`] only (empty otherwise): per decision what the hit aid found.
+    pub hit: Vec<HitRow<A>>,
     /// [`crate::Pool::rollout_planned`] only (empty otherwise): each decision's [`SearchRow`], None where the
     /// planner passed it on to the actor.
     pub search: Vec<Option<SearchRow<A>>>,
@@ -324,6 +396,7 @@ impl<A> EnvRollout<A> {
             tried: Vec::new(),
             tried_frames: Vec::new(),
             spoil: Vec::new(),
+            hit: Vec::new(),
             search: Vec::new(),
         }
     }

@@ -481,6 +481,23 @@ impl Actor<ZeldaAction> for HybridActor {
         }
     }
 
+    fn legal(
+        &self,
+        obs: &ObsData,
+        policy: i64,
+        s: &mut HybridScratch,
+        out: &mut Vec<(ZeldaAction, f32)>,
+    ) -> Result<bool, String> {
+        match self.net(policy)? {
+            (_, Net::Native(i)) => self.native.legal(obs, i as i64, &mut s.native, out),
+            (_, Net::External(_)) => {
+                let legal = self.queue.heads().last_legal(&s.acting);
+                out.extend(legal.map(|(action, lp)| (action.map(|v| v as i64), lp.exp())));
+                Ok(true)
+            }
+        }
+    }
+
     fn alternatives(
         &self,
         obs: &ObsData,
