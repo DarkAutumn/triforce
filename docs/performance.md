@@ -612,6 +612,18 @@ page-locked rows themselves (it would save the 0.1 ms of `take`'s copy and need 
 under Python's lock, which the server needs too: 0.1 s of CPU a game, a fifth less since `RunResult.to_dict` copies one
 level deep. What the rest costs a chain at full speed is not measured.
 
+**Trainings** use the same server. A PPO arm (`gen7-one/r3c1-s1`'s recipe, 28 games) gave the same statistics in its first
+two iterations on the old server and the new; over three iterations of it and three of a teacher
+(`gen7-goriya/r2`'s, 20 games) every one of the 117,936 graphed answers lay within 1.2e-5 of the eager forward and none
+changed a pick (`TRIFORCE_SERVE_AUDIT=1`). A run begun by the old code resumes (`--except code`, as after any change of the
+code). What a training gains in speed was not measured.
+
+**The same games.** 500 official games of 2.0.6.1 (seeds 42500 to 42999, 53.0 million frames, 3,771,751 decisions) by one
+process of 140, against the official set's own, played by the old server in four processes of 40: every field of every
+record is the same but the network's own float sums (within 3e-5), and so are the buttons, masks, targets, edits, cheats,
+decisions, saved states and the last machine in every replay. The recorded probabilities differ by one step of their
+storage (1/16 in the logarithm) where a value lies on a step's edge, which in 6 replays swaps or replaces near-equal
+entries in the list of a decision's likeliest actions.
 
 ## Evaluation and chain runs (history: before the Rust actor, Nov 9)
 
