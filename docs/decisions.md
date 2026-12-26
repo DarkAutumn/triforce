@@ -5420,3 +5420,13 @@ can't be used to prove code played after. So it goes off for play together with 
 if it is on; the cap of 64 rows a batch may go then.
 **In training too** (the owner: "if it doesn't cost anything why leave it for training?"): our three tile layers forward and backward take 2.95 ms against
 4.92 at 1,024 rows and 10.8 against 18.9 at 4,096 (`~/zelda/research/speed-pass/`). PyTorch allows it for convolutions by default; nobody had chosen it.
+
+## 2026-12-26 — One job queue: a priority number, the load and the card's memory (the owner's design)
+
+His: every job says how much graphics memory it needs and the queue passes over what doesn't fit; then the priority number (0 "we need this immediately",
+1 today's express, builds and tests, 2 normal, 3 and up "get to it when you get to it"), which replaces the express, regular, spare and tools queues and the
+training limit; slots that open by load average; 19 GB of the card for our jobs. The lead's: the loads (regular 2, 3, 4 under 50, 35, 20; a second fast slot
+under 45), because today's Goriya twins ran at 2,900 steps a second each at loads of 29 to 51; a training holds itself to its memory instead of being killed;
+a smaller job passes a big one only if it ends before the big one could start; CPU shares by cgroup weight (50, 30, 10, 1 against his programs' 100), since
+nice does nothing between groups. `--after` means only "I need that job's result". Cutover without backward compatibility: every agent takes the change in,
+cancels its waiting jobs and queues them anew; what runs drains. Built by agent QueueThree, reviewed by fable, in force before 2.1.0.0's long training.
