@@ -16,7 +16,7 @@ use crate::game_map::{
     BombRules, Cheats, END_EXIT, GameMap, MAZE_EXIT, MAZE_STEP, MODE_END, Macros, RECORDER, RouteStep, Secret,
     TreasureRule, Way, dock_level, is_dock_room, whirlwind_level,
 };
-use crate::room::Target;
+use crate::room::{Skips, Target};
 use crate::route_items::RouteItems;
 use crate::room_entry::ROOM_FLAGS_OW;
 use crate::room_state::{SecretTrigger, decode_room_state, room_flags};
@@ -319,6 +319,10 @@ pub struct Objective {
     /// (`Room::wavefront`): the acting specialist has clips on and the run-time switch allows them
     /// (`GameCompletion::set_clips`, `GameCompletion::set_clips_allowed`).
     pub clips: bool,
+    /// The screen wraps that are a route's shorter way (game.yaml `wrap_way`: 0x1e E on `d3first`) are jumps of that
+    /// search too, and offered ([`wraps_into_wrong_exits`]): `clips` and the specialist's `clips: {wrap_ways: true}`
+    /// (`GameCompletion::set_wrap_ways`).
+    pub wrap_ways: bool,
     /// The route step Link plays here refuses the room's treasure (routes.yaml `treasure: refuse`, Dungeon 5's 0x65
     /// westbound): taking it costs (the env critic's `penalty-refused-treasure`).
     pub treasure_refused: bool,
@@ -348,6 +352,11 @@ pub struct Objective {
 }
 
 impl Objective {
+    /// The grid-point skips the path search to the targets knows.
+    pub fn skips(&self) -> Skips {
+        if self.wrap_ways { Skips::Ways } else { Skips::from(self.clips) }
+    }
+
     /// The bomb carriers this objective aims at (round 40, `crate::game_map::BombRules::carrier_targets`), as (object
     /// slot, type), each once: the monsters of a crossing (a MOVE objective aims at monsters only so).
     pub fn carriers(&self) -> BTreeSet<(u8, u8)> {
@@ -789,6 +798,8 @@ pub struct GameCompletion {
     /// search knows the grid-point skips, and a pending push block that gates the stairs needs no push when a skip
     /// reaches them ([`GameCompletion::push_wanted`]).
     clips: bool,
+    /// The acting specialist's `clips: {wrap_ways}` ([`GameCompletion::set_wrap_ways`]; default off).
+    wrap_ways: bool,
     /// The run-time clips switch (round 22; default on).
     clips_allowed: bool,
     /// The acting specialist's `reward.keep_fairy` ([`GameCompletion::set_keep_fairy`]; default off).
@@ -924,6 +935,7 @@ impl GameCompletion {
             missed: None,
             rafts_open: false,
             clips: false,
+            wrap_ways: false,
             keep_fairy: false,
             clips_allowed: true,
             way: start.and_then(|s| s.way).is_none_or(Way::clips),
@@ -1059,6 +1071,12 @@ impl GameCompletion {
     /// Whether the acting specialist has clips on (its `clips:` switch; a chain sets it per room).
     pub fn set_clips(&mut self, clips: bool) {
         self.clips = clips;
+    }
+
+    /// The acting specialist's `clips: {wrap_ways}` (a chain sets it per room): while the skips are on, a `wrap_way`
+    /// exit's screen wrap is the way to it ([`Objective::wrap_ways`]).
+    pub fn set_wrap_ways(&mut self, on: bool) {
+        self.wrap_ways = on;
     }
 
     /// The acting specialist's `reward.keep_fairy` (2.0.4.0, W6; a chain sets it per room): while the damage-free
@@ -1999,6 +2017,7 @@ impl GameCompletion {
             pbrs_targets: pbrs,
             retreats: self.retreats(state.full_location()),
             clips: self.clips_effective(),
+            wrap_ways: self.wrap_ways && self.clips_effective(),
             treasure_refused: self
                 .current_step(state.full_location())
                 .is_some_and(|s| s.treasure == crate::game_map::TreasureRule::Refuse),
@@ -2020,6 +2039,7 @@ impl GameCompletion {
             pbrs_targets: BTreeSet::new(),
             retreats: BTreeSet::new(),
             clips: self.clips_effective(),
+            wrap_ways: self.wrap_ways && self.clips_effective(),
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,
@@ -3093,6 +3113,28 @@ pub fn exit_is_correct(
     )
 }
 
+/// Whether the room change of `change` into `location` is a correct exit, `objective` the one of `change.previous`:
+/// [`exit_is_correct`], which reads the row Link stood on when he chose the action. Leaving by a `wrap_way` exit under
+/// [`Objective::wrap_ways`] is judged by the row he came out on instead (a W or E scroll keeps his Y): after the wrap he
+/// walks N along the edge, and a MOVE E chosen inside the last cell finishes the cell first and leaves on its grid row
+/// (0x1e: chosen at Y `$61`, out on `$5D`, the `span`'s; Ox1e, Dec 25). Every other exit is judged as before.
+pub fn exit_taken_is_correct(
+    map: &GameMap,
+    change: &crate::change::Change,
+    objective: &Objective,
+    location: MapLocation,
+) -> bool {
+    let prev = &change.previous;
+    let from = prev.full_location();
+    let by_way = objective.wrap_ways
+        && map
+            .get(from)
+            .and_then(|r| r.exits.get(from.direction_to(location).name()))
+            .is_some_and(|exit| exit.wrap_way.is_some());
+    let tile = if by_way { change.state.link.tile() } else { prev.path_tile() };
+    exit_is_correct_at(map, from, tile, objective, location)
+}
+
 /// `exit_is_correct` from Link's room and tile (`GameView::path_tile`: an exit left over the status bar, game.yaml exit
 /// `hud`, is correct only from the band).
 pub fn exit_is_correct_at(
@@ -3122,7 +3164,8 @@ pub fn exit_is_correct_at(
 /// at the lower E opening; the span is the upper one). A wrap whose landing side the objective doesn't leave by (it
 /// goes on S, say) is kept, and so is one onto a row inside the span or onto an edge without a span. A wrap exit
 /// (`crate::clips::SkipKind::WrapExit`, CLIP E out of the W edge) leaves the room: it is kept only while the room
-/// behind that W exit is one of the objective's next rooms.
+/// behind that W exit is one of the objective's next rooms. A wrap on the rows of the exit's `wrap_way` is kept under
+/// [`Objective::wrap_ways`]: Link walks along the landing edge to the `span` (0x1e E: up from Y `$75`-`$8D` to `$5D`).
 pub fn wraps_into_wrong_exits(map: &GameMap, state: &GameView, objective: &Objective) -> Vec<Direction> {
     let here = state.full_location();
     if here.level != 0 || here.in_cave {
@@ -3139,7 +3182,9 @@ pub fn wraps_into_wrong_exits(map: &GameMap, state: &GameView, objective: &Objec
             let wanted = objective.next_rooms.contains(&exit.destination);
             match crate::clips::skip_target(state, d).map(|t| t.kind) {
                 Some(crate::clips::SkipKind::Wrap) => {
-                    wanted && exit.span.is_some_and(|(lo, hi)| !(lo..=hi).contains(&row))
+                    let outside = |rows: Option<(i32, i32)>| rows.is_some_and(|(lo, hi)| !(lo..=hi).contains(&row));
+                    let way = objective.wrap_ways && exit.wrap_way.is_some() && !outside(exit.wrap_way);
+                    wanted && outside(exit.span) && !way
                 }
                 Some(crate::clips::SkipKind::WrapExit) => !wanted,
                 _ => false,
@@ -3752,6 +3797,7 @@ mod tests {
             pbrs_targets: BTreeSet::new(),
             retreats: BTreeSet::new(),
             clips: false,
+            wrap_ways: false,
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,

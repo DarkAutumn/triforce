@@ -13,7 +13,7 @@
 //! promoted model).  [`ChainEnv::set_harvest`] saves every handoff's (or every room entry's) pre-entry state as a
 //! harvested start state.
 
-use crate::config::{GameData, SpecialistConfig};
+use crate::config::{ClipsConfig, GameData, SpecialistConfig};
 use crate::critic::BossTransitions;
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
@@ -42,7 +42,7 @@ use zelda::game_map::{GameMap, Way};
 use zelda::hearts::{HeartTracker, HeartView};
 use zelda::aimless::{AimlessState, AimlessStep, AimlessSummary, AimlessTracker};
 use zelda::linger::{LingerState, LingerStep, LingerSummary, LingerTracker, linger_wavefront};
-use zelda::objectives::{GameCompletion, Objective, ObjectiveKind, exit_is_correct, start_route};
+use zelda::objectives::{GameCompletion, Objective, ObjectiveKind, exit_taken_is_correct, start_route};
 use zelda::power_on;
 use zelda::room::Wavefront;
 use zelda::goals::{GoalRecord, GoalTracker, step_goals};
@@ -1362,7 +1362,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             Some(granted) => self.cheats.resume(&mut self.session, &gc, granted),
             None => self.cheats.begin(&mut self.session, &gc),
         };
-        gc.set_clips(self.clips_in(state.full_location()));
+        let clips = self.clips_in(state.full_location());
+        gc.set_clips(clips.enabled);
+        gc.set_wrap_ways(clips.wrap_ways);
         gc.set_keep_fairy(self.keep_fairy_in(state.full_location()));
         self.clips_allowed = self.route.clips;
         self.clips_flipped = false;
@@ -1454,7 +1456,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let switches = entered.then(|| (self.clips_in(here), self.keep_fairy_in(here)));
         let gc = self.objectives.as_mut().expect("run started");
         if let Some((clips, keep_fairy)) = switches {
-            gc.set_clips(clips);
+            gc.set_clips(clips.enabled);
+            gc.set_wrap_ways(clips.wrap_ways);
             gc.set_keep_fairy(keep_fairy);
         }
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
@@ -1784,9 +1787,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             .and_then(|name| self.config_for(&name).ok())
     }
 
-    /// The `clips:` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
-    fn clips_in(&self, location: MapLocation) -> bool {
-        self.room_config(location).is_some_and(|config| config.clips.enabled)
+    /// The `clips:` of `location`'s family ([`ChainEnv::room_config`]; off without one).
+    fn clips_in(&self, location: MapLocation) -> ClipsConfig {
+        self.room_config(location).map_or_else(ClipsConfig::default, |config| config.clips)
     }
 
     /// The `reward.keep_fairy` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
@@ -1862,7 +1865,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     (Some(change), Some(prev)) => {
                         // A triforce the route takes before its last (D2's, D1's) warps Link out of the dungeon:
                         // the treasure objective has no next room, but taking it is the room's correct exit.
-                        let ok = exit_is_correct(&map, &change.previous, prev, location)
+                        let ok = exit_taken_is_correct(&map, change, prev, location)
                             || (change.gained_triforce() && prev.kind == ObjectiveKind::Treasure);
                         (ok, !ok && prev.retreats.contains(&location))
                     }

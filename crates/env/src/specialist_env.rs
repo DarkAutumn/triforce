@@ -1471,6 +1471,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut gc = GameCompletion::new(self.session.game_map().clone(), &self.route, self.route_step)
             .map_err(|e| EnvError::Config(crate::ConfigError(e)))?;
         gc.set_clips(self.config.clips.enabled);
+        gc.set_wrap_ways(self.config.clips.wrap_ways);
         gc.set_keep_fairy(self.config.reward.keep_fairy);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;

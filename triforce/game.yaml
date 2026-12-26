@@ -706,11 +706,21 @@ rooms:
   # 500 of 500 crossings; from Y $55 1.55 hits, from Y $65-$85 0.77 (docs/experiments/round40.md "0x1e's row").
   # The span makes another row a wrong exit (the objective's target and the critic's correct exit).  d2first keeps
   # the base room.
+  # The owner, Dec 25, on the 29:58 record: "link doesn't screen wrap [...] He should screen wrap to the W wall, walk
+  # north until his head touches the rocks (IE could still walk half a tile higher, but doesn't) then go E."  Until the
+  # span came (2.0.0.x) he did: CLIP W from the W edge, 142 frames, out on the row he came in by.  The span made that
+  # row a wrong exit and with it vetoed the wrap (`wraps_into_wrong_exits`), so 2.0.1.0 to 2.0.6.0 walked across, 0 of
+  # 4,784 visits by the wrap in 2.0.6.0's official games (382 frames, 0.28 hits a visit).  `wrap_way`: the W edge's
+  # open rows (Y $75-$8D), where CLIP W lands Link on X $F0, from there N to the span's row and E: from 574 of those
+  # games' arrivals 176 frames by the macro's run-up and no hit (docs/experiments/backlog.md "by the screen wrap").
+  # Read only under a task's `clips: {wrap_ways: true}` (ow-tektite's on `d3first`): without it he walks across, as
+  # 2.0.6.0 landed.
   exits:
     E:
       level: 0
       location: '0x1f'
       span: [4, 4]
+      wrap_way: [7, 10]
 - level: 0
   location: '0x1f'
   routes: [d3first, hundred]
@@ -1268,6 +1278,18 @@ rooms:
   enemies:
     Ghini: 1
   treasure: null
+- level: 0
+  location: '0x31'
+  routes: [d3first]
+  # Ox1e, Dec 25: N -> E (step 194) by the screen wrap, for the owner to switch on (docs/experiments/backlog.md "Other
+  # wraps"): S along the W side to Y $75, CLIP W, out E: 83 frames to the edge against 195, no hit in 60 arrivals either
+  # way.  Rows Y $75-$9D, where both edges are open.  Read only under ow-ghini's `clips: {wrap_ways: true}`
+  # (specialists/d3first/ow-ghini.yaml, one line); off, 0x31 plays as the shared room.
+  exits:
+    E:
+      level: 0
+      location: '0x32'
+      wrap_way: [7, 12]
 - level: 0
   location: '0x32'
   specialist: ow-lynel

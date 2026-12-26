@@ -7,7 +7,8 @@
 //!
 //! What a step expects, from the route's map (the route's own game.yaml patches included):
 //! - **the screen wrap** where the exit the step leaves by is reached only by it (game.yaml `wrap: true`, a wrap exit:
-//!   0:0x75 W; `wrap_in`, a wrap onto the exit's side: 0:0x76 W on the fresh generation's `d3first`, 0:0x55 W);
+//!   0:0x75 W; `wrap_in`, a wrap onto the exit's side: 0:0x76 W on the fresh generation's `d3first`, 0:0x55 W), or
+//!   where it is the way for a specialist that has it (`wrap_way`, `Objective::wrap_ways`: 0:0x1e E);
 //! - **no hit** where the room has a planned path (game.yaml `path_costs`: 3:0x69's line, 5:0x37's column, 0:0x27,
 //!   0:0x1f);
 //! - **the carriers** where the route's carrier targets apply (`bomb_rules: {carrier_targets: true}`, a dungeon
@@ -289,7 +290,9 @@ impl GoalTracker {
         };
         let decision = Decision::of(state, objective);
         self.record.alive_in = decision.alive;
-        self.follow(&decision, 0, false, |targets| room_wavefront(state, targets, objective.clips));
+        self.record.expected.wrap |= objective.wrap_ways
+            && state.room().wrap_way().is_some_and(|(exit, _)| objective.route_exit == Some(exit));
+        self.follow(&decision, 0, false, |targets| room_wavefront(state, targets, objective.skips()));
     }
 
     /// A decision in the visit's room (`frames`: the action's that led to it, 0 on entering; `wrapped`: that action
@@ -407,7 +410,7 @@ impl GoalTracker {
         r.carrier_seen |= !carriers.is_empty();
         self.carriers.extend(carriers);
         let decision = Decision::of(state, objective);
-        self.follow(&decision, change.frames, wrapped, |targets| room_wavefront(state, targets, objective.clips));
+        self.follow(&decision, change.frames, wrapped, |targets| room_wavefront(state, targets, objective.skips()));
     }
 }
 
@@ -454,6 +457,7 @@ mod tests {
             pbrs_targets: labels.iter().map(|a| a.0).collect(),
             retreats: BTreeSet::new(),
             clips: false,
+            wrap_ways: false,
             treasure_refused: false,
             drops_first: false,
             bag_drops: true,

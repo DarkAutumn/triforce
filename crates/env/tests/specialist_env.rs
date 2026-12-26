@@ -375,6 +375,7 @@ fn no_objective(state: &GameView) -> Objective {
         pbrs_targets: BTreeSet::new(),
         retreats: BTreeSet::new(),
         clips: false,
+        wrap_ways: false,
         treasure_refused: false,
         drops_first: false,
         bag_drops: false,
@@ -1305,7 +1306,8 @@ fn the_target_takes_no_ladder_that_leads_nowhere() {
 #[test]
 fn the_water_0x5f_lands_on_from_the_wrap_keeps_its_target() {
     let Some(nes) = open_core() else { return };
-    let mut env = make_env(nes, "ow-zora", Some("0_5fe_0"), |c| c.clips = ClipsConfig { enabled: true, off_share: 0.0 });
+    let clips = ClipsConfig { off_share: 0.0, ..ClipsConfig::new(true) };
+    let mut env = make_env(nes, "ow-zora", Some("0_5fe_0"), |c| c.clips = clips);
     env.reset(Some(0), None).unwrap();
     for slot in 1..=11u16 {
         env.session_mut().nes_mut().poke(0x34F + slot, 0);

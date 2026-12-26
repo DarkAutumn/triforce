@@ -284,6 +284,43 @@ been retrained on the corrected order):
   emulator first (walk it, count hits over seeds); measure 0x1f's hits and hearts lost a visit before/after. A
   route change: ow-tektite and ow-peahat trained on it (the fresh generation, or `d3first`-only continuations
   measured on the leg).
+- [x] **0:0x1e from W to E by the screen wrap** (the owner, Dec 25, of the 29:58 record; decisions 2026-12-25 "The
+  owner's answers of the evening", 2). On for `d3first`: game.yaml's `wrap_way` on 0x1e's E exit, ow-tektite's `clips:
+  {wrap_ways: true}` (docs/architecture.md "wrap way"), step 111's demonstrations (they walk across) left out.
+  **1,000 whole games of 2.0.6.0 with it**, paired by seed with its official set (5000-5999; every game the same up to
+  0x1e): 879 won against 883 (59 gained, 63 lost, -4 ± 11), 0x1e 182.6 frames against 383.8 and 0.008 hits against
+  0.306; at Dungeon 5's door 201 ± 3 frames (3.35 s) sooner, 7.81 hearts against 7.70, 7.25 bombs both, 162.5 rupees
+  both (283 pairs); 7:0x1b entered with 0.52 bombs against 0.55; the 820 seeds won both ways 310 ± 68 frames shorter.
+  945 of 949 visits wrapped at once (202 frames at most). In four he went N along the W edge first, away from CLIP W's
+  rows, and dithered: two got across after 1,312 and 2,017 frames, two left W, back into 0x1d, which the route takes for
+  the way home (step 118), so 0x0f's 100 rupees were skipped; both games died in Dungeon 5. Training on the wrap is
+  what should mend that.
+  All 48 visits in the kept replays of 2.0.0.3 to 2.0.0.13 wrap here (142 frames, CLIP W and MOVE E); the exit
+  row for 0x1f's Peahats (the entry above) made that landing row a wrong exit and so vetoed the wrap, from 2.0.1.0 on.
+  Played by hand frame by frame from 574 real arrivals (2.0.6.0's official games, seeds 2500-4999; one Tektite layout,
+  Y `$8D` on 569, `$85` on 5): room to room 176 frames with the macro's run-up (E to X `$10`), 164 with a step N at X `$08`
+  that sets the cadence, against his 382; no hit on any of them against his 0.29 a visit (0.28 over all 4,784; full
+  hearts lost on 690). Saved: 206 to 218 frames, 3.4 to 3.6 s a game. 0x1f is then entered on the same row and takes
+  its 206 frames without a hit; the way back (step 117, wrapped in every game) took no hit whatever Link had killed on
+  the way out (0 kills: 231 games). What he gives up: 2.8 kills a visit and what they drop (0.04 hearts healed).
+  **2.0.6.0's network wraps the moment it is offered**, untrained on it: with the overlay, 300 episodes of
+  `d3first_0_1ew_0` (seeds from 700000, its own act mode), 300 of 300 by CLIP W and out on Y `$5D`, 182 frames, no hit;
+  without it 0 of 300 and 385 frames, every input as `main` plays them. 31 of the 300 counted as wrong exits all the same:
+  the MOVE E was chosen at Y `$61`, inside the last cell N, Link snapped to `$5D` and left there, but `exit_is_correct`
+  reads his tile at the decision (`$61` is tile row 5). In a whole game that count changes no play: the route's step
+  follows the room and the side he comes in by. It marks the visit `exit-wrong` and is one of the 20 wrong exits that end
+  a run `stuck`; in training it pays the wrong exit. Under the switch alone the exit is now judged by the row he comes
+  out on (`exit_taken_is_correct`); no other room's judgement moved.
+- [ ] **Other wraps of `d3first`'s overworld, legal, shorter and never played** (Ox1e, Dec 25; a search over every
+  step's tiles and arrivals, then played by hand; route changes are the owner's):
+  - 0:0x31 N -> E (step 194): S along the W side to Y `$75`, CLIP W, E. 83 frames to the edge against 195, no hit in
+    60 real arrivals either way: 1.9 s a game. CLIP W is offered on the W edge's rows `$75`-`$9D`; Link never goes
+    there, since no jump of the path search leads by it. Built, off: game.yaml's `wrap_way` on 0x31's E exit; the
+    owner's yes is the commented line in `specialists/d3first/ow-ghini.yaml`.
+  - 0:0x5d N -> S (step 217): S to Y `$75`, CLIP W, W to X `$C0`, S. 202 frames against 232, but 0.6 hits a crossing
+    played blind against his 0.15. Played in 13 of 4,623 games.
+  - 0:0x2d S -> N (109) and 0:0x4f S -> N (184) by the vertical wrap: about 10 frames each by the count of tiles, not
+    played; CLIP N and S are offered on no any% room.
 - [ ] **Later, the owner's stated goal:** a win without a cheated bomb. Drops only; the walls' shortfall is counted
   until the bomb economy closes it (old backlog "A win without a cheated bomb").
 

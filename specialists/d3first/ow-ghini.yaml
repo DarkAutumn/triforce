@@ -5,6 +5,7 @@
 extends: [../ow-ghini.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
 start_states: ['0_31*_[0-9]', '0_21*_[0-9]']   # no d3first state enters 0:0x40 or 0:0x41
+# clips: {wrap_ways: true}   # 0x31 N -> E by the screen wrap (game.yaml `wrap_way`): off until the owner says yes (Dec 25)
 # 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
 # taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
 # with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.

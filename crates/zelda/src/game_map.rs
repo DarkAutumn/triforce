@@ -224,6 +224,14 @@ pub struct RoomExit {
     /// by the river: `CLIP E` from the dock side on rows Y `$85`/`$8D`, then W). The path search knows that wrap as a
     /// jump with clips (`crate::clips::skip_jumps`); the room-to-room search takes the exit as any other.
     pub wrap_in: Option<(i32, i32)>,
+    /// `wrap_way: [lo, hi]` (the owner, Dec 25: 0x1e W -> E on `d3first`; an overworld W or E exit): the way to this
+    /// exit is the screen wrap toward its side on Link's tile rows `lo..=hi`, then the walk along the landing edge to the
+    /// `span`'s rows, if it has one. Unlike `wrap_in`'s, the two sides are one part of the room, walkable without it.
+    /// Read only for a specialist with `clips: {wrap_ways: true}` ([`crate::objectives::Objective::wrap_ways`]): the
+    /// wrap is then a jump of the path search (`crate::room::Skips::Ways`), offered though it lands outside the `span`
+    /// (`crate::objectives::wraps_into_wrong_exits`), and the exit is judged by the row Link comes out on
+    /// (`crate::objectives::exit_taken_is_correct`).
+    pub wrap_way: Option<(i32, i32)>,
     /// `shutter: true` (a dungeon door): this side of the doorway is a shutter (door type 7), shut on entry and
     /// opened by the room's `trigger`.  For display (`zelda-map.py`); nothing plays by it.
     pub shutter: bool,
@@ -438,8 +446,10 @@ const ROOM_KEYS: [&str; 28] = [
     "requires_pieces",
     "hud",
 ];
-const EXIT_KEYS: [&str; 11] =
-    ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens", "hud"];
+const EXIT_KEYS: [&str; 12] = [
+    "level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "wrap_way", "keep_out", "never_opens",
+    "hud",
+];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
 const STEP_KEYS: [&str; 21] = [
@@ -1820,6 +1830,18 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                         "{exit_what}: wrap_in needs an overworld room's W or E exit that isn't a wrap exit"
                     ));
                 }
+                let wrap_way = get(dest, "wrap_way").map(|s| pair(s, &format!("{exit_what}: wrap_way"))).transpose()?;
+                if wrap_way.is_some()
+                    && (loc.level != 0
+                        || loc.in_cave
+                        || !matches!(dir.as_str(), "W" | "E")
+                        || wrap
+                        || wrap_in.is_some())
+                {
+                    return err(format!(
+                        "{exit_what}: wrap_way needs an overworld room's W or E exit, no wrap and no wrap_in"
+                    ));
+                }
                 let keep_out = flag(dest, "keep_out", &exit_what)?;
                 if keep_out && (loc.level == 0 || loc.in_cave || dir == "cave") {
                     return err(format!("{exit_what}: keep_out is a dungeon room's doorway (N, S, E, W)"));
@@ -1844,6 +1866,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                         dock: None,
                         wrap,
                         wrap_in,
+                        wrap_way,
                         shutter: flag(dest, "shutter", &exit_what)?,
                         keep_out,
                         never_opens,
@@ -1884,6 +1907,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                         dock: tile(get(dest, "dock"), &format!("{exit_what}: dock"))?,
                         wrap: false,
                         wrap_in: None,
+                        wrap_way: None,
                         shutter: false,
                         keep_out: false,
                         never_opens: false,
@@ -1940,6 +1964,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                     dock: None,
                     wrap: false,
                     wrap_in: None,
+                    wrap_way: None,
                     shutter: false,
                     keep_out: false,
                     never_opens: false,
@@ -3539,6 +3564,7 @@ mod tests {
                 loc(0, 0x29),
                 loc(0, 0x2a),
                 loc(0, 0x2b),
+                loc(0, 0x31),
                 loc(0, 0x3d),
                 cave(0x3d),
                 loc(0, 0x46),
@@ -3611,6 +3637,28 @@ mod tests {
         assert_eq!(wrap.exits["W"].destination, loc(0, 0x75));
         assert_eq!(wrap.exits.keys().collect::<Vec<_>>(), shared.exits.keys().collect::<Vec<_>>());
         assert_eq!((&wrap.enemies, &wrap.specialist, &wrap.path_costs), (&shared.enemies, &shared.specialist, &shared.path_costs));
+    }
+
+    /// The owner, Dec 25 ("He should screen wrap to the W wall, walk north until his head touches the rocks [...] then
+    /// go E"): on `d3first` 0:0x1e's E exit keeps its one row (4) and has the W screen wrap as its way (`wrap_way`, the
+    /// rows of the W edge's opening). 0:0x31's E exit has one too, for the owner to switch on; no other room, and none
+    /// on `d2first`.
+    #[test]
+    fn d3first_has_the_screen_wrap_as_a_way_e_in_0x1e_and_0x31() {
+        let map = Arc::new(GameMap::builtin());
+        let d3 = map.route_map("d3first");
+        let ways = |map: &GameMap| -> Vec<(MapLocation, String, Option<(i32, i32)>, (i32, i32))> {
+            let exits = map.rooms.iter().flat_map(|(l, room)| room.exits.values().map(move |e| (*l, e)));
+            let mut ways: Vec<_> =
+                exits.filter_map(|(l, e)| Some((l, e.direction.clone(), e.span, e.wrap_way?))).collect();
+            ways.sort();
+            ways
+        };
+        assert_eq!(
+            ways(&d3),
+            [(loc(0, 0x1e), "E".into(), Some((4, 4)), (7, 10)), (loc(0, 0x31), "E".into(), None, (7, 12))]
+        );
+        assert!(ways(&map).is_empty());
     }
 
     /// Round 40 (the owner's line, decisions 2026-11-23 "3:0x69 is crossed by a line"): `d3first` crosses 3:0x69 on

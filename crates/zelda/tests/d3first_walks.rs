@@ -29,7 +29,8 @@ use zelda::cheats::{CheatItem, CheatLedger};
 use zelda::clips::skip_available;
 use zelda::executor::direction_buttons;
 use zelda::objectives::{
-    GameCompletion, Objective, ObjectiveKind, Role, exit_is_correct, route_bomb_targets, wraps_into_wrong_exits,
+    GameCompletion, Objective, ObjectiveKind, Role, exit_is_correct, exit_taken_is_correct, route_bomb_targets,
+    wraps_into_wrong_exits,
 };
 use zelda::room::Target;
 use zelda::{Action, ActionKind, Direction, GameMap, GameView, LoadOptions, MapLocation, Session, Var};
@@ -397,7 +398,7 @@ fn next_action(s: &S, objective: &Objective, nudge: u32) -> Action {
     } else {
         Vec::new()
     };
-    let wavefront = room.wavefront(&targets, &[], &locked, objective.clips);
+    let wavefront = room.wavefront(&targets, &[], &locked, objective.skips());
     // Off the grid the walk plans from the grid point a press across Link's line takes him to (2.0.2.0), unless that
     // one is the target: then from his own tile, along his line onto it (3:0x5b's bomb spot, where alone a bomb falls
     // on the wall).
@@ -605,6 +606,95 @@ fn the_peahat_row_leads_through_0x1f() {
     }
     let visits = w.run(|s| s.state().full_location() == ow(0x0f), 4_000);
     assert_eq!(visits.last().unwrap().room, ow(0x0f));
+}
+
+/// The owner, Dec 25, of 0x1e W -> E: "He should screen wrap to the W wall, walk north until his head touches the
+/// rocks [...] then go E". Without the task's `clips: {wrap_ways: true}` (2.0.6.0's) the wrap is vetoed, since it lands
+/// off the exit's one row, and the way is the walk across; with it CLIP W is offered on the W edge's rows and the path
+/// search leads by it, and the walk goes W, N to Y $5D and E into 0x1f without crossing the room.
+#[test]
+fn the_screen_wrap_is_the_way_e_through_0x1e() {
+    let Some(mut w) = Walk::start("d3first_0_1ew_0", ow(0x1e), "W", true) else { return };
+    let state = w.s.state().clone();
+    let map = w.s.game_map().clone();
+    let here = state.link.tile();
+    let search = |objective: &Objective| {
+        let targets: Vec<Target> = objective.targets.iter().copied().collect();
+        let wavefront = state.room().wavefront(&targets, &[], &[], objective.skips());
+        let way = wavefront.get(here).expect("a way E");
+        (way, wavefront.jumps_from(here).any(|j| j.direction == Direction::W && j.to == (30, here.1)))
+    };
+    let off = w.gc.objectives(None, &state);
+    assert_eq!(wraps_into_wrong_exits(&map, &state, &off), vec![Direction::W], "2.0.6.0's veto");
+    let (walk, jump) = search(&off);
+    assert!(!jump, "no jump without the switch");
+    w.gc.set_wrap_ways(true);
+    let on = w.gc.objectives(None, &state);
+    assert!(on.wrap_ways && wraps_into_wrong_exits(&map, &state, &on).is_empty(), "offered");
+    let (wrap, jump) = search(&on);
+    assert!(jump && wrap * 2 < walk, "the wrap's way {wrap} against the walk's {walk}");
+    w.gc.set_clips_allowed(false);
+    assert!(!w.gc.objectives(None, &state).wrap_ways, "the run-time switch turns it off with the other skips");
+    w.gc.set_clips_allowed(true);
+    let start = w.s.frame();
+    let visits = w.run(|s| s.state().full_location() == ow(0x1f) && s.state().mode() == 5, 4_000);
+    let v = visit_of(&visits, ow(0x1e), 0);
+    assert_eq!((v.actions[0].0.kind, v.row_out), (ActionKind::Clip, 4), "{:?}", v.actions);
+    assert!(v.actions[1..].iter().all(|a| a.1 == 0xF0), "N on the E edge, never across: {:?}", v.actions);
+    assert_eq!(w.s.state().link.position.y, 0x5D);
+    assert!(w.s.frame() - start < 220, "{} frames (the walk takes 298 at best)", w.s.frame() - start);
+}
+
+/// The exit after 0x1e's wrap is judged by the row Link comes out on, under the switch alone: a MOVE E chosen at Y `$61`,
+/// inside the last cell N, finishes the cell and leaves on `$5D`, the `span`'s row (31 of 2.0.6.0's 300 first wraps, all
+/// counted wrong by the row he chose it on); one chosen on Y `$65` leaves on `$65` and is wrong either way. Without
+/// the switch both are judged as before.
+#[test]
+fn the_wrap_ways_exit_is_judged_by_the_row_link_leaves_on() {
+    for (chosen, out, right) in [(0x61, 0x5D, true), (0x65, 0x65, false), (0x5D, 0x5D, true)] {
+        let Some(mut w) = Walk::start("d3first_0_1ew_0", ow(0x1e), "W", true) else { return };
+        let map = w.s.game_map().clone();
+        let state = w.s.state().clone();
+        let off = w.gc.objectives(None, &state);
+        w.gc.set_wrap_ways(true);
+        let on = w.gc.objectives(None, &state);
+        w.s.act(Action::parse("CLIP W").unwrap()).unwrap();
+        for _ in 0..60 {
+            if w.s.state().link.position.y <= chosen {
+                break;
+            }
+            w.s.press(direction_buttons(Direction::N), 1);
+        }
+        assert_eq!((w.s.state().link.position.x, w.s.state().link.position.y), (0xF0, chosen));
+        // SETUP: no monster near to cut the MOVE short.
+        for slot in 1..=11u16 {
+            zelda::Nes::poke(w.s.nes_mut(), OBJ_TYPE + slot, 0);
+        }
+        w.s.apply_ram(&[]);
+        let change = w.s.act(Action::parse("MOVE E 8").unwrap()).unwrap();
+        assert_eq!((change.state.full_location(), change.state.link.position.y), (ow(0x1f), out));
+        assert_eq!(exit_taken_is_correct(&map, &change, &on, ow(0x1f)), right, "chosen at Y {chosen:#04x}");
+        let before = exit_is_correct(&map, &change.previous, &off, ow(0x1f));
+        assert_eq!(exit_taken_is_correct(&map, &change, &off, ow(0x1f)), before, "off: unchanged");
+        assert_eq!(before, chosen == 0x5D);
+    }
+}
+
+/// 0:0x31 N -> E (step 194) by the screen wrap: off, the way is the walk E and S; under ow-ghini's `clips: {wrap_ways:
+/// true}`, which waits for the owner, it is S along the W side, CLIP W and E.
+#[test]
+fn the_screen_wrap_is_a_way_e_through_0x31() {
+    let mut frames = Vec::new();
+    for on in [false, true] {
+        let Some(mut w) = Walk::start("d3first_0_31n_0", ow(0x31), "N", true) else { return };
+        w.gc.set_wrap_ways(on);
+        let start = w.s.frame();
+        let visits = w.run(|s| s.state().full_location() == ow(0x32) && s.state().mode() == 5, 4_000);
+        let v = visit_of(&visits, ow(0x31), 0);
+        assert_eq!(v.actions.iter().any(|a| a.0.kind == ActionKind::Clip), on, "{:?}", v.actions);
+        frames.push(w.s.frame() - start);
+    }
+    assert!(frames[1] + 60 < frames[0], "walk and wrap: {frames:?}");
 }
 
 /// 3:0x5b's last pass (W -> E), entered with a full bag, with 6 and with the reserve's 4 (States40, round40.md "The

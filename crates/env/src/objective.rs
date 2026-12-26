@@ -166,7 +166,7 @@ fn drops_first_targets(reward: &RewardConfig, state: &GameView, objective: &Obje
 /// has clips on; a clock that must not be taken is walked round, [`trap_tiles`]).
 fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Wavefront {
     let locked = zelda::locks::unlockable_doors(state);
-    state.room().wavefront(targets, &trap_tiles(state, objective), &locked, objective.clips)
+    state.room().wavefront(targets, &trap_tiles(state, objective), &locked, objective.skips())
 }
 
 /// Whether a specialist needs the wavefront: for PBRS or for its `target` observation.
@@ -448,6 +448,7 @@ mod tests {
             pbrs_targets: [Target::Tile((2, 12))].into_iter().collect(),
             retreats: BTreeSet::new(),
             clips: false,
+            wrap_ways: false,
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,
@@ -493,6 +494,7 @@ mod tests {
             pbrs_targets: [Target::Tile((-1, 10))].into_iter().collect(),
             retreats: BTreeSet::new(),
             clips: false,
+            wrap_ways: false,
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,
@@ -541,6 +543,7 @@ mod tests {
             pbrs_targets: [Target::Tile((-1, 10))].into_iter().collect(),
             retreats: BTreeSet::new(),
             clips: false,
+            wrap_ways: false,
             treasure_refused: false,
             drops_first: false,
             bag_drops: true,
@@ -580,6 +583,7 @@ mod tests {
             pbrs_targets: [monster, shared, exit].into_iter().collect(),
             retreats: BTreeSet::new(),
             clips: false,
+            wrap_ways: false,
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,

@@ -799,6 +799,7 @@ pub fn observe<'py>(py: Python<'py>, state: &PyGameState, rupee_reserve: u8) -> 
         pbrs_targets: Default::default(),
         retreats: Default::default(),
         clips: false,
+        wrap_ways: false,
         treasure_refused: false,
         drops_first: false,
         bag_drops: false,

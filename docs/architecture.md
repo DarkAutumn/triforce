@@ -729,6 +729,14 @@ Link's state 0, no knockback, and
   the river) is reached only by the plain wrap toward it on those rows (`Room::wrap_in`): the path search jumps from
   the wrap's zone to the landing tile at the opposite edge (`clips::skip_jumps`), the one plain overworld wrap that
   is a jump.
+- **wrap way** (overworld; Dec 25): a game.yaml W or E exit with `wrap_way: [lo, hi]` (on `d3first` 0x1e E, and 0x31 E,
+  which waits for the owner): the plain wrap toward it on those rows is shorter than the walk across, though it may land
+  off the exit's `span`, a walk along the edge from it. Under a task's `clips: {wrap_ways: true}`
+  (`Objective::wrap_ways`) it is a jump of the path search (`room::Skips::Ways`, `Room::way_jumps`),
+  `wraps_into_wrong_exits` keeps it (without the switch it vetoes a wrap that lands outside the `span`), the exit is
+  judged by the row Link comes out on (`exit_taken_is_correct`: every other exit by the row he chose the action on),
+  and the visit's record expects the wrap (`goal_wrap_expected`). Unlike `wrap_in` it says nothing of the room's two
+  sides being apart: the room-to-room search is unchanged.
 - **overworld ladder clip** (round 24; W, E): in the game's ladder rooms (asm:Ladder_RoomIdsOW, `Room::ladder`), the
   dungeon ladder clip's reach with the screen bounds, no border band and a lay point allowed on water: 0x5f from
   the arrival at X `$F0` (L), T `$E0`, the relay at `$D0` onto the heart's platform, Link ends at `$C0`; 38 frames,

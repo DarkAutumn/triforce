@@ -432,7 +432,9 @@ BARE_EFFECTIVE = {
 # effective config of every `specialists/d3first/<family>.yaml` a teacher trains on, and of what a `d3first` chain
 # plays the family with (`for_chain`: any slot, and a slot whose network trained on the route's task). The owner, Dec
 # 22: any% never carries 100%'s items, code or network shape; so a room, a switch or a default added for another
-# route must leave every row as it is. A deliberate change to an any% task updates its row, and says so here.
+# route must leave every row as it is. A deliberate change to an any% task updates its row, and says so here:
+# - ow-tektite, Dec 25 (the owner: 0x1e W to E by the screen wrap): `clips: {wrap_ways: true}`, and step 111's
+#   demonstrations out; was '42a511d9110a8a6e', chained '4267dbf9a990e5cd'.
 D3FIRST_EFFECTIVE = {
     'boss-aquamentus': '3459c8d2ddf09b7b', 'boss-digdogger': 'daf839e192857126', 'boss-dodongo': '4e6642f94027e999',
     'boss-gleeok': 'eb371a0a3e328db9', 'boss-gohma': '74c3cbc409e573c7', 'boss-manhandla': '49be716a496f9cf2',
@@ -442,7 +444,7 @@ D3FIRST_EFFECTIVE = {
     'moldorm': 'ef9060ea21f450a1', 'ow-boulder': '6c6dca1b6fd04e36', 'ow-ghini': '71bf8b18d9dc6463',
     'ow-leever': 'df7df9e987c4d2d1', 'ow-lynel': '1f0e21ef40b33f37', 'ow-moblin': '9a9556bcb0505f4e',
     'ow-octorok': 'd0bbfed9e9a446d9', 'ow-peahat': '512d4a8905bef013', 'ow-start': 'f934c0f5666e4491',
-    'ow-tektite': '42a511d9110a8a6e', 'ow-zora': 'd6e05d264b6ad767', 'patra': '7b830d4a38866963',
+    'ow-tektite': '7e464da0eddc629c', 'ow-zora': 'd6e05d264b6ad767', 'patra': '7b830d4a38866963',
     'pols-voice': '1909c27dd950fa66', 'stalfos-keese-gel': '91d04329f46a5325', 'trap-room': '91b1dce1c3540a6a',
     'vire': 'b7646692c18c45d9', 'wallmaster': '92b902aac6f42371', 'wizzrobe': '8dd9e3f3693c800a',
     'zol': 'ac062e0eab612cfb',
@@ -461,7 +463,7 @@ D3FIRST_CHAIN = {
     'ow-ghini': ('3d0aed182a0c7f5f', '98a9ed8f2d3df851'), 'ow-leever': ('9c22a54848c0804b', 'd1c82fa39bed8211'),
     'ow-lynel': ('98466310ba7e47fe', '3a0c986a1db6fb94'), 'ow-moblin': ('71192b68f42d2ee7', 'eb313eef155c8f7a'),
     'ow-octorok': ('64ddcb6158ccb18a', '79805f707542409e'), 'ow-peahat': ('e0af3bb60b58ac85', 'da9df8fbd5ea9064'),
-    'ow-start': ('a5973d70a7b6835c', 'fb1b33acad0c6546'), 'ow-tektite': ('9ad7e4da4958a639', '4267dbf9a990e5cd'),
+    'ow-start': ('a5973d70a7b6835c', 'fb1b33acad0c6546'), 'ow-tektite': ('9ad7e4da4958a639', 'e457b5bab7443d9d'),
     'ow-zora': ('0029df7dd6c53fed', '453b91d0ba02fcda'), 'patra': ('c4331eff2083f56b', '580fc3780baf4417'),
     'pols-voice': ('eedda837989402d4', '0f214cc3ebbe2d8c'),
     'stalfos-keese-gel': ('9ed05c9bba49eae5', 'c0d4904cab6d3f5b'),
@@ -548,7 +550,9 @@ def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
             assert path.name == f'mined-{group}.npz' == doors[group]['file'], (family, path.name, group)
             assert doors[group]['family'] == family and doors[group]['rows'] > 0, (family, group)
             assert named.setdefault(path.name, family) == family, f"{path.name}: {named[path.name]} and {family}"
-    assert sorted(named) == sorted(path.name for path in folder.glob('*.npz')), "a file of the snapshot no task names"
+    # 0x1e W to E is by the screen wrap since Dec 25; the snapshot's visits there walk across (ow-tektite.yaml).
+    unnamed = {path.name for path in folder.glob('*.npz')} - set(named)
+    assert unnamed == {'mined-0_1ew.npz'}, "a file of the snapshot no task names"
 
 
 def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_keep_their_bombs():
@@ -668,6 +672,20 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         'equipment-room': ['(6, 0x75, cave)', '(8, 0x0f, cave)', '(8, 0x6f, cave)'],
         'boss-gohma': ['(8, 0x1e)'], 'boss-manhandla': ['(8, 0x2e)', '(8, 0x7d)'], 'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
         'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)']}
+
+
+def test_the_wrap_way_is_on_for_0x1e_alone():
+    """The owner, Dec 25, of 0x1e W to E ("He should screen wrap to the W wall [...]"): ow-tektite's d3first task has
+    `clips: {wrap_ways}` on, as trained and as chained, and none of step 111's demonstrations (visits that walk
+    across). No other d3first task has the switch: 0x31's wrap way (ow-ghini) waits for the owner."""
+    require_rom()
+    folder = ROOT / 'specialists' / 'd3first'
+    tasks = {family: load_specialist(str(folder / f'{family}.yaml')).to_dict() for family in GENERATION}
+    assert [family for family, task in tasks.items() if task['clips'].get('wrap_ways')] == ['ow-tektite']
+    chained = {family: SpecialistConfig.for_chain(family, 'd3first', True).to_dict() for family in GENERATION}
+    assert [family for family, task in chained.items() if task['clips'].get('wrap_ways')] == ['ow-tektite']
+    demos = tasks['ow-tektite']['demos']
+    assert '0_1ew' not in demos['groups'] and len(demos['files']) == len(demos['groups']) == 9
 
 
 def test_no_other_routes_task_draws_the_hundred_routes_states(tmp_path):

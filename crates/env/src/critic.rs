@@ -15,7 +15,7 @@ use crate::swing_pay::SwingPay;
 use std::collections::{HashMap, HashSet};
 use zelda::enums::{ActionKind, AnimationKind, AnimationState, Direction, MapLocation, enemy};
 use zelda::game::GameView;
-use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, ObjectiveKind, exit_is_correct};
+use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, ObjectiveKind, exit_taken_is_correct};
 use zelda::room::{Target, Wavefront};
 use zelda::room_state::{SecretTrigger, decode_room_state, room_flags};
 use zelda::change::CreditEntry;
@@ -1510,7 +1510,7 @@ impl GameplayCritic {
         // Round 43: leaving a carrier alive where the step's carriers come first pays no exit (`carrier-left`), nor
         // leaving wanted bombs lying where the task ends that (`drops-left`).
         let left_behind = self.drops_left_ends && crate::rewards::drops_left(c);
-        if exit_is_correct(c.map, &change.previous, c.prev_objective, curr)
+        if exit_taken_is_correct(c.map, change, c.prev_objective, curr)
             && !c.prev_objective.carriers_first()
             && !left_behind
         {

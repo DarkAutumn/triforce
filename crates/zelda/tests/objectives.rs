@@ -150,6 +150,7 @@ fn exit_spans_bound_targets_and_correct_exits() {
         pbrs_targets: Default::default(),
         retreats: Default::default(),
         clips: false,
+        wrap_ways: false,
         treasure_refused: false,
         drops_first: false,
         bag_drops: false,

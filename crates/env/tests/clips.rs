@@ -19,7 +19,7 @@ static DATA: LazyLock<Arc<GameData>> = LazyLock::new(common::game_data);
 fn make_env(nes: ZCore, clips: bool) -> Env {
     let mut config = (*DATA.specialists["ow-start"]).clone();
     config.ram_randomization = RamRandomization::default();
-    config.clips = ClipsConfig { enabled: clips, off_share: 0.0 };
+    config.clips = ClipsConfig { off_share: 0.0, ..ClipsConfig::new(clips) };
     let opts = EnvOptions { start_state: Some("start".into()), ..Default::default() };
     SpecialistEnv::new(Arc::new(config), DATA.clone(), nes, TfzStore::new(), opts).expect("env")
 }
@@ -59,8 +59,9 @@ fn pbrs(r: &StepResult) -> f64 {
         .sum()
 }
 
-/// `clips:` is `true`/`false` (default false) or `{enabled, off_share}` (round 22; a clip family's `off_share`
-/// defaults to `DEFAULT_CLIPS_OFF_SHARE`); the removed designs' block (`{action: ..., shaping: ...}`) is refused.
+/// `clips:` is `true`/`false` (default false) or `{enabled, off_share, wrap_ways}` (round 22; a clip family's
+/// `off_share` defaults to `DEFAULT_CLIPS_OFF_SHARE`; `wrap_ways` off, and then not written: 2.0.6.0's tasks keep their
+/// hashes); the removed designs' block (`{action: ..., shaping: ...}`) is refused.
 #[test]
 fn the_clips_switch_parses() {
     // ow-start says `clips: true`; without that line the switch is off.
@@ -74,6 +75,8 @@ fn the_clips_switch_parses() {
         ("{enabled: on, off_share: 0.25}", Some((true, 0.25))),
         ("{enabled: false, off_share: 0.5}", Some((false, 0.5))),
         ("{enabled: true, off_share: 1.5}", None),
+        ("{enabled: true, off_share: 0, wrap_ways: true}", Some((true, 0.0))),
+        ("{enabled: false, wrap_ways: true}", None),
         ("{off_share: 0.5}", None),
         ("{action: kind}", None),
         ("{action: none, shaping: jump}", None),
@@ -86,10 +89,17 @@ fn the_clips_switch_parses() {
         assert_eq!(parsed, want, "{value}");
     }
     let parsed = SpecialistConfig::from_yaml(&base, "test", Some(&DATA.map)).unwrap();
-    assert_eq!(parsed.clips, ClipsConfig { enabled: false, off_share: 0.0 }, "default off");
+    assert_eq!(parsed.clips, ClipsConfig { enabled: false, off_share: 0.0, wrap_ways: false }, "default off");
     // The JSON form round-trips (Python's `replace`).
     let json = SpecialistConfig::from_json(parsed.to_json(), Some(&DATA.map)).unwrap();
     assert_eq!(json.clips, parsed.clips);
+    let with = |clips: &str| {
+        SpecialistConfig::from_yaml(&format!("{base}clips: {clips}\n"), "test", Some(&DATA.map)).unwrap()
+    };
+    let (plain, ways) = (with("{enabled: true, off_share: 0}"), with("{enabled: true, off_share: 0, wrap_ways: true}"));
+    assert!(!plain.clips.wrap_ways && ways.clips.wrap_ways);
+    assert!(plain.to_json()["clips"].get("wrap_ways").is_none());
+    assert_eq!(SpecialistConfig::from_json(ways.to_json(), Some(&DATA.map)).unwrap().clips, ways.clips);
 }
 
 /// In the zone the mask has CLIP W and `clip_usable_W` is set with clips on; neither with clips off.
@@ -136,7 +146,7 @@ fn a_clip_is_counted_and_the_episode_carries_its_target() {
 fn make_room_22_env(nes: ZCore, clips: bool) -> Env {
     let mut config = (*DATA.specialists["trap-room"]).clone();
     config.ram_randomization = RamRandomization::default();
-    config.clips = ClipsConfig { enabled: clips, off_share: 0.0 };
+    config.clips = ClipsConfig { off_share: 0.0, ..ClipsConfig::new(clips) };
     let opts = EnvOptions { start_state: Some("1_22e_0".into()), ..Default::default() };
     SpecialistEnv::new(Arc::new(config), DATA.clone(), nes, TfzStore::new(), opts).expect("env")
 }

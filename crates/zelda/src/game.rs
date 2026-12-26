@@ -632,7 +632,7 @@ impl GameView {
 
     /// The room model built from the current tiles (with the ladder's crossings while Link holds it, the game's walkable
     /// limit where a drained pond raised it, opened bomb holes as doorways, the game.yaml W wrap exit's rows, its
-    /// `wrap_in` exit and its `path_costs`).
+    /// `wrap_in` and `wrap_way` exits and its `path_costs`).
     pub fn room(&self) -> &Room {
         self.room.get_or_init(|| {
             let room = self.map.get(self.full_location());
@@ -640,16 +640,17 @@ impl GameView {
                 .and_then(|r| r.exits.get(Direction::W.name()))
                 .filter(|exit| exit.wrap)
                 .and_then(|exit| exit.span);
-            let wrap_in = room.and_then(|r| {
-                r.exits.values().find_map(|e| Some((Direction::from_exit(&e.direction)?, e.wrap_in?)))
-            });
+            let side = |rows: fn(&crate::game_map::RoomExit) -> Option<(i32, i32)>| {
+                room.and_then(|r| r.exits.values().find_map(|e| Some((Direction::from_exit(&e.direction)?, rows(e)?))))
+            };
             let holes: Vec<Direction> =
                 [Direction::N, Direction::S, Direction::W, Direction::E].into_iter().filter(|&d| self.is_bomb_door_open(d)).collect();
             Room::new(self.full_location(), self.current_tiles(), self.ladder())
                 .with_first_unwalkable(self.peek(ADDR_FIRST_UNWALKABLE))
                 .with_open_doorways(&holes)
                 .with_wrap_exit(wrap_exit)
-                .with_wrap_in(wrap_in)
+                .with_wrap_in(side(|e| e.wrap_in))
+                .with_wrap_way(side(|e| e.wrap_way))
                 .with_dock(room.and_then(|r| r.exits.values().find_map(|e| e.dock)))
                 .with_path_costs(room.map_or(&[], |r| r.path_costs.as_slice()))
                 .with_hud(room.is_some_and(|r| r.hud))

@@ -15,7 +15,7 @@ use crate::rewards::{HARD_FAILURE, NEUTRAL, OUTCOMES, SOFT_FAILURE, SUCCESS};
 use indexmap::IndexMap;
 use std::collections::HashSet;
 use std::fmt;
-use zelda::objectives::{Objective, exit_is_correct};
+use zelda::objectives::{Objective, exit_taken_is_correct};
 use zelda::{Change, GameMap, MapLocation};
 
 pub const EXIT_CORRECT: &str = "exit-correct";
@@ -162,12 +162,7 @@ pub struct StepView<'a> {
 
 impl StepView<'_> {
     fn exit_is_correct(&self, location: MapLocation) -> bool {
-        exit_is_correct(
-            self.map,
-            &self.change.previous,
-            self.prev_objective,
-            location,
-        )
+        exit_taken_is_correct(self.map, self.change, self.prev_objective, location)
     }
 }
 

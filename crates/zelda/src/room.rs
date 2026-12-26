@@ -239,6 +239,23 @@ pub struct Jump {
     pub cost: i32,
 }
 
+/// The grid-point skips a path search knows ([`Room::wavefront`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Skips {
+    /// None: plain steps.
+    Off,
+    /// The skips that lead where no walk does ([`Room::skip_jumps`]): a specialist's `clips:`.
+    Clips,
+    /// These and the screen wraps that are a route's shorter way ([`Room::way_jumps`]): its `clips: {wrap_ways: true}`.
+    Ways,
+}
+
+impl From<bool> for Skips {
+    fn from(clips: bool) -> Skips {
+        if clips { Skips::Clips } else { Skips::Off }
+    }
+}
+
 /// A room's walkability model.
 #[derive(Clone, Debug)]
 pub struct Room {
@@ -262,6 +279,10 @@ pub struct Room {
     /// The tile rows (Link's, game.yaml `wrap_in`) on which a screen wrap reaches the side of the room an exit is on,
     /// and that exit's direction ([`Room::with_wrap_in`]).
     wrap_in: Option<(Direction, (i32, i32))>,
+    /// The same of the room's game.yaml `wrap_way` exit ([`Room::with_wrap_way`]).
+    wrap_way: Option<(Direction, (i32, i32))>,
+    /// [`Room::skip_jumps`] and the `wrap_way` exit's, built on first use ([`Room::way_jumps`]).
+    way_jumps: OnceLock<Vec<Jump>>,
     /// Where Link stands to sail from the room's raft dock (game.yaml `raft_exits` `dock`, in pixels: X, Y), round 36:
     /// the dock warp's water spot is the dock's row W of it ([`Room::with_dock`]).
     dock: Option<(i32, i32)>,
@@ -307,6 +328,8 @@ impl Room {
             cave_tile: None,
             wrap_exit: None,
             wrap_in: None,
+            wrap_way: None,
+            way_jumps: OnceLock::new(),
             dock: None,
             path_cost: Vec::new(),
             hud: false,
@@ -417,6 +440,20 @@ impl Room {
     /// The exit direction and Link's tile rows of the room's `wrap_in` exit, if it has one.
     pub fn wrap_in(&self) -> Option<(Direction, (i32, i32))> {
         self.wrap_in
+    }
+
+    /// The room with its game.yaml `wrap_way` exit (`GameView::room`): the screen wrap toward the exit `direction`'s
+    /// side on `rows` is the route's way to it (0x1e E on `d3first`), a jump of the path search under [`Skips::Ways`]
+    /// alone ([`Room::way_jumps`]). The other `with_` calls that change the skips come before the first search.
+    pub fn with_wrap_way(mut self, wrap_way: Option<(Direction, (i32, i32))>) -> Room {
+        self.wrap_way = wrap_way;
+        self.way_jumps = OnceLock::new();
+        self
+    }
+
+    /// The exit direction and Link's tile rows of the room's `wrap_way` exit, if it has one.
+    pub fn wrap_way(&self) -> Option<(Direction, (i32, i32))> {
+        self.wrap_way
     }
 
     /// The room with its raft dock (`GameView::room`, game.yaml `raft_exits` `dock: [col, row]`): Link sails from
@@ -543,6 +580,17 @@ impl Room {
     /// The room's grid-point skips as path-search jumps (`crate::clips::skip_jumps`), built once per room model.
     pub fn skip_jumps(&self) -> &[Jump] {
         self.jumps.get_or_init(|| crate::clips::skip_jumps(self))
+    }
+
+    /// The room's skips with its `wrap_way` exit's screen wrap (`crate::clips::wrap_jumps`), built once per room model;
+    /// [`Room::skip_jumps`] itself in a room without one.
+    pub fn way_jumps(&self) -> &[Jump] {
+        let Some(way) = self.wrap_way else { return self.skip_jumps() };
+        self.way_jumps.get_or_init(|| {
+            let mut jumps = self.skip_jumps().to_vec();
+            jumps.extend(crate::clips::wrap_jumps(self, way));
+            jumps
+        })
     }
 
     /// Raw tile value (column, row); panics out of bounds.
@@ -910,17 +958,21 @@ impl Room {
     }
 
     /// The wavefront toward `targets` (`calculate_wavefront_for_link`).  `locked_doors` are treated as open.  With
-    /// `clips` the room's grid-point skips are jumps of the search ([`Room::skip_jumps`]; a specialist's `clips:
-    /// true`), so a place only a skip reaches (level 4 room `$21`'s island, the W exit of a room with a wrap exit)
-    /// still leads to the targets.
+    /// `skips` (a specialist's `clips:`, true for [`Skips::Clips`]) the room's grid-point skips are jumps of the search
+    /// ([`Room::skip_jumps`], [`Room::way_jumps`]), so a place only a skip reaches (level 4 room `$21`'s island, the W
+    /// exit of a room with a wrap exit) still leads to the targets.
     pub fn wavefront(
         &self,
         targets: &[Target],
         impassible: &[Tile],
         locked_doors: &[Direction],
-        clips: bool,
+        skips: impl Into<Skips>,
     ) -> Wavefront {
-        let jumps = if clips { self.skip_jumps() } else { &[] };
+        let jumps: &[Jump] = match skips.into() {
+            Skips::Off => &[],
+            Skips::Clips => self.skip_jumps(),
+            Skips::Ways => self.way_jumps(),
+        };
         if locked_doors.is_empty() {
             return self.wavefront_inner(targets, impassible, jumps);
         }

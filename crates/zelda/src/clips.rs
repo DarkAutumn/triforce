@@ -900,7 +900,8 @@ fn skip_cost(p: i32, end: i8, stashes: u8) -> i32 {
 /// 24: 0x55's W third), to the landing tile at the opposite edge; and the ladder clip (W, E) in a room where the game
 /// lays the ladder (round 24: 0x5f). Any other overworld wrap is not a jump: it ends one MOVE from the opposite edge,
 /// so a jump would make the path to that edge's exit lead out of the entry edge, and the policy learned the wrap
-/// without one (`docs/experiments/round21-gauntlet.md`).
+/// without one (`docs/experiments/round21-gauntlet.md`). The exception is a `wrap_way` exit's wrap, a jump under
+/// `Skips::Ways` (`Room::way_jumps`): it lands off the exit's one row, a walk away.
 pub fn skip_jumps(room: &Room) -> Vec<Jump> {
     let location = room.location;
     if location.in_cave || !room.is_loaded() {
@@ -908,7 +909,7 @@ pub fn skip_jumps(room: &Room) -> Vec<Jump> {
     }
     if location.level == 0 {
         let mut jumps = wrap_exit_jumps(room);
-        jumps.extend(wrap_in_jumps(room));
+        jumps.extend(room.wrap_in().into_iter().flat_map(|side| wrap_jumps(room, side)));
         if room.hud() {
             jumps.extend(hud_jumps(room));
         }
@@ -1030,12 +1031,10 @@ fn wrap_exit_jumps(room: &Room) -> Vec<Jump> {
     jumps
 }
 
-/// The jumps of the overworld `room`'s `wrap_in` exit ([`skip_jumps`]): for a W exit the E wrap from G', G and the
-/// bound on its rows to the landing at X `$00`, for an E exit the W wrap to X `$F0`, where that exit is one MOVE away.
-fn wrap_in_jumps(room: &Room) -> Vec<Jump> {
-    let Some((exit, (lo, hi))) = room.wrap_in() else {
-        return Vec::new();
-    };
+/// The jumps of the overworld `room`'s `wrap_in` exit ([`skip_jumps`]) or `wrap_way` exit (`Room::way_jumps`), given as
+/// its direction and Link's tile rows: for a W exit the E wrap from G', G and the bound on its rows to the landing at X
+/// `$00`, for an E exit the W wrap to X `$F0`, on that exit's edge.
+pub(crate) fn wrap_jumps(room: &Room, (exit, (lo, hi)): (Direction, (i32, i32))) -> Vec<Jump> {
     let wrap = exit.opposite();
     let (bound, landing) = if wrap == Direction::E { (OW_RIGHT, OW_LEFT) } else { (OW_LEFT, OW_RIGHT) };
     let mut jumps = Vec::new();

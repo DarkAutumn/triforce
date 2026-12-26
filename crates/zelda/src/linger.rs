@@ -11,7 +11,7 @@ use crate::change::{Change, MazeLoop};
 use crate::enums::{MapLocation, Tile, enemy};
 use crate::game::GameView;
 use crate::objectives::{Objective, ObjectiveKind};
-use crate::room::{Target, Wavefront};
+use crate::room::{Skips, Target, Wavefront};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -107,13 +107,13 @@ pub fn linger_wavefront(
         return w;
     }
     let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
-    Arc::new(room_wavefront(state, &targets, objective.clips))
+    Arc::new(room_wavefront(state, &targets, objective.skips()))
 }
 
 /// The wavefront toward `targets` in `state`'s room, locked doors open when Link can open them in a dungeon (a key or
 /// the magic key, [`crate::locks::unlockable_doors`]).
-pub fn room_wavefront(state: &GameView, targets: &[Target], clips: bool) -> Wavefront {
-    state.room().wavefront(targets, &[], &crate::locks::unlockable_doors(state), clips)
+pub fn room_wavefront(state: &GameView, targets: &[Target], skips: impl Into<Skips>) -> Wavefront {
+    state.room().wavefront(targets, &[], &crate::locks::unlockable_doors(state), skips)
 }
 
 /// `LingerTracker.summary()`.
