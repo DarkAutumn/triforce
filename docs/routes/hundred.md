@@ -410,6 +410,13 @@ What the walk found wrong and what was fixed: 0x24's Armos hid the bracelet from
 touched from was asked only of an entrance); the families of 0x48 and 0x28 never held the candle, so their trees could
 not be burned (`triforce.route_tasks` turns it on in the tasks of the families whose trees the route burns).
 
+**The walk proves the route and its states, not that a network can play them**: its search is given the bomb and the
+candle a step needs whatever the family's task says (`entry_states.step_config`). So it opened 0x2d's and 0x7b's rock
+walls, whose families bomb for the 10th kill alone, and a network's games stood before them (the relay, Dec 26: 1 of
+1,000 through and 0 of 1,000; since then `bombs: required` on both steps). What a network is offered is
+`crates/env/tests/route_actions.rs`: every step of this route and of any% that needs a bomb, a fire, the recorder, an
+arrow, food or a push has it on its spot under its family's own task.
+
 **The route enforces its items** (the owner, answer 6: "it should be impossible to get that far and not have all of
 the items"). `items: all` on the route (`zelda::route_items`): on entering each step Link must hold exactly
 what the steps before it give of the 100% list beyond the progress every route keeps (triforce pieces, sword, bow,

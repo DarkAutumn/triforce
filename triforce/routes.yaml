@@ -974,7 +974,7 @@ hundred:
   - {level: 0, room: '0x2c', specialist: ow-tektite, entry: E, exit: cave, clear: false}
   - {level: 0, room: '0x2c', in_cave: true, specialist: ow-tektite, entry: S, exit: S, waypoint: heart, clear: true}
   - {level: 0, room: '0x2c', specialist: ow-tektite, entry: cave, exit: E, clear: false}
-  - {level: 0, room: '0x2d', specialist: ow-zora, entry: W, exit: cave, clear: false}
+  - {level: 0, room: '0x2d', specialist: ow-zora, entry: W, exit: cave, bombs: required, clear: false}
   - {level: 0, room: '0x2d', in_cave: true, specialist: ow-zora, entry: S, exit: S, waypoint: rupees, clear: true}
   - {level: 0, room: '0x2d', specialist: ow-zora, entry: cave, exit: N, clear: false}
   - {level: 0, room: '0x1d', specialist: ow-peahat, entry: S, exit: E, clear: false}
@@ -1074,7 +1074,7 @@ hundred:
   - {level: 0, room: '0x23', in_cave: true, specialist: ow-lynel, entry: S, exit: N, clear: true}
   - {level: 0, room: '0x79', specialist: ow-tektite, entry: cave, exit: E, clear: false}
   - {level: 0, room: '0x7a', specialist: ow-tektite, entry: W, exit: E, clear: false}
-  - {level: 0, room: '0x7b', specialist: ow-leever, entry: W, exit: cave, clear: false}
+  - {level: 0, room: '0x7b', specialist: ow-leever, entry: W, exit: cave, bombs: required, clear: false}
   - {level: 0, room: '0x7b', in_cave: true, specialist: ow-leever, entry: S, exit: S, waypoint: heart, clear: true}
   - {level: 0, room: '0x7b', specialist: ow-leever, entry: cave, exit: N, clear: false}
   - {level: 0, room: '0x6b', specialist: ow-moblin, entry: S, exit: cave, clear: false}
