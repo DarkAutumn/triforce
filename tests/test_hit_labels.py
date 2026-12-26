@@ -82,7 +82,8 @@ def test_labelling_judges_the_teachers_actions_and_leaves_the_play_alone(tmp_pat
     aid = {'aid': 'hits:16:4:0.25:8:16', 'act': False, 'plain': [], 'teacher': random_network(3).to_native()}
     certain = _rollout(tmp_path, 'certain', {**aid, 'teacher': scripted('WAIT 8').to_native()})
     joints = torch.nn.functional.one_hot(certain.actions @ torch.tensor([32, 4, 1]), 352).bool()
-    others = (certain.hit_judged & ~joints)[certain.masks[:, :-1, ActionKind.WAIT]].nonzero()[:, 1]
+    plain_rows = certain.masks[:, :-1, ActionKind.WAIT] & ~certain.hit_sure      # refused, its other choices are tried
+    others = (certain.hit_judged & ~joints)[plain_rows].nonzero()[:, 1]
     assert len(others) and (others // 32 == ActionKind.WAIT).all(), "a sure teacher's one action, and the student's own"
     plain, labelled = _rollout(tmp_path, 'plain'), _rollout(tmp_path, 'labelled', aid)
     for name in ('actions', 'logp_ent_val', 'rewards', 'frames', 'health_lost', 'dones', 'masks'):

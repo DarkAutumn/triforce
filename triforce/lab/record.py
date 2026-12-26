@@ -23,8 +23,8 @@ teacher's probability taken out), ``spoil_left`` (float16, its probability on sw
 likeliest first until under 0.02) and ``spoil_replaced`` (bool, the actor's draw was swapped); ``dataset.json`` says
 ``spoil_aid`` ('act' or 'label'). ``--hit-aid`` (the hit aid, another teacher aid: docs/rust-actor.md "The hit aid",
 "In a recording"): the actions that cost a hit get probability 0 in ``teacher_joint`` where the visit ended well
-(``hit_label``) and, the teacher acting, are not drawn; every shard has ``hit_refused`` and ``hit_wrong`` (uint8
-``[n, 44]``: the 352 joint actions' bits, ``np.packbits``: refused; out of the room by a wrong way), ``hit_mass``
+(``hit_label``) and, the teacher acting, are not drawn; every shard has ``hit_judged``, ``hit_refused`` and ``hit_wrong``
+(uint8 ``[n, 44]``: the 352 joint actions' bits, ``np.packbits``: judged; refused; out of the room by a wrong way), ``hit_mass``
 (float16, the teacher's probability taken out, 0: the row untouched), ``hit_kept`` (float32, its probability on what
 the label holds), ``hit_left`` (float16, its probability on actions
 not judged), ``hit_sure`` (bool: edited, and 2% or less of the teacher was left, so the label is its clean actions
@@ -140,6 +140,7 @@ def shard_arrays(batch: dict) -> dict:
                       hit_sure=(mass > 0).numpy() & batch['hit_sure'].numpy(),
                       hit_replaced=batch['hit_replaced'].numpy(), visit_won=batch['visit_won'].numpy(),
                       visit=batch['job'].numpy(),
+                      hit_judged=np.packbits(judged.numpy(), axis=1),
                       hit_refused=np.packbits(batch['hit_refused'].numpy(), axis=1),
                       hit_wrong=np.packbits(batch['hit_wrong'].numpy(), axis=1))
     arrays.update(action_mask=batch['masks'].numpy(), action=batch['actions'].numpy(),
