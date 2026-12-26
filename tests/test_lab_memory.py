@@ -84,7 +84,7 @@ def test_a_recurrent_network_trains_on_sequences_and_plays(states_dir, tmp_path)
         run = train.main(['--name', f'mem-{mode}', '--run-id', 'g1', '--families', f'ow-start={start_task()}',
                           '--parallel', '2', '--all-routes',
                           '--steps-per-update', '64', '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '6',
-                          '--iterations', '2', '--arch', 'gru', '--bptt', '8', '--mode', mode,
+                          '--iterations', '2', '--epochs', '2', '--arch', 'gru', '--bptt', '8', '--mode', mode,
                           '--arch-config', '{"hidden_dim": 32, "core_dim": 16}', *extra])
         lines = (run / 'metrics.jsonl').read_text().splitlines()
         assert len(lines) == 2

@@ -322,13 +322,19 @@ def serve_state(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def torch_kernels():
-    """A lab training run in a test turns torch's deterministic kernels on for the worker's process
-    (``lean.use_deterministic_kernels``): off again for the next test."""
+def torch_process(serve_state):  # pylint: disable=redefined-outer-name,unused-argument
+    """What a test changed of torch for the worker's whole process, put back for the next one: the deterministic
+    kernels a lab training run turns on (``lean.use_deterministic_kernels``), and the thread count a server on the CPU
+    raises (``serve.CPU_THREADS``).  Every later test of that worker then ran its tiny operations on four threads that
+    wait for each other: on a loaded machine (Dec 26) ``test_lab_memory``'s unroll took 4 s on one thread and 270 s on
+    four, and its recurrent training ran past the 900 s limit."""
+    import torch  # pylint: disable=import-outside-toplevel
+    threads = torch.get_num_threads()
     yield
-    torch = sys.modules.get('torch')
-    if torch is not None and torch.are_deterministic_algorithms_enabled():
+    if torch.are_deterministic_algorithms_enabled():
         torch.use_deterministic_algorithms(False)
+    if torch.get_num_threads() != threads:
+        torch.set_num_threads(threads)
 
 
 TEST_TIMEOUT_ENV = 'TRIFORCE_TEST_TIMEOUT'
