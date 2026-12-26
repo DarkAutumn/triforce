@@ -1086,7 +1086,9 @@ CACHE` keeps the others in the loss: a distillation cache (`scripts/experiments/
 teachers' rows of every key, `r36_merge_record.py`) is read once (`--rehearse-rows`, 300,000 by default, the same
 number a key; `--rehearse-keys`, by default every key of the cache not in `--families`), and every PPO minibatch adds
 `--rehearse-coeff` (1.0) × KL(teacher ‖ student) on as many of its rows as the minibatch has (`lab/rehearse.py`;
-logged `losses/rehearse_kl`). The rehearsal does not fade. Its rows are the run's: drawn with the seed the run started
+logged `losses/rehearse_kl`). That holds the rehearsed keys' choices, not their values: 2.0.6.0's PPO moved those by 1.24
+on average, mostly up. `--rehearse-value-coeff` (0: off) adds that × ½(V − V_teacher)² on the same rows (logged
+`losses/rehearse_value_gap`, the mean miss). The rehearsal does not fade. Its rows are the run's: drawn with the seed the run started
 with (`--seed`, else 0), a resume's minibatch draws going on from a fresh seed. A cache whose rehearsed keys were
 recorded with a switch off for a block the student reads (`cache.json` `recorded[].obs`; a cache without `recorded`
 for a student reading any switched block) is refused (`recipe.check_rehearsal`), as `r36_merge_distill.py train`

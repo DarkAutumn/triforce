@@ -236,7 +236,7 @@ def loop(ppo, network, buffer, mark, minibatches=None) -> tuple[dict, int]:
             teacher_kl = joint_kl(batch['teacher_joint'][mb], joint_of(), batch['teacher_weight'][mb])
             loss = loss + ppo.teacher_coeff * teacher_kl
             mark('teacher term')
-            r_obs, r_masks, r_joint = ppo.rehearsal.sample(size, ppo.device)
+            r_obs, r_masks, r_joint, _ = ppo.rehearsal.sample(size, ppo.device)
             mark('rehearsal draw and copy')
             rehearse_kl = joint_kl(r_joint, network.joint_log_probs(r_obs, r_masks))
             loss = loss + ppo.rehearsal_coeff * rehearse_kl
@@ -346,7 +346,7 @@ def terms(saved: Saved, args) -> dict:
     for i in range(args.repeats * 5 + 3):
         mb = torch.randperm(batch['actions'].shape[0], device='cuda')[:size]
         obs = {k: v[mb] for k, v in batch['obs'].items()}
-        r_obs, r_masks, r_joint = ppo.rehearsal.sample(size, 'cuda')
+        r_obs, r_masks, r_joint, _ = ppo.rehearsal.sample(size, 'cuda')
         t = sync()
         out, joint_of = network.evaluate_and_joint(obs, batch['masks'][mb], batch['actions'][mb])
         t, seconds['forward own rows'] = sync(), seconds['forward own rows'] + [sync() - t]

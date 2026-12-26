@@ -106,9 +106,10 @@ def _cache(path, rows: int = 60):
         np.save(path / f'obs_{key}.npy', value.numpy().astype(lean.NARROW.get(key, np.float32)))
     np.save(path / 'action_mask.npy', np.ones((rows, 143), dtype=bool))
     np.save(path / 'teacher_joint.npy', torch.log_softmax(torch.randn(rows, 352), -1).numpy().astype(np.float16))
+    np.save(path / 'teacher_value.npy', torch.randn(rows).numpy())
     np.save(path / 'key.npy', np.zeros(rows, dtype=np.uint8))
     (path / 'cache.json').write_text(json.dumps({'keys': ['x'], 'fields': [
-        *(f'obs/{k}' for k in obs), 'action_mask', 'teacher_joint']}))
+        *(f'obs/{k}' for k in obs), 'action_mask', 'teacher_joint', 'teacher_value']}))
     return path
 
 
@@ -124,7 +125,8 @@ def _update(cache, level: int, weights=None, demos=False, device='cpu', ppo=None
                                'demo_bc_coeff': 0.1 if demos else 0.0, **config}), device=device)
     learner.lean, learner.teacher_coeff, learner.rehearsal_coeff = level, 1.0, 3.0
     learner.aux_losses = [AuxLoss.parse('hit=hit:0.5')]
-    learner.rehearsal = Rehearsal(cache, ['x'], 40, seed=1, reads=network_reads(network) if level else None)
+    learner.rehearsal = Rehearsal(cache, ['x'], 40, seed=1, reads=network_reads(network) if level else None,
+                                  values='rehearsal_value_coeff' in (ppo or {}))
     if level >= 2:
         learner.rehearsal.number_grids(device)
     if demos:
@@ -137,10 +139,28 @@ def _update(cache, level: int, weights=None, demos=False, device='cpu', ppo=None
     return network.state_dict(), learner.optimizer.state_dict()['state'], stats
 
 
+def test_the_rehearsed_values_are_pulled_to_the_teachers(tmp_path):
+    """``rehearsal_value_coeff``: over the update the value of the rehearsed rows comes nearer to the teachers' than
+    without it; at 0 the statistic is absent."""
+    cache = _cache(tmp_path / 'cache')
+    teacher = torch.from_numpy(np.load(cache / 'teacher_value.npy'))
+    obs, gaps = _rows(60, 9), []
+    for coeff in (0.0, 5.0):
+        ppo = {'rehearsal_value_coeff': coeff} if coeff else {}
+        weights, _, stats = _update(cache, 0, ppo=ppo, learning_rate=1e-3)
+        assert ('losses/rehearse_value_gap' in stats) == bool(coeff)
+        network = _network()
+        network.load_state_dict(weights)
+        with torch.no_grad():
+            gaps.append(float((network.eval().get_value(obs).view(-1) - teacher).abs().mean()))
+    assert gaps[1] < gaps[0]
+
+
 CASES = {'no teachers': {}, 'every teacher weight 0': {'weights': dict.fromkeys(FAMILIES, 0.0)},
          'one weight 0, one 0.5': {'weights': {'a': 0.0, 'b': 0.5}}, 'demonstrations': {'demos': True},
          'teachers faded out': {'weights': {'a': 0.0}, 'ppo': {'teacher_coeff': 0.0}},
          'teacher values': {'weights': {'a': 0.0}, 'ppo': {'teacher_value_coeff': 0.5}},
+         'rehearsed values held': {'ppo': {'rehearsal_value_coeff': 0.06}},
          'rollouts of unlike lengths': {'steps': [11, 7, 9]},
          'stopped by the KL': {'learning_rate': 3e-3, 'target_kl': 1e-3, 'kl_rollback': None},
          'rolled back by the KL': {'learning_rate': 3e-2, 'target_kl': 1e-3, 'kl_rollback': 1.0}}
@@ -279,7 +299,7 @@ def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monk
     cache, free = _cache(tmp_path / 'cache'), [2 * rehearse.PLACE_MARGIN]
     monkeypatch.setattr(torch.cuda, 'mem_get_info', lambda device: (free[0], 0))    # whatever else fills the card
     reads = network_reads(_network())
-    host, card, numbered, full, later = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads) for _ in range(5))
+    host, card, numbered, full, later = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads, values=True) for _ in range(5))
     numbered.number_grids('cuda')
     assert card.place('cuda')['card'] and numbered.place('cuda')['card']
     free[0] = rehearse.PLACE_MARGIN
@@ -289,7 +309,7 @@ def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monk
     free[0] = 2 * rehearse.PLACE_MARGIN
     assert later.place('cuda')['card'] and later.placed['update'] == 3 and later.masks.is_cuda
     assert 'on the card since update 3' in capsys.readouterr().out
-    failed, told = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads) for _ in range(2))
+    failed, told = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads, values=True) for _ in range(2))
     move, moves = torch.Tensor.to, []
 
     def out_of_memory(self, *args, **kwargs):
@@ -310,9 +330,10 @@ def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monk
     for _ in range(3):
         want = host.sample(16, 'cuda')
         for other in (card, full, numbered, later, failed, told):
-            obs, masks, joint = other.sample(16, 'cuda')
+            obs, masks, joint, value = other.sample(16, 'cuda')
             obs = lean.with_grids(obs)
             assert obs.keys() == want[0].keys() and torch.equal(masks, want[1]) and torch.equal(joint, want[2])
+            assert torch.equal(value, want[3])
             assert all(obs[k].dtype == v.dtype and torch.equal(obs[k], v) for k, v in want[0].items())
 
 

@@ -215,6 +215,9 @@ def parse_args(argv=None):
                         help="the keys rehearsed (default: every key of the cache not in --families)")
     parser.add_argument('--rehearse-rows', type=int, default=300_000, help="rows held, equal a key")
     parser.add_argument('--rehearse-coeff', type=float, default=1.0)
+    parser.add_argument('--rehearse-value-coeff', type=float, default=0.0,
+                        help="weight of ½(V − V_teacher)² on the rehearsed rows, so the rooms not rolled out keep their "
+                             "teachers' values (0: off, they drift)")
     parser.add_argument('--demos', nargs='+', default=None, metavar='FILE',
                         help="demonstration files (triforce.demos) behavior-cloned during PPO (--demo-coeff), with the "
                              "families' task demos")
@@ -255,6 +258,9 @@ def parse_args(argv=None):
     if args.teacher_floor > 0 and args.teacher_fade <= 0:
         parser.error(f"--teacher-floor {args.teacher_floor} without --teacher-fade: the weight never fades, so it "
                      f"never reaches a floor (it stays --teacher-coeff {args.teacher_coeff})")
+    if args.rehearse_value_coeff < 0 or (args.rehearse_value_coeff and not (args.rehearse and args.rehearse_coeff > 0)):
+        parser.error(f"--rehearse-value-coeff {args.rehearse_value_coeff}: 0 or more, and only beside --rehearse with "
+                     f"--rehearse-coeff above 0 (the same rows)")
     if args.vf_coeff < 0:
         parser.error(f"--vf-coeff {args.vf_coeff}: the critic's weight is 0 or more")
     if not 0.0 < args.rollback_lr_factor <= 1.0:
@@ -708,6 +714,8 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
         cache = Path(args.rehearse) / 'cache.json'
         rehearse = {'cache': manifest.label(args.rehearse), 'cache_json_sha256': manifest.file_sha256(cache),
                     'keys': args.rehearse_keys, 'rows': args.rehearse_rows, 'coeff': args.rehearse_coeff}
+        if args.rehearse_value_coeff > 0:       # absent while off: an older run's recipe reads the same
+            rehearse['value_coeff'] = args.rehearse_value_coeff
     return {'mode': args.mode, 'actor': args.actor if args.mode == 'imitate' else 'student',
             'iterations': args.iterations, 'parallel': args.parallel, 'steps_per_env': steps_per_env,
             'ppo': when_set(cfg.to_dict()), 'aux': list(args.aux), 'try_others': tried,
@@ -999,11 +1007,13 @@ def main(argv=None) -> Path:
             network.link_only = True
         if args.rehearse:
             rehearsal = Rehearsal(Path(args.rehearse), rehearsed, args.rehearse_rows, seed=rehearse_seeds['rows'],
-                                  draw_seed=rehearse_seeds['draws'], reads=network_reads(network) if level else None)
+                                  draw_seed=rehearse_seeds['draws'], reads=network_reads(network) if level else None,
+                                  values=args.rehearse_value_coeff > 0)
             if level >= 2:
                 rehearsal.number_grids(args.device)
             print(f"[lab] rehearsal: {rehearsal.rows:,} rows of {len(rehearsed)} keys from {args.rehearse} "
-                  f"(weight {args.rehearse_coeff})", flush=True)
+                  f"(weight {args.rehearse_coeff}"
+                  + (f", their values {args.rehearse_value_coeff})" if args.rehearse_value_coeff else ')'), flush=True)
         curricula = {}
         continuing = resume is not None and resume.checkpoint is not None
         for family in families:
@@ -1022,7 +1032,7 @@ def main(argv=None) -> Path:
         ppo.restore_lr(lab_state.get('lr'))     # a resumed run's learning rate as its rollbacks left it
         ppo.aux_losses = aux_losses
         ppo.rehearsal = rehearsal
-        ppo.rehearsal_coeff = args.rehearse_coeff
+        ppo.rehearsal_coeff, ppo.rehearsal_value_coeff = args.rehearse_coeff, args.rehearse_value_coeff
         ppo.lean = level
         if args.demos:
             ppo.demo_batch = load_demos(args.demos)
