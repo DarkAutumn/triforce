@@ -468,6 +468,126 @@ def test_a_lab_trainers_server_stages_one_copy_a_batch_and_answers_no_hit_logits
     assert all(each._graphs and not each._eager for name, each in servers.items() if name != 'eager')
 
 
+class Digest(LabNet):
+    """A toy whose outputs are fingerprints of each observation array, exact on every device (64-bit integer sums): a
+    row, an element or an array in another's place changes them."""
+    arch = 'test-digest'
+    defaults = {'seed': 0}
+
+    def __init__(self, config):
+        super().__init__(config)
+        self.anchor = torch.nn.Parameter(torch.zeros(1))
+        generator = torch.Generator().manual_seed(self.config['seed'])
+        for key, space in sorted(self.config.obs_spec.items()):
+            weights = torch.randint(-2**62, 2**62, (int(np.prod(space['shape'])),), generator=generator) * 2 + 1
+            self.register_buffer(f'w_{key}', weights)
+
+    def heads(self, obs, state=None):
+        rows, parts = obs['action_mask'].shape[0], []
+        for key in sorted(self.config.obs_spec):
+            value = obs[key].reshape(rows, -1)
+            bits = value.contiguous().view(torch.int32) if value.dtype == torch.float32 else value
+            digest = (bits.long() * getattr(self, f'w_{key}')).sum(dim=1)
+            parts += [(digest >> shift) & 0xFFFF for shift in (0, 16, 32, 48)]
+        parts = torch.stack(parts, dim=1).float()
+        assert parts.shape[1] <= 143, "an array's fingerprint would be cut off"
+        kind, direction, duration = torch.nn.functional.pad(parts, (0, 143 - parts.shape[1])).split([11, 88, 44], dim=1)
+        hit = torch.nn.functional.pad(parts + 1.0, (352 - parts.shape[1], 0))
+        return Heads(kind, direction.reshape(rows, 11, 8), duration.reshape(rows, 11, 4), parts[:, 0] + 2.0,
+                     {'hit': hit}), state
+
+
+def _random_rows(rng, n: int) -> dict:
+    """``n`` rows of random values in every observation array, of the layout's shapes and dtypes: no two rows alike."""
+    rows = {}
+    for key, space in native_spec().items():
+        shape = (n, *space['shape'])
+        rows[key] = (rng.random(shape) < 0.5 if key == 'action_mask'
+                     else rng.standard_normal(shape, dtype=np.float32) if space['vocab'] is None
+                     else rng.integers(0, space['vocab'], shape))
+    return rows
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+@pytest.mark.parametrize('staged', [True, False])
+def test_a_plays_batch_reaches_the_network_with_every_row_and_array_in_place(monkeypatch, staged):
+    """A chain's server (no learner) stages its batches too: two networks' rows mixed in one batch, every size up to
+    past the largest bucket, fresh random arrays each time. Each row's answer is the network's fingerprint of that
+    row's own arrays, computed on the CPU, exactly (a graph's own checks compare it with the inputs it was given, so
+    they can't see a row or an array put in another's place)."""
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
+    monkeypatch.setenv('TRIFORCE_SERVE_STAGING', '1' if staged else '0')
+    server = Server(device='cuda')
+    assert server.graphs and server.hits and server.staged is staged
+    assert serve_module.serve_mode()['staged'] is staged and serve_module.serve_mode()['hits']
+    answered = []
+
+    class Queue:            # pylint: disable=too-few-public-methods
+        logits_size = 11 * 13
+
+        @staticmethod
+        def answer(slots, logits, values, hit):
+            answered.append((slots.copy(), logits.copy(), values.copy(), hit.copy()))
+    server.queue = Queue()
+    networks = [Digest({'obs_spec': native_spec(), 'seed': seed}) for seed in (1, 2)]
+    server.models = {i: Digest(network.config).to('cuda').eval() for i, network in enumerate(networks)}
+    rng = np.random.default_rng(3)
+    for n in (1, 2, 3, 7, 33, 64, 160):
+        for _ in range(serve_module.GRAPH_CHECKS + 2):
+            obs = _random_rows(rng, n)
+            # 64 rows of one network: a full bucket, nothing padded.
+            models = np.zeros(n, dtype=np.int64) if n == 64 else rng.integers(0, 2, n)
+            slots = rng.permutation(n)
+            server.answer({'obs': obs, 'slot': slots, 'model': models, 'job': np.arange(n),
+                           'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
+            got_slots, logits, values, hit = answered.pop()
+            assert np.array_equal(got_slots, slots)
+            for index, network in enumerate(networks):
+                rows = np.nonzero(models == index)[0]
+                if not len(rows):
+                    continue
+                heads, _ = network.heads({key: torch.from_numpy(value[rows]) for key, value in obs.items()})
+                assert np.array_equal(logits[rows], heads.flat().numpy()), (n, index)
+                assert np.array_equal(values[rows], heads.value.numpy()), (n, index)
+                assert np.array_equal(hit[rows], heads.aux['hit'].numpy()), (n, index)
+    assert server._graphs and not server._eager
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+def test_a_play_gets_the_same_bits_whether_its_batch_is_one_copy_or_one_an_array(observations, monkeypatch):
+    """The network of the generation (a ``hitnet`` with its hit head) through two chains' servers, staged and not: the
+    logits, the values and the hit logits are the same floats, bit for bit, for one row, a padded bucket and more."""
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
+    torch.manual_seed(19)
+    network = nets.create('hitnet', native_spec(), hidden_dim=64).to('cuda').eval()
+    answered = {}
+
+    def server(staged):
+        class Queue:            # pylint: disable=too-few-public-methods
+            logits_size = 11 * 13
+
+            @staticmethod
+            def answer(slots, logits, values, hit):
+                answered[staged] = (logits.tobytes(), values.tobytes(), hit.tobytes())
+        monkeypatch.setenv('TRIFORCE_SERVE_STAGING', '1' if staged else '0')
+        made = Server(device='cuda')
+        made.queue, made.models[0] = Queue(), network
+        assert made.staged is staged
+        return made
+    servers = [server(True), server(False)]
+    total = observations['action_mask'].shape[0]
+    for n in (1, 3, 8, total):
+        for start in range(serve_module.GRAPH_CHECKS + 1):
+            rows = (np.arange(n) + start) % total
+            batch = {'obs': {key: value[rows] for key, value in observations.items()}, 'slot': np.arange(n),
+                     'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n), 'step': np.zeros(n, dtype=np.int64),
+                     'bootstrap': np.zeros(n, dtype=bool)}
+            for each in servers:
+                each.answer(batch)
+            assert answered[True] == answered[False], n
+    assert all(each._graphs and not each._eager for each in servers)
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
 def test_a_capture_that_runs_out_of_gpu_memory_serves_eagerly_and_the_run_goes_on(observations, monkeypatch,
                                                                                    capsys):

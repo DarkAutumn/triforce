@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from triforce import registry, select_checkpoint
+from triforce import eval_batch, registry, select_checkpoint
 
 from .conftest import SEGMENT_STATE, SEGMENT_STOP_STEP, promote_untrained, require_state
 from .networks import scripted
@@ -167,6 +167,20 @@ def test_a_promotion_during_the_batch_neither_changes_the_reference_nor_stops_th
     assert rows['promoted']['sha1'] == registry.checkpoint_sha1(registry.promoted_checkpoint(FAMILY, root))
     assert rows['promoted']['screen'] is None and rows['promoted']['confirm'] is None
     assert 'screen_vs_promoted' not in rows['it000002']
+
+
+def test_the_chains_play_as_many_games_at_once_as_asked(team, tmp_path):
+    """Its ``--parallel`` reaches every chain's command; without it they play ``eval-chain``'s 40 games at once."""
+    root, _ = team
+    argv = ['--models-dir', str(root), FAMILY, 'r', '--route', 'd3first', '--segment', 'd3', '--chains-dir',
+            str(tmp_path / 'chains')]
+    for given, games in (([], '40'), (['--parallel', '3'], '3')):
+        plan, pool = select_checkpoint.build_plan(select_checkpoint.build_parser().parse_args([*argv, *given]))
+        chain = eval_batch.chain_entry('x', select_checkpoint.candidate_args(plan, pool[0], 'screen'), plan.options)
+        command, = chain.commands
+        assert command.count('--parallel') == 1 and command[command.index('--parallel') + 1] == games
+        entry = select_checkpoint.measured_entry(plan, 'x', 'screen', lambda: None)
+        assert entry.parallel == int(games)
 
 
 def test_a_route_with_a_namespace_finds_the_chains_it_played(team, tmp_path, capsys):

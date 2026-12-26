@@ -759,12 +759,14 @@ def analyze(paths: list, out=None, top_rooms: int = 12) -> str:
 
 
 def main(argv=None) -> int:
+    sys.path.insert(0, str(ROOT))
+    from triforce.cli import CHAIN_GAMES  # pylint: disable=import-outside-toplevel
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
     sub = parser.add_subparsers(dest='command', required=True)
     p_run = sub.add_parser('run', help="play the runs, then report")
     p_run.add_argument('--runs', type=int, default=100)
     p_run.add_argument('--first-seed', type=int, default=0)
-    p_run.add_argument('--parallel', type=int, default=10)
+    p_run.add_argument('--parallel', type=int, default=CHAIN_GAMES)
     p_run.add_argument('--models-dir', default=None, help="a team other than main's (e.g. one network in every slot)")
     p_run.add_argument('--power-on', action='store_true',
                        help="start each run from console power on (the golden races' start) instead of the start state")
@@ -776,7 +778,7 @@ def main(argv=None) -> int:
     p_250 = sub.add_parser('runs250', help="the 250-run test of a build from power on, then stats")
     p_250.add_argument('--runs', type=int, default=RUNS250)
     p_250.add_argument('--first-seed', type=int, default=0)
-    p_250.add_argument('--parallel', type=int, default=10)
+    p_250.add_argument('--parallel', type=int, default=CHAIN_GAMES)
     p_250.add_argument('--route', default=ROUTE, help=f"the route played (default {ROUTE}; d2first before 2.0.0.0)")
     p_250.add_argument('--allow-incompatible-models', action='store_true',
                        help="play a team stamped by a later version (the version's own override)")
@@ -814,7 +816,6 @@ def main(argv=None) -> int:
     if args.command == 'analyze':
         analyze(args.records, args.markdown, args.rooms)
         return 0
-    sys.path.insert(0, str(ROOT))
     from triforce.jobs import require_job  # pylint: disable=import-outside-toplevel
     require_job()               # crunching and archiving many replays: a job (--timeout states how long)
     if args.command == 'stats':

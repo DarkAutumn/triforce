@@ -11,6 +11,13 @@ from pathlib import Path
 from typing import Optional
 
 
+# Games a whole-game chain plays at once unless told otherwise (`eval-chain`, `eval-batch`, `full_runs.py`,
+# `clean_games.py`), each on a thread of its own when a served network acts. A game mostly waits for the network's
+# answer, so more games than cores fill its batches: 40 gave x1.5 the decisions a second of 20 at the same load, 64 no
+# more (docs/performance.md "What a chain costs").
+CHAIN_GAMES = 40
+
+
 def load_chain_route(route_name: str, stop_at=None, start_from=None, power_on=None, clips=True,
                      clips_off_from=None, arrivals=None):
     """The route (``--from``, ``--stop-at``, ``--arrivals`` and the power-on start checked, ``runner.Route.load``);
@@ -624,8 +631,11 @@ def add_eval_chain_arguments(chain):
                             "(a family's promoted.<route> over its promoted; on a route with own_models_until its "
                             "promoted.<route> before that step, its late.<route> over its promoted from it on)")
     chain.add_argument('--runs', type=int, default=20)
-    chain.add_argument('--parallel', type=int, default=1, help="envs in the chain pool")
-    chain.add_argument('--threads', type=int, default=None, help="pool worker threads (default min(parallel, cores))")
+    chain.add_argument('--parallel', type=int, default=CHAIN_GAMES,
+                       help="games played at once: envs in the chain pool (default %(default)s)")
+    chain.add_argument('--threads', type=int, default=None,
+                       help="pool worker threads (default: a thread a game when a served network plays, else "
+                            "min(parallel, cores))")
     chain.add_argument('--first-seed', type=int, default=0)
     chain.add_argument('--act', type=act_argument(), default=MODEL_ACT,
                        help=f"model: each model's act mode (registry); else the {ACT_HELP} for every model")

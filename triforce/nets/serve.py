@@ -101,8 +101,8 @@ def serve_graphs() -> bool:
 
 def serve_mode() -> dict:
     """How this process serves its networks, for a run's manifest (``training.serve``): ``graphs`` (CUDA graphs
-    replayed) or ``eager``, the batch window in seconds, the device, the precision, and in a learner with graphs
-    whether a batch is one staged copy (``staged``) and whether the answers carry the hit logits (``hits``)."""
+    replayed) or ``eager``, the batch window in seconds, the device, the precision, whether a graph's batch is one
+    staged copy (``staged``) and whether the answers carry the hit logits (``hits``; a learner's with graphs don't)."""
     device = serve_device()
     graphs = serve_graphs() and device.type == 'cuda'
     default = GRAPH_GATHER if graphs else DEFAULT_GATHER
@@ -110,7 +110,7 @@ def serve_mode() -> dict:
     return {'forward': 'graphs' if graphs else 'eager', 'device': device.type,
             'gather': float(os.environ.get('TRIFORCE_SERVE_GATHER', default)),
             'half': serve_half() and device.type == 'cuda',
-            'staged': capture_all and flag('TRIFORCE_SERVE_STAGING', True),
+            'staged': graphs and flag('TRIFORCE_SERVE_STAGING', True),
             'hits': not capture_all or flag('TRIFORCE_SERVE_HITS', False)}
 
 
@@ -220,10 +220,11 @@ class Server:
         self._captured: set[int] = set()
         self._copies: dict = {}
         # The lab trainer's server (``capture_all``) answers no hit logits: a training never reads them (a play's
-        # records do, `Decided.danger`); ``$TRIFORCE_SERVE_HITS=1`` keeps them. And it stages a batch's observation
-        # arrays for one host-to-device copy (``_Graph`` ``staged``; ``$TRIFORCE_SERVE_STAGING=0``: one copy an array).
+        # records do, `Decided.danger`); ``$TRIFORCE_SERVE_HITS=1`` keeps them.
         self.hits = not self.capture_all or flag('TRIFORCE_SERVE_HITS', False)
-        self.staged = self.capture_all and flag('TRIFORCE_SERVE_STAGING', True)
+        # A batch's observation arrays go to the GPU as one copy (``_Graph`` ``staged``), in plays and trainings
+        # alike; ``$TRIFORCE_SERVE_STAGING=0``: one copy an array.
+        self.staged = self.graphs and flag('TRIFORCE_SERVE_STAGING', True)
         # A measurement (``$TRIFORCE_SERVE_ALTERNATE=1``, round40.md "Where a teacher's time goes"): a learner's
         # rollouts alternate between the graphs (1 ms window) and the eager forward (5 ms), the first with graphs,
         # so both are timed under the same load; ``replaying`` says which the current rollout serves with.

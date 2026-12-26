@@ -4,7 +4,7 @@
         [--runs 1000] [--first-seed 0] [--clips on|off] [--act model|MODE]
         [--confirm 1000] [--confirm-top 1] [--confirm-first-seed S] [--only LABEL,...] [--no-promoted]
         [--apply] [--output PATH] [--chains-dir DIR] [--name BATCH] [--report-only] [--redo]
-        [--parallel CORES] [--logs-dir DIR] [--models-dir DIR]
+        [--parallel N] [--logs-dir DIR] [--models-dir DIR]
 
 The candidates are the run's numbered checkpoints (``train --checkpoint-every N``: ``<run>/checkpoints/it<N>/``,
 labelled ``it<N>``) and its ``ckpt.pt`` (``last``; a numbered checkpoint with the same weights is left out), and,
@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import paths, store
+from .cli import CHAIN_GAMES
 from .eval_batch import (BatchError, Entry, Options, arrival, arrival_hearts, bare_state, batch_work,
                          chain_entry, check_chain_scopes, parse_target, read_runs, route_segments, run_batch,
                          segment_starts)
@@ -505,7 +506,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--name', default=None, help="the batch's name (default select-<family>-<run>-<segment>)")
     parser.add_argument('--report-only', action='store_true', help="only read the chains that exist")
     parser.add_argument('--redo', action='store_true', help="measure again what was measured")
-    parser.add_argument('--parallel', type=int, default=os.cpu_count() or 1, help="envs of each chain")
+    parser.add_argument('--parallel', type=int, default=CHAIN_GAMES,
+                        help="games each chain plays at once (default %(default)s, eval-chain's)")
     parser.add_argument('--logs-dir', default=None)
     parser.add_argument('--models-dir', default=None)
     parser.add_argument('--team', default=None,
@@ -563,7 +565,7 @@ def build_plan(args) -> tuple[Plan, list[Candidate]]:
         c if c.isalnum() or c in '-_.' else '-' for c in tag))
     team = registry.team_in_use(args.models_dir)
     options = Options(args.name or f'select-{args.family}-{run_dir.name}-{where}', args.parallel, 1, args.models_dir,
-                      args.redo, team and team['name'])
+                      args.redo, team and team['name'], chain_games=args.parallel)
     # The part the candidates play (round 32): a start before the route's own_models_until selects its own run.
     route = args.route or registry.MAIN_ROUTE
     steps = route_steps(route)

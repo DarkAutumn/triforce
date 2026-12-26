@@ -43,8 +43,8 @@ struct Reply {
     ready: bool,
     logits: Vec<f32>,
     value: f32,
-    /// The hit head's P(Link is hit) per joint action, when the network has one (`hit` false: none).
-    danger: Vec<f32>,
+    /// The hit head's logits per joint action, when the network has one (`hit` false: none, and these are stale).
+    hits: Vec<f32>,
     hit: bool,
 }
 
@@ -145,13 +145,14 @@ impl ExternalQueue {
             st.replies.resize_with(slot + 1, Reply::default);
         }
         st.replies[slot].logits = vec![0.0; self.heads.size()];
-        st.replies[slot].danger = vec![0.0; self.heads.joint_size()];
+        st.replies[slot].hits = vec![0.0; self.heads.joint_size()];
         slot
     }
 
-    /// Worker side: posts `obs` for `request` and waits for the answer: the logits into `logits`, the value
-    /// returned. An error once the queue is closed.
-    /// Worker side, also: the hit head's danger into `danger` and whether there is one.
+    /// Worker side: posts `obs` for `request` and waits for the answer: the logits into `logits`, the hit head's
+    /// P(Link is hit) per joint action into `danger` (left as it is without one); returned: the value and whether
+    /// the network has a hit head. The probabilities are worked out here, after the lock is given back: the server
+    /// is one thread that every env waits for. An error once the queue is closed.
     fn ask(&self, request: Request, obs: &ObsData, logits: &mut [f32], danger: &mut [f32]) -> Result<(f32, bool), String> {
         let mut st = self.lock();
         if let Some(why) = &st.closed {
@@ -169,8 +170,15 @@ impl ExternalQueue {
             if reply.ready {
                 reply.ready = false;
                 logits.copy_from_slice(&reply.logits);
-                danger.copy_from_slice(&reply.danger);
-                return Ok((reply.value, reply.hit));
+                let (value, hit) = (reply.value, reply.hit);
+                if hit {
+                    danger.copy_from_slice(&reply.hits);
+                }
+                drop(st);
+                if hit {
+                    danger.iter_mut().for_each(|p| *p = 1.0 / (1.0 + (-*p).exp()));
+                }
+                return Ok((value, hit));
             }
             st = self.answered.wait(st).unwrap_or_else(|e| e.into_inner());
         }
@@ -242,9 +250,7 @@ impl ExternalQueue {
             let row = hit.map(|h| &h[i * joint..(i + 1) * joint]).filter(|row| !row[0].is_nan());
             reply.hit = row.is_some();
             if let Some(row) = row {
-                for (p, &h) in reply.danger.iter_mut().zip(row) {
-                    *p = 1.0 / (1.0 + (-h).exp());
-                }
+                reply.hits.copy_from_slice(row);
             }
             reply.ready = true;
         }
@@ -509,5 +515,101 @@ impl Actor<ZeldaAction> for HybridActor {
                 Ok(None)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{Dtype, KeySpec};
+
+    /// What asker `slot` posts in its `round`, and what the test's server makes of it: every number of the answer
+    /// names the row it was made from.
+    fn token(slot: usize, round: usize) -> f32 {
+        (slot * 100 + round) as f32
+    }
+
+    fn logit(token: f32, i: usize) -> f32 {
+        token * 1000.0 + i as f32
+    }
+
+    fn hit_logit(token: f32, j: usize) -> f32 {
+        ((token as usize * 31 + j * 7) % 1000) as f32 / 50.0 - 10.0
+    }
+
+    /// Twelve envs ask at once, each by turns a network with a hit head and one without, every third time for a value
+    /// alone; the server answers whatever it finds pending, last row first. Each env gets its own row back: the
+    /// logits, the value and, only from a network with a head, the head's probabilities, the sigmoid of its own row's
+    /// logits bit for bit (without one `danger` stays what the last answer with one made it).
+    #[test]
+    fn every_asker_gets_its_own_rows_answer() {
+        const ASKERS: usize = 12;
+        const ROUNDS: usize = 40;
+        let heads = Heads { kinds: 3, directions: 2, durations: 4 };
+        let (size, joint) = (heads.size(), heads.joint_size());
+        let layout = Arc::new(ObsLayout::new(vec![KeySpec::new("token", &[1], Dtype::F32)]));
+        let queue = ExternalQueue::new(&layout, heads);
+        let slots: Vec<usize> = (0..ASKERS).map(|_| queue.slot()).collect();
+        assert_eq!(slots, (0..ASKERS).collect::<Vec<_>>());
+        std::thread::scope(|scope| {
+            let askers: Vec<_> = slots
+                .iter()
+                .map(|&slot| {
+                    let (queue, layout) = (&queue, layout.clone());
+                    scope.spawn(move || {
+                        let mut obs = ObsData::new(layout);
+                        let (mut logits, mut danger) = (vec![0.0; size], vec![-1.0f32; joint]);
+                        let mut want = danger.clone();
+                        for round in 0..ROUNDS {
+                            let own = token(slot, round);
+                            obs.row().f32(0)[0] = own;
+                            let (model, bootstrap) = ((slot + round) % 2, round % 3 == 2);
+                            let request = Request { slot, model, job: 0, step: round as i64, bootstrap };
+                            let (value, hit) = queue.ask(request, &obs, &mut logits, &mut danger).unwrap();
+                            assert_eq!((value, hit), (-own, model == 1), "slot {slot} round {round}");
+                            if hit {
+                                want = (0..joint).map(|j| 1.0 / (1.0 + (-hit_logit(own, j)).exp())).collect();
+                            }
+                            for (i, &l) in logits.iter().enumerate() {
+                                assert_eq!(l, logit(own, i), "slot {slot} round {round} logit {i}");
+                            }
+                            for (j, (p, want)) in danger.iter().zip(&want).enumerate() {
+                                assert_eq!(p.to_bits(), want.to_bits(), "slot {slot} round {round} action {j}");
+                            }
+                        }
+                    })
+                })
+                .collect();
+            let (mut obs, mut requests) = (ObsColumns::new(&layout, 0), Vec::new());
+            let mut answered = 0;
+            while answered < ASKERS * ROUNDS {
+                if !queue.take(Duration::from_secs(5), Duration::from_micros(200), ASKERS, &mut obs, &mut requests) {
+                    break;
+                }
+                let rows: Vec<usize> = (0..requests.len()).rev().collect();
+                let tokens: Vec<f32> = rows.iter().map(|&r| obs.columns[0].f32()[r]).collect();
+                let slots: Vec<usize> = rows.iter().map(|&r| requests[r].slot).collect();
+                let logits: Vec<f32> = tokens.iter().flat_map(|&t| (0..size).map(move |i| logit(t, i))).collect();
+                let values: Vec<f32> = tokens.iter().map(|&t| -t).collect();
+                let hits: Vec<f32> = rows
+                    .iter()
+                    .zip(&tokens)
+                    .flat_map(|(&r, &t)| {
+                        let head = requests[r].model == 1;
+                        (0..joint).map(move |j| if head { hit_logit(t, j) } else { f32::NAN })
+                    })
+                    .collect();
+                queue.answer(&slots, &logits, &values, Some(&hits)).unwrap();
+                answered += rows.len();
+            }
+            if answered < ASKERS * ROUNDS {
+                // An asker failed and asks no more: the others end too, and its panic is the test's. (Only then: a
+                // closed queue answers an env that has not picked up its reply yet with the reason instead.)
+                queue.close("an asker failed".to_owned());
+            }
+            for asker in askers {
+                asker.join().unwrap();
+            }
+        });
     }
 }

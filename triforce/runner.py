@@ -998,7 +998,8 @@ class ChainPool:
     cheated bomb, key or rupee (as its record counts them), a failure whose last room's outcome is ``cheated`` and
     whose reason names the item, the room, the route step and the frame; a win of such a pool is an uncheated one.
     ``max_room_steps`` (None = off): a run ends ``stuck`` (``room-limit``) on that many actions in one room, whatever
-    its family's own budget."""
+    its family's own budget.  ``threads`` None: a thread a game when a served network acts (a game then mostly waits
+    for its answer), else the pool's own default, min(``num_envs``, cores)."""
 
     def __init__(self, route: Route, seeds: Sequence[int], policies: Policies, num_envs: int = 1,
                  threads: Optional[int] = None, seed: int = 0, fps: float = 0.0,
@@ -1028,6 +1029,8 @@ class ChainPool:
                                  policies=policies.names, harvest_every_room=harvest_every_room,
                                  stop_on_cheat=stop_on_cheat, max_room_steps=max_room_steps)
         num_envs = max(1, min(num_envs, len(seeds)))
+        if threads is None and any(isinstance(p, _native.ExternalPolicy) for p in policies.policies):
+            threads = num_envs
         self.pool = _native.EnvPool(task, num_envs=num_envs, threads=threads, seed=seed, fps=fps, record=record)
 
     def play(self):
@@ -1089,7 +1092,7 @@ class Runner:
         checkpoints: specialist name → checkpoint path, overriding the registry's promoted model.
         specialist_configs: specialist name → loaded config, replacing its canonical YAML at runtime.
         networks: specialist name → a ``ZeldaPolicy`` to act with instead of a checkpoint.
-        parallel: envs in the chain pool; threads: its worker threads (default min(parallel, cores)).
+        parallel: envs in the chain pool; threads: its worker threads (None: ``ChainPool``'s default).
         act: None = each model's act mode (registry), else this act mode for all.
         harvest: save every handoff's pre-entry state under this directory (``ChainPool``); harvest_every_room: every
         correct room entry's.

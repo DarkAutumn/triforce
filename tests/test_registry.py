@@ -9,9 +9,10 @@ import pytest
 import torch
 
 import triforce
-from triforce import _native, convert, registry
+from triforce import _native, convert, nets, registry
 from triforce.evaluate import evaluate_specialist
-from triforce.model import NOISE_SIZE, ModelConfig, ZeldaPolicy, obs_spec_from_space, policy_spec, widen_policy
+from triforce.model import NOISE_SIZE, ModelConfig, ZeldaPolicy, layer_init, obs_spec_from_space, policy_spec, \
+    widen_policy
 from triforce.observation import observation_space
 from triforce.ppo import PPO, Collector, PPOConfig
 
@@ -50,6 +51,63 @@ def test_checkpoint_round_trip_restores_model_and_optimizer(tmp_path):
     original = optimizer.state_dict()['state']
     for param_id, state in restored.state_dict()['state'].items():
         assert torch.equal(state['exp_avg'], original[param_id]['exp_avg'])
+
+
+def _native_layout() -> dict:
+    return {key: {'shape': list(space['shape']), 'vocab': space['vocab']} for key, space in _native.OBS_SPEC.items()}
+
+
+def _load_without_the_qr(monkeypatch, path, **options):
+    """(the network ``load_model`` gives, torch's generator after it) from seed 2, with the QR refused."""
+    def refused(*_args, **_kwargs):
+        raise AssertionError("a load orthogonalized weights that the checkpoint replaces")
+    torch.manual_seed(2)
+    with monkeypatch.context() as patch:
+        patch.setattr(torch.linalg, 'qr', refused)
+        loaded, _ = registry.load_model(path, **options)
+    return loaded, torch.get_rng_state()
+
+
+def _same_weights(a, b) -> bool:
+    a, b = a.state_dict(), b.state_dict()
+    return a.keys() == b.keys() and all(torch.equal(a[key], b[key]) for key in a)
+
+
+@pytest.mark.parametrize('arch', ['zelda', 'hitnet', 'gru', 'roomheads', 'hitshift'])
+def test_a_loaded_network_skips_the_orthogonalization_and_nothing_else_changes(tmp_path, monkeypatch, arch):
+    """``load_model`` builds the network without ``layer_init``'s QR, which ran on every core for weights the checkpoint
+    replaces. The loaded weights are the checkpoint's, torch's generator stands where building the network the plain way
+    leaves it (a training draws from it after a load), and a layer made afterwards is orthogonal again."""
+    settings = {'hidden_dim': 64}
+    if arch == 'hitshift':      # built of two other networks
+        settings = {'policy': nets.create('zelda', _native_layout(), **settings).config.to_dict(),
+                    'hitnet': nets.create('hitnet', _native_layout(), hit='joint', **settings).config.to_dict()}
+    torch.manual_seed(1)
+    network = nets.create(arch, _native_layout(), **settings)
+    path = registry.save_checkpoint('d1-test', arch, network, root=tmp_path)
+    torch.manual_seed(2)
+    nets.create(arch, _native_layout(), **settings)
+    plain = torch.get_rng_state()
+    loaded, generator = _load_without_the_qr(monkeypatch, path)
+    assert _same_weights(network, loaded) and torch.equal(generator, plain)
+    weight = layer_init(torch.nn.Linear(16, 16)).weight.detach()
+    assert torch.allclose(weight @ weight.T, 2.0 * torch.eye(16), atol=1e-5)
+
+
+def test_a_widened_load_skips_the_orthogonalization_too(tmp_path, monkeypatch):
+    full = _native_layout()
+    small = {key: space for key, space in full.items() if key != 'target'}
+    torch.manual_seed(1)
+    network = nets.create('zelda', small, hidden_dim=64)
+    path = registry.save_checkpoint('d1-test', 'small', network, root=tmp_path)
+    torch.manual_seed(2)
+    nets.create('zelda', small, hidden_dim=64)
+    nets.create('zelda', full, hidden_dim=64)
+    plain = torch.get_rng_state()
+    loaded, generator = _load_without_the_qr(monkeypatch, path, obs_spec=full)
+    wide = widen_policy(network, full)
+    assert loaded.config.obs_spec == wide.config.obs_spec != network.config.obs_spec
+    assert _same_weights(wide, loaded) and torch.equal(generator, plain)
 
 
 @pytest.mark.parametrize('key, words', [('obs_schema_version', 'observation schema'),

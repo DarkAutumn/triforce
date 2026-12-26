@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from triforce import eval_batch, jobs
+from triforce.cli import CHAIN_GAMES
 from triforce.eval_batch import Entry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -215,7 +216,12 @@ def test_chain_entries_check_their_arguments(tmp_path):
     assert entry.fields['target'] == '4:0x71'
     plain = eval_batch.chain_entry(None, ['--stop-at', '1:0x73'], options)
     assert plain.output == Path('runs') / 'my-batch' / 'chain-to-1:0x73.jsonl'.replace(':', '-')
-    assert plain.fields['target'] is None and plain.parallel == 20
+    assert plain.fields['target'] is None
+    assert plain.parallel == CHAIN_GAMES == 40 and plain.commands[0][-2:] == ['--output', f'{plain.output}.tmp']
+    assert plain.commands[0][plain.commands[0].index('--parallel') + 1] == '40'
+    asked = eval_batch.Options('b', cores=8, eval_parallel=4, chain_games=8)       # the batch's own --parallel 8
+    assert eval_batch.chain_entry(None, ['--stop-at', '1:0x73'], asked).parallel == 8
+    assert eval_batch.chain_entry(None, ['--stop-at', '1:0x73', '--parallel', '3'], asked).parallel == 3
     for reserved in ('--append', '--no-log', '--events=x', '--logs-dir'):
         with pytest.raises(eval_batch.BatchError, match="can't be used in a batch"):
             eval_batch.chain_entry('x', [reserved] + (['y'] if reserved == '--logs-dir' else []), options)
@@ -387,8 +393,8 @@ def test_the_wrapper_dry_call_writes_the_batch_work_and_creates_nothing(tmp_path
     expected = eval_batch.batch_work([eval_batch.chain_entry('d4', chain, eval_batch.Options('dry', 1, 1))])
     assert expected['chain_steps'] > 0
     answer = json.loads(estimate.read_text())
-    (played,), (asked,) = answer['work'].pop('chains'), expected.pop('chains')     # the batch's own --parallel
-    assert played.pop('parallel') > 0 and asked.pop('parallel') == 1 and played == asked
+    (played,), (asked,) = answer['work'].pop('chains'), expected.pop('chains')
+    assert played['parallel'] == CHAIN_GAMES and played == asked
     assert played['name'] == 'd4' and played['shape'].startswith('d2first:')
     assert answer == {'kind': 'batch', 'work': expected, 'name': 'dry'}
     assert sorted(p.name for p in tmp_path.iterdir()) == ['estimate.json']

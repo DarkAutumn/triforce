@@ -25,6 +25,8 @@ network (``to_native``, ``crates/policy``); torch is the learner.
 """
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, fields
 from typing import Optional
 
@@ -156,9 +158,27 @@ def obs_spec_from_space(observation_space: spaces.Dict) -> dict:
     return spec
 
 
+_OVERWRITTEN: ContextVar[bool] = ContextVar('weights_overwritten', default=False)
+
+
+@contextmanager
+def weights_overwritten():
+    """For building a network whose every weight a checkpoint then replaces: ``layer_init`` draws its random numbers
+    but doesn't orthogonalize them (a QR on every core, which on a busy machine took most of a served network's 2 to
+    49 seconds of loading, Dec 25). Torch's generator ends where it did, so what is drawn after a load is the same."""
+    token = _OVERWRITTEN.set(True)
+    try:
+        yield
+    finally:
+        _OVERWRITTEN.reset(token)
+
+
 def layer_init(layer: nn.Module, std: float = float(np.sqrt(2)), bias_const: float = 0.0) -> nn.Module:
     """Orthogonal init (v1 Network.layer_init)."""
-    torch.nn.init.orthogonal_(layer.weight, std)
+    if _OVERWRITTEN.get():
+        torch.nn.init.normal_(layer.weight)
+    else:
+        torch.nn.init.orthogonal_(layer.weight, std)
     torch.nn.init.constant_(layer.bias, bias_const)
     return layer
 
@@ -521,7 +541,8 @@ def widen_policy(network: ZeldaPolicy, obs_spec: dict) -> ZeldaPolicy:
     if bad:
         raise ValueError(f"Can't widen with {bad}: only new 1-D float vector keys can start at zero")
     config = ModelConfig.from_dict({**network.config.to_dict(), 'obs_spec': obs_spec})
-    wide = ZeldaPolicy(config=config).to(next(network.parameters()).device)
+    with weights_overwritten():     # every entry of its state is set below
+        wide = ZeldaPolicy(config=config).to(next(network.parameters()).device)
     # Feature columns: room, entities, grid, then the vector keys (sorted) in each network's layout.
     prefix = network.feature_dim - sum(old_spec[k]['shape'][0] for k in network.vector_keys)
     old_columns, new_columns = list(range(prefix)), list(range(prefix))

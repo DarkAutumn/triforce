@@ -8,7 +8,7 @@
                              [--chain '[ENTRY:] EVAL-CHAIN ARGS' ...] [--evaluate '[ENTRY:] EVALUATE ARGS' ...]
                              [--teacher GROUP=FAMILY/RUN[@itN|@latest] ... [--base TEAM] [--dungeons dN,...]
                                            [--scopes SCOPE,...] [--runs N] [--no-report] [--plan]]
-                             [--parallel CORES] [--eval-parallel 4] [--jobs 1] [--redo]
+                             [--parallel N] [--eval-parallel 4] [--jobs 1] [--redo]
                              [--logs-dir DIR] [--models-dir DIR]
 
 A batch is a named list of evaluations, in command-line order:
@@ -46,9 +46,10 @@ A batch is a named list of evaluations, in command-line order:
 
 Each evaluation runs as its own process (``python -m triforce.cli eval-chain`` / ``python -m triforce.evaluate``
 with ``--events <batch folder>/<entry>.jsonl``), its console output in ``<entry>.log`` (or the chain segment's own
-log).  One at a time by default: a chain takes ``--parallel`` envs (default: every core) unless its ARGS set
-``--parallel``, an evaluation ``--eval-parallel`` (default 4).  ``--jobs N`` runs up to N family evaluations side by
-side as long as their envs fit in ``--parallel``; chains and the report always run alone.  The batch is one job of
+log).  One at a time by default: a chain plays as many games at once as its ARGS set (``--parallel``), else the
+batch's ``--parallel``, else ``eval-chain``'s default; an evaluation ``--eval-parallel`` (default 4).  ``--jobs N`` runs
+up to N family evaluations side by side as long as their envs fit in ``--parallel`` (default every core); chains and
+the report always run alone.  The batch is one job of
 the machine's queue (``triforce job run -- triforce eval-batch ...``; ``jobs.announce``: its work is every entry's)
 and its evaluations run inside it at its priority; its progress is the entries done of all.
 
@@ -88,6 +89,7 @@ from .jobs import announce, work
 from .jobs import progress as job_progress
 
 ROOT = Path(__file__).resolve().parents[1]
+CORES = os.cpu_count() or 1
 KIND = 'eval-batch'
 EXIT_INTERRUPTED = 130
 POLL_SECONDS = 0.2
@@ -411,6 +413,7 @@ class Options:
     redo: bool = False
     team: Optional[str] = None
     output_root: Optional[Path] = None
+    chain_games: Optional[int] = None       # games a chain plays at once (None: ``eval-chain``'s default)
 
 
 def chain_entry(name: Optional[str], args: list[str], options: Options, *, output: Optional[Path] = None,
@@ -440,7 +443,7 @@ def chain_entry(name: Optional[str], args: list[str], options: Options, *, outpu
                                                         / _safe(options.batch) / f"{_safe(name)}.jsonl")
     tmp = Path(f"{output}.tmp")
     args = _drop_option(args, '--output')
-    parallel = parsed.parallel if _has_option(args, '--parallel') else options.cores
+    parallel = parsed.parallel if _has_option(args, '--parallel') else options.chain_games or parsed.parallel
     if not _has_option(args, '--parallel'):
         args += ['--parallel', str(parallel)]
     prefix = [sys.executable, '-m', 'triforce.cli'] + (
@@ -1025,8 +1028,9 @@ def build_parser() -> argparse.ArgumentParser:
     families.add_argument('--output-dir', type=Path, default=None,
                           help="write each evaluation to DIR/<specialist>-<act>[-clips<mode>].json, not into the "
                                "run dir")
-    parser.add_argument('--parallel', type=int, default=os.cpu_count() or 1,
-                        help="core budget; a chain's envs unless its ARGS set --parallel (default every core)")
+    parser.add_argument('--parallel', type=int, default=None,
+                        help="core budget (default every core), and the games a chain plays at once unless its ARGS "
+                             "set --parallel (default eval-chain's)")
     parser.add_argument('--eval-parallel', type=int, default=4,
                         help="envs of each family evaluation unless its ARGS set --parallel")
     parser.add_argument('--jobs', type=int, default=1,
@@ -1208,7 +1212,8 @@ def build_entries(args, team: Optional[str] = None, output_root: Optional[Path] 
     # pylint: disable=import-outside-toplevel
     from . import registry
     from .room_stats import CHAINS_DIR
-    options = Options(args.name, args.parallel, args.eval_parallel, args.models_dir, args.redo, team, output_root)
+    options = Options(args.name, args.parallel or CORES, args.eval_parallel, args.models_dir, args.redo, team,
+                      output_root, chain_games=args.parallel)
     entries = []
     if getattr(args, 'judged', None):
         entries += teacher_entries(args.name, args.judged, options, runs=args.runs, route=args.teacher_route,
@@ -1265,7 +1270,7 @@ def main(argv=None) -> int:
     """``triforce eval-batch``: 0 every evaluation ok, 1 any failed, 2 a batch that can't run, 130 stopped."""
     argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(argv)
-    if args.parallel < 1 or args.eval_parallel < 1 or args.jobs < 1:
+    if min(CORES if args.parallel is None else args.parallel, args.eval_parallel, args.jobs) < 1:
         print("triforce eval-batch: error: --parallel, --eval-parallel and --jobs must be >= 1", file=sys.stderr)
         return 2
     try:
@@ -1285,7 +1290,7 @@ def main(argv=None) -> int:
         team = registry.team_in_use(args.models_dir)
         if team is not None:      # the job's turn has come: its folder in the store holds the outputs
             entries = build_entries(args, team['name'], store.output_dir('batches'))
-        return run_batch(args.name, entries, logs_dir=args.logs_dir, cores=args.parallel, jobs=args.jobs,
+        return run_batch(args.name, entries, logs_dir=args.logs_dir, cores=args.parallel or CORES, jobs=args.jobs,
                          nice=os.nice(0), command=[sys.executable, '-m', 'triforce.eval_batch', *argv],
                          extra={'models_dir': args.models_dir, **({'team': team['name']} if team else {}),
                                 **({'teacher_health': args.teacher_health} if args.teacher_health else {})})

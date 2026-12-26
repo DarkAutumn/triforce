@@ -3,7 +3,7 @@ wins saved to disk, I want any deaths, stuck, or runs that cheat any item to be 
 died, stuck, or cheated items in. I want statistics at the end along with a collection of completed games").
 
     .venv/bin/python scripts/clean_games.py start OUT --team NAME [--first-seed 7000] [--runs 25000] [--chunk 2500]
-                                                  [--lanes 2] [--parallel 15] [--max-room-steps 1000] [--dry-run]
+                                                  [--lanes 2] [--parallel N] [--max-room-steps 1000] [--dry-run]
     .venv/bin/python scripts/clean_games.py status OUT
     .venv/bin/python scripts/clean_games.py report OUT
     .venv/bin/python scripts/clean_games.py play OUT --first SEED            (what ``start`` queues, one a chunk)
@@ -54,6 +54,7 @@ import clean_report  # noqa: E402  pylint: disable=wrong-import-position
 import full_runs  # noqa: E402  pylint: disable=wrong-import-position
 
 from triforce.board import NES_FPS  # noqa: E402  pylint: disable=wrong-import-position
+from triforce.cli import CHAIN_GAMES  # noqa: E402  pylint: disable=wrong-import-position
 
 ROUTE = 'd3first'
 # A room visit's row in a slim record. ``drops``: bomb drops taken; ``laid``: bombs laid, ``cheated`` of them (or of
@@ -349,7 +350,7 @@ def cmd_start(args) -> int:
         if args.team is None:
             raise SystemExit("clean_games: a new run needs --team")
         spec = {'team': args.team, 'route': ROUTE, 'first_seed': 7000 if args.first_seed is None else args.first_seed,
-                'runs': args.runs or 25000, 'chunk': args.chunk or 2500, 'parallel': args.parallel or 15,
+                'runs': args.runs or 25000, 'chunk': args.chunk or 2500, 'parallel': args.parallel or CHAIN_GAMES,
                 'limits': {'stop_on_cheat': True, 'max_room_steps': args.max_room_steps or 1000}}
     # The queue's CLI is main's, whichever tree plays; ``list`` marks the jobs a reboot killed as ended.
     subprocess.run([args.triforce, 'job', 'list'], check=True, stdout=subprocess.DEVNULL)
@@ -573,7 +574,8 @@ def main(argv=None) -> int:
     start.add_argument('--chunk', type=int, default=None, help="games a job (default 2500)")
     start.add_argument('--max-room-steps', type=int, default=None,
                        help="actions in one room that end a game stuck (default 1000)")
-    start.add_argument('--parallel', type=int, default=None, help="games side by side in a job (default 15)")
+    start.add_argument('--parallel', type=int, default=None,
+                       help=f"games side by side in a job (default {CHAIN_GAMES}, eval-chain's)")
     start.add_argument('--lanes', type=int, default=2, help="jobs at once (default 2)")
     start.add_argument('--timeout', default='3h', help="each job's limit (default 3h); a job stopped there is resumed")
     start.add_argument('--agent', default='Run25k')

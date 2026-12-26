@@ -15,13 +15,13 @@ import pytest
 import torch
 
 import triforce
-from triforce import _native, provenance as provenance_module, registry, replay, run
+from triforce import _native, nets, provenance as provenance_module, registry, replay, run
 from triforce.runner import Policies, Route, RoomRecord, Runner, RunnerError, RunResult, chain_summary, \
     parse_location, parse_stop, write_jsonl
 from triforce.zelda_enums import ActionKind, MapLocation
 
 from .conftest import REPO_STATES_DIR, require_state
-from .networks import scripted
+from .networks import native_spec, scripted
 
 
 def test_route_definition():
@@ -409,6 +409,23 @@ def test_sampled_runs_do_not_depend_on_envs_or_threads(states_dir, models_dir):
         runs.append([r.to_dict() for r in runner.run_many(Route.load('d2first'), seeds)])
     assert all(run == runs[0] for run in runs[1:])
     assert len({json.dumps(run['rooms']) for run in runs[0]}) > 1, "different seeds play different runs"
+
+
+def test_a_served_networks_chain_has_a_thread_a_game(states_dir, models_dir):
+    """More games than cores fill a served network's batches only if each has its own thread (a game waits on its thread
+    for the answer); the Rust networks keep a thread a core, and a caller's own ``threads`` wins."""
+    cores = len(os.sched_getaffinity(0))
+    seeds = list(range(cores + 3))
+
+    def threads(networks, given=None):
+        runner = Runner(models_dir=models_dir, networks=networks, parallel=len(seeds), threads=given,
+                        states_dir=states_dir)
+        with runner.pool(Route.load('d2first'), seeds) as chain:
+            return chain.pool.threads
+    served = nets.create('wide', native_spec(), hidden_dim=32, depth=1)
+    assert threads({'ow-start': served}) == cores + 3
+    assert threads({'ow-start': served}, given=2) == 2
+    assert threads({}) == cores
 
 
 def test_supplied_config_no_progress_ends_runs(states_dir, models_dir):

@@ -690,7 +690,9 @@ Other agents can skip this section: these rules are the lead's own duties.
   evaluations side by side with `--jobs N` within `--parallel` cores) and the training GUI shows one group named NAME
   with a progress bar per evaluation. A failed entry is marked and the batch goes on (exit 1); SIGTERM marks the rest
   `interrupted`; running the same batch again skips what is done (an existing chain output, an evaluation file holding
-  the same measurement; `--redo` measures again). [+]
+  the same measurement; `--redo` measures again). **A chain plays 40 games at once by default, each on its own thread**
+  (`cli.CHAIN_GAMES`; `eval-chain`, `eval-batch`, `triforce land`, `clean_games.py`): leave `--parallel` out. A served
+  network's games mostly wait for its answer, so 20 play a third slower (`docs/performance.md` "What a chain costs"). [+]
 - **The run plan: every retrain's work, phase by phase, and you keep it current** (the owner, Dec 8: "I should be able
   to tab over to that page and see 'here's what we are doing before the ppo phase can begin'"; `docs/run-plan.md`). Each
   version's plan (phases in order, work items, owners, dependencies, the queue jobs doing the work) is in `plan.db`
@@ -756,9 +758,9 @@ Other agents can skip this section: these rules are the lead's own duties.
   3_7cs_0 --runs 40' --chain ...`, or every segment of a route with `--chains TAG [--route R]`). **`d3first` (the main
   route, no `--route` needed; `eval_batch.D3FIRST_SEGMENTS`, its states `d3first_*` named bare):** `game-start` (the
   whole game from the start state; outputs from before Dec 2026 call it `full`, read as `game-start` by
-  `eval_batch.scope_name` / `chain_file`, the only reader of the old name): `triforce eval-chain --runs 20 --parallel
-  10`; the other segments' names and start states are `eval_batch.D3FIRST_SEGMENTS` (the list with 2.0.0.7's step
-  numbers, and `d2first`'s, is in the long form). `--from`/`--stop-at` are checked before any run. Step numbers move
+  `eval_batch.scope_name` / `chain_file`, the only reader of the old name): `triforce eval-chain --runs 20`; the other
+  segments' names and start states are `eval_batch.D3FIRST_SEGMENTS` (the list with 2.0.0.7's step numbers, and
+  `d2first`'s, is in the long form). `--from`/`--stop-at` are checked before any run. Step numbers move
   whenever the route changes: list them (with each step's `way` and `stretch`) with `.venv/bin/python -c "from triforce
   import _native; [print(s) for s in _native.route_steps('d2first')]"` rather than trusting a number in a doc.
   `--power-on` starts from console power on instead of the `start` state (Game mechanics). A run ends `stuck`

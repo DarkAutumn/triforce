@@ -486,6 +486,50 @@ steps/s than warm ones (1.7–1.8k at 16 envs): a fresh policy's episodes are sh
 **Recommendation:** `--parallel 16` for a run that has the machine to itself (`train_round.py`'s default
 already). Two rounds side by side: 8 each.
 
+## What a chain costs (Dec 25)
+
+A whole game is about 7,600 decisions and 106,000 frames. Measured with team 2.0.6.0 (one served network) on route
+`d3first`, zcore's units, a pool in play, 40 games on 40 threads at load 37:
+
+| | ms a decision |
+|---|---:|
+| The game's thread works: the emulator 0.36, the game model 0.24, the rest 0.06 | 0.66 |
+| It waits for a processor | 1.6 |
+| It waits for the network's answer | 4.4 |
+| The network server's thread works | 0.07 |
+
+**One thread sets the pace**: the server's (`nets/serve.py`, one a process, Python). It answers all games' rows in one
+batch, about 1 ms of CPU and 35 microseconds a row, and on a busy machine it gets a processor less than half the time.
+So a chain's rate is the rows a batch times that share, divided by the CPU a batch takes, and more games at once are
+faster until the batch outgrows the largest CUDA graph (64 rows):
+
+| Decisions a second (mean of 3 or 4 windows of 25 s, in turn) | Load 36 to 48 | Load 57 to 78 | The server's CPU a batch |
+|---|---:|---:|---:|
+| 20 games on 20 threads, the default until Dec 25 | 4,241 | 3,052 | 1.4 ms (14 to 15 rows) |
+| 40 on 40, the server before Dec 25 | 6,175 | 4,560 | 1.8 ms (29 rows) |
+| **40 on 40, now** | **6,484** | **5,077** | **1.4 ms** (28 rows) |
+
+64 games gave no more than 40 (6,506 and 6,370 against 6,070 and 6,217, in turn). "Now" is one staged copy a batch, and
+the hit head's 352 sigmoids a row on the game's thread instead of the server's (`docs/lab.md` "Acting speed").
+
+**So a chain plays 40 games at once, each on its own thread** (`cli.CHAIN_GAMES`; `ChainPool` gives a served network's
+games a thread each, the Rust networks' a thread a core). A caller's `--parallel` and `--threads` win. The games are the
+same games whatever plays beside them: noise is keyed to the seed and the decision, and a row's answer changes with its
+batch only in the last digits.
+
+Checked on 60 official games played by the new defaults (seeds 3000 to 3059, 7.0 million frames, 450,424 decisions)
+against the official set's own replays, which older code had played 20 at a time without the staged copy: the buttons,
+masks, targets, edits, cheats, saved states and the last machine are the same in all 60. What differs is the recorded
+probabilities' last digits (at most 0.00003), as between any two runs. It is no promise: where two actions tie to the
+last digit, another batch can pick the other.
+
+**What the machine's other work does to it.** The kernel shares the processors between systemd units first, and every
+queue job is one unit at the same weight: a chain with 41 threads gets the share of one job with one, and `nice` counts
+only between threads of the same job (measured Dec 25: two units on one processor, nice 0 and 15, got the same time; in
+one unit 22 to 1). At load 83 to 116 a chain got one processor of 20 and 1,100 to 1,500 decisions a second. Lowering the
+games' threads under the server's within the job was tried there and gained nothing: 1,312 decisions a second at nice
+15, 1,272 at 17, 888 at 19, and the same 0.74 to 0.75 ms of CPU a decision.
+
 ## Evaluation and chain runs (history: before the Rust actor, Nov 9)
 
 `evaluate.py` and `runner.py` (`ChainPool`, also behind `run.py`, `play_grid.py` and `eval-chain`) stepped their
