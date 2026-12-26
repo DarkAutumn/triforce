@@ -142,7 +142,7 @@ def _args(cache: Path, **over) -> argparse.Namespace:
     keys = json.loads((cache / 'cache.json').read_text())['keys'] if (cache / 'cache.json').is_file() else []
     values = dict(cache=str(cache), name='stage', run_id='s1', arch='hitnet', arch_config=json.dumps(SMALL),
                   init=None, epochs=None, batch=256, lr=None, value_coeff=0.02, aux=['hit=hit:1.0'], fraction=1.0,
-                  sources=None, val_data=None, val_shards=4, edited_weight=1.0, seed=0, device='cpu',
+                  sources=None, val_data=None, val_shards=4, edited_weight=1.0, sure_weight=None, seed=0, device='cpu',
                   allow_unhealthy_teacher=keys)
     values.update(over)
     return argparse.Namespace(**values)
@@ -198,6 +198,9 @@ def test_the_rows_an_aid_edited_weigh_more_in_the_policy_term(distill, tmp_path,
     weights = distill.edited_weights(data, rows, 30.0)
     assert weights[rows].mean() == pytest.approx(1.0) and weights[0] / weights[1] == pytest.approx(30.0)
     assert distill.edited_weights(data, rows, 1.0) is None
+    data.edited[0] = 2                  # its teacher was sure of what was refused
+    assert distill.edited_weights(data, rows, 1.0, 5.0)[[0, 1, 32]] / weights[1] == pytest.approx(
+        np.array([5.0, 1.0, 1.0]) * distill.edited_weights(data, rows, 1.0, 5.0)[1] / weights[1])
     with pytest.raises(SystemExit, match='above 0'):
         distill.edited_weights(data, rows, 0.0)
     found = {}

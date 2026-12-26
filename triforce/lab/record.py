@@ -26,8 +26,9 @@ likeliest first until under 0.02) and ``spoil_replaced`` (bool, the actor's draw
 (``hit_label``) and, the teacher acting, are not drawn; every shard has ``hit_refused`` and ``hit_wrong`` (uint8
 ``[n, 44]``: the 352 joint actions' bits, ``np.packbits``: refused; out of the room by a wrong way), ``hit_mass``
 (float16, the teacher's probability taken out, 0: the row untouched), ``hit_left`` (float16, its probability on actions
-not judged), ``hit_replaced`` (bool, the actor's draw was swapped) and ``visit_won`` (bool); ``dataset.json`` says
-``hit_aid``."""
+not judged), ``hit_sure`` (bool: edited, and 2% or less of the teacher was left, so the label is its clean actions
+alone), ``hit_replaced`` (bool, the actor's draw was swapped), ``visit`` (int64, the visit's key) and ``visit_won``
+(bool); ``dataset.json`` says ``hit_aid``."""
 
 import argparse
 import json
@@ -93,6 +94,8 @@ def hit_aid_arguments(parser):
                              "that end well and, the teacher acting, out of its draws")
     parser.add_argument('--hit-aid-plain', nargs='*', default=list(HIT_PLAIN), metavar='ROOM',
                         help=f"rooms the hit aid leaves alone (default {' '.join(HIT_PLAIN)})")
+    parser.add_argument('--hit-aid-sure-plain', nargs='*', default=[], metavar='ROOM',
+                        help="rooms where the label of a teacher sure of a refused action (2%% or less left) stays its own")
 
 
 def hit_options(args) -> dict | None:
@@ -105,8 +108,10 @@ def hit_options(args) -> dict | None:
         registry.parse_act(f'sample+{args.hit_aid}')
     except ValueError as error:
         raise SystemExit(f"--hit-aid: {error}") from None
-    rooms = [store.parse_room(room).split('x') for room in args.hit_aid_plain]
-    return {'aid': args.hit_aid, 'plain': [(int(level), int(room, 16), False) for level, room in rooms]}
+
+    def rooms(names):
+        return [(int(level), int(room, 16), False) for level, room in (store.parse_room(n).split('x') for n in names)]
+    return {'aid': args.hit_aid, 'plain': rooms(args.hit_aid_plain), 'sure_plain': rooms(args.hit_aid_sure_plain)}
 
 
 def shard_arrays(batch: dict) -> dict:
@@ -128,10 +133,11 @@ def shard_arrays(batch: dict) -> dict:
     if 'hit_refused' in batch:
         judged = batch['hit_judged']
         left = torch.where(judged, 0.0, joint.float().exp()).sum(dim=1)
-        joint, mass = hit_label(joint, batch['hit_refused'], batch['hit_wrong'],
-                                batch['visit_won'] & batch['hit_edits'])
+        joint, mass = hit_label(joint, batch)
         arrays.update(hit_mass=mass.numpy().astype(np.float16), hit_left=left.numpy().astype(np.float16),
+                      hit_sure=(mass > 0).numpy() & batch['hit_sure'].numpy(),
                       hit_replaced=batch['hit_replaced'].numpy(), visit_won=batch['visit_won'].numpy(),
+                      visit=batch['job'].numpy(),
                       hit_refused=np.packbits(batch['hit_refused'].numpy(), axis=1),
                       hit_wrong=np.packbits(batch['hit_wrong'].numpy(), axis=1))
     arrays.update(action_mask=batch['masks'].numpy(), action=batch['actions'].numpy(),
@@ -172,14 +178,15 @@ def spoil_label(joint: torch.Tensor, vetoed: torch.Tensor) -> tuple[torch.Tensor
     return refuse_label(joint, out, least=0.0)
 
 
-def hit_label(joint: torch.Tensor, refused: torch.Tensor, wrong: torch.Tensor,
-              teaches: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """The hit aid's edit of a teacher's labels (``refuse_label``): ``refused`` and ``wrong`` ``[n, 352]`` bool, ``teaches``
-    ``[n]`` bool: the visit ended well and the row is one to edit (its wrong ways out were looked for). Where an action
-    was refused there, every way out of the room but the objective's goes too: scaling up what is left must not feed a wrong door (T1: the aid's
-    lost runs were wrong exits after a run of refusals beside one)."""
-    edits = teaches & (refused & torch.isfinite(joint)).any(dim=1)
-    return refuse_label(joint, (refused | wrong) & edits.unsqueeze(1))
+def hit_label(joint: torch.Tensor, batch: dict) -> tuple[torch.Tensor, torch.Tensor]:
+    """The hit aid's edit of a teacher's labels (``refuse_label``) by ``batch``'s verdicts (``settled``'s): in a visit that
+    ended well, a row to edit (``hit_edits``: something was refused) loses what was refused and every way out of the room
+    but the objective's; scaling up what is left must not feed a wrong door (T1: the aid's lost runs were wrong exits
+    after a run of refusals beside one). A teacher sure of the refused action (``hit_sure``: 2% or less is left) keeps
+    ``hit_clean`` alone, the ones the aid followed in every future at no cost: what it would do there under the aid (T1:
+    half of the aid's replacements were that unlikely)."""
+    out = batch['hit_refused'] | batch['hit_wrong'] | (batch['hit_sure'].unsqueeze(1) & ~batch['hit_clean'])
+    return refuse_label(joint, out & (batch['visit_won'] & batch['hit_edits']).unsqueeze(1), least=0.0)
 
 
 def settled(shards):

@@ -222,7 +222,10 @@ default) the aid edits the teacher's labels as the spoil aid does (`docs/spoil-a
 
 - **Every decision's likeliest actions are judged** (the teacher's own, also where a student acts) until the ones left
   hold under 2% of what the label may keep. The refused get probability 0 and the rest is scaled up
-  (`lab.record.refuse_label`; a row whose other actions held 2% or less stays the teacher's own). The teacher acting, a
+  (`lab.record.hit_label`). A teacher sure of a refused action (2% or less for clean ones) is taught its clean actions
+  among the K likeliest alone (no cost in any of the S futures, no wrong way out), about what the aid would have it do;
+  with none the row stays its own. `hit_sure` marks these rows, `--sure-weight` weighs them, and
+  `--hit-aid-sure-plain ROOM` leaves them the teacher's own in a room where they only put the hit off. The teacher acting, a
   refused draw is replaced as in a play; a student's play is left alone.
 - **Only visits that ended in success teach** (`lab.record.settled`, `hit_label`): the rows of the others keep the
   teacher's own label, and so do those of a visit still open at the recording's end.
@@ -231,7 +234,7 @@ default) the aid edits the teacher's labels as the spoil aid does (`docs/spoil-a
 - **Silent as in a play:** after N refused draws without progress, counted from the rollout's start at the earliest.
 - **Rooms left plain** (`--hit-aid-plain`): 7x0d and 7x2a, where it made the teachers slower and hardly spared a hit.
 - **Count before training on it:** `meta.json`'s `visits` (every recording's: door, ending, visits) and `hit_aid.doors`
-  (rows, refused, edited, and kept: refused, but the teacher had 2% or less for anything else). A door whose visits end in `exit-wrong` more
+  (rows, refused, edited, and kept: refused, but nothing clean among the teacher's likeliest). A door whose visits end in `exit-wrong` more
   often than in a recording without the aid is recorded without it.
 
 **The stall signal of `escape` and `relax`** is the env's linger count (`zelda::linger`,

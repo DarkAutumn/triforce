@@ -30,7 +30,8 @@ Layout (``n`` envs, ``T`` steps per env; index ``T`` holds the observation to re
   float32 ``[n, T]`` (the policy's probability on swings left unjudged, under 0.02 a row).
 - With ``hit`` (the hit aid, a teacher aid: docs/rust-actor.md "The hit aid"; ``EnvPool.rollout(hit_aid=...)``):
   ``hit_judged``, ``hit_refused`` and ``hit_wrong`` bool ``[n, T, 352]`` (the joint actions judged, refused, and those
-  that left the room by a wrong way), ``hit_edits`` (the label is one to edit), ``hit_replaced`` bool and ``hit_frames`` int64 ``[n, T]``.
+  that left the room by a wrong way), ``hit_clean`` (of a teacher sure of a refused action, the ones its label keeps),
+  ``hit_edits`` (the label is one to edit), ``hit_sure``, ``hit_replaced`` bool and ``hit_frames`` int64 ``[n, T]``.
 - A recurrent network's sequences (``recompute_sequence``): ``chunk_states`` ``[n, T / L, *state]``, the learner's
   state at the start of every ``L`` decisions (``chunk_length``), for truncated back-propagation through time.
 - The lean update's copy (``triforce.lean``): ``card``, what ``upload`` put on the device: ``obs`` (the flat rows of the
@@ -198,6 +199,8 @@ class RolloutBuffer:
         self.hit_judged = torch.zeros(n_envs, memory_length, JOINT_SIZE, dtype=torch.bool) if hit else None
         self.hit_refused = torch.zeros(n_envs, memory_length, JOINT_SIZE, dtype=torch.bool) if hit else None
         self.hit_wrong = torch.zeros(n_envs, memory_length, JOINT_SIZE, dtype=torch.bool) if hit else None
+        self.hit_clean = torch.zeros(n_envs, memory_length, JOINT_SIZE, dtype=torch.bool) if hit else None
+        self.hit_sure = torch.zeros(n_envs, memory_length, dtype=torch.bool) if hit else None
         self.hit_edits = torch.zeros(n_envs, memory_length, dtype=torch.bool) if hit else None
         self.hit_replaced = torch.zeros(n_envs, memory_length, dtype=torch.bool) if hit else None
         self.hit_frames = torch.zeros(n_envs, memory_length, dtype=torch.int64) if hit else None
@@ -233,6 +236,7 @@ class RolloutBuffer:
         if self.hit:
             views.update(hit_judged=self.hit_judged.numpy(), hit_refused=self.hit_refused.numpy(),
                          hit_wrong=self.hit_wrong.numpy(), hit_edits=self.hit_edits.numpy(),
+                         hit_clean=self.hit_clean.numpy(), hit_sure=self.hit_sure.numpy(),
                          hit_replaced=self.hit_replaced.numpy(),
                          hit_frames=self.hit_frames.numpy())
         if self.search_mask is not None:
@@ -393,8 +397,9 @@ class RolloutBuffer:
             batch['spoil_frames'] = self.spoil_frames.reshape(-1).to(device)
             batch['spoil_left'] = self.spoil_left.reshape(-1).to(device)
         if self.hit:
-            for name in ('hit_judged', 'hit_refused', 'hit_wrong'):
+            for name in ('hit_judged', 'hit_refused', 'hit_wrong', 'hit_clean'):
                 batch[name] = getattr(self, name).reshape(-1, JOINT_SIZE).to(device)
+            batch['hit_sure'] = self.hit_sure.reshape(-1).to(device)
             batch['hit_edits'] = self.hit_edits.reshape(-1).to(device)
             batch['hit_replaced'] = self.hit_replaced.reshape(-1).to(device)
             batch['hit_frames'] = self.hit_frames.reshape(-1).to(device)

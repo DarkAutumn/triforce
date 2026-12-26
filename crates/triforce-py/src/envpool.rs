@@ -668,7 +668,7 @@ fn rollout_array<'py, T: numpy::Element>(
 }
 
 /// The `EnvPool.rollout` buffer keys (`obs` holds one per observation key).
-const ROLLOUT_KEYS: [&str; 39] = [
+const ROLLOUT_KEYS: [&str; 41] = [
     "obs",
     "starts",
     "actions",
@@ -705,7 +705,9 @@ const ROLLOUT_KEYS: [&str; 39] = [
     "hit_judged",
     "hit_refused",
     "hit_wrong",
+    "hit_clean",
     "hit_edits",
+    "hit_sure",
     "hit_replaced",
     "hit_frames",
 ];
@@ -806,12 +808,14 @@ struct RolloutOut<'py> {
     spoil_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
     spoil_left: Option<PyReadwriteArrayDyn<'py, f32>>,
     /// The hit aid's verdicts ([`HitRollout`]; a teacher aid: docs/rust-actor.md "The hit aid"): per row the joint
-    /// actions it judged, those it refused and those that left the room by a wrong way, whether the label is one to
-    /// edit, whether the actor's draw was replaced, and the frames its trials emulated.
+    /// actions it judged, those it refused and those that left the room by a wrong way, a sure teacher's clean ones,
+    /// whether the label is one to edit, whether the teacher is sure of what was refused, whether the actor's draw was replaced, and the frames its trials emulated.
     hit_judged: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_refused: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_wrong: Option<PyReadwriteArrayDyn<'py, bool>>,
+    hit_clean: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_edits: Option<PyReadwriteArrayDyn<'py, bool>>,
+    hit_sure: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_replaced: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
 }
@@ -998,7 +1002,9 @@ impl<'py> RolloutOut<'py> {
             hit_judged: rollout_array(out, "hit_judged", &[n, steps, JOINT])?,
             hit_refused: rollout_array(out, "hit_refused", &[n, steps, JOINT])?,
             hit_wrong: rollout_array(out, "hit_wrong", &[n, steps, JOINT])?,
+            hit_clean: rollout_array(out, "hit_clean", &[n, steps, JOINT])?,
             hit_edits: rollout_array(out, "hit_edits", &[n, steps])?,
+            hit_sure: rollout_array(out, "hit_sure", &[n, steps])?,
             hit_replaced: rollout_array(out, "hit_replaced", &[n, steps])?,
             hit_frames: rollout_array(out, "hit_frames", &[n, steps])?,
         })
@@ -1115,10 +1121,11 @@ impl<'py> RolloutOut<'py> {
                 let flat: Vec<f32> = (0..steps).map(|t| verdict(t).0.left).collect();
                 rows(a.as_slice_mut()?, *env, steps, &flat);
             }
-            let holds: [(_, fn(&HitVerdict<ZeldaAction>) -> bool); 3] = [
+            let holds: [(_, fn(&HitVerdict<ZeldaAction>) -> bool); 4] = [
                 (&mut self.hit_judged, |v| v.refused.is_some()),
                 (&mut self.hit_refused, |v| v.refused == Some(true)),
                 (&mut self.hit_wrong, |v| v.wrong),
+                (&mut self.hit_clean, |v| v.clean),
             ];
             for (array, holds) in holds {
                 let Some(a) = array.as_mut() else { continue };
@@ -1132,6 +1139,10 @@ impl<'py> RolloutOut<'py> {
             }
             if let Some(a) = self.hit_edits.as_mut() {
                 let flat: Vec<bool> = (0..steps).map(|t| r.hit.get(t).is_some_and(|h| h.edits)).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
+            }
+            if let Some(a) = self.hit_sure.as_mut() {
+                let flat: Vec<bool> = (0..steps).map(|t| r.hit.get(t).is_some_and(|h| h.sure)).collect();
                 rows(a.as_slice_mut()?, *env, steps, &flat);
             }
             if let Some(a) = self.hit_replaced.as_mut() {
@@ -1450,10 +1461,12 @@ impl PyEnvPool {
     /// (also the draw judged and a vetoed one replaced by the decision's next alternative that isn't,
     /// `spoil_replaced` `[n, steps]` bool). `hit_aid` (train pools only; a teacher aid and never the full model's,
     /// docs/rust-actor.md "The hit aid"): None, or `{'aid': 'hits:K:S:R:A:N', 'act': bool, 'plain': [(level, room,
-    /// in_cave)], 'teacher': policy}`: every decision outside the `plain` rooms is judged for the labels, the likeliest
+    /// in_cave)], 'sure_plain': [...], 'teacher': policy}`: every decision outside the `plain` rooms is judged for the labels, the likeliest
     /// actions of `teacher` (None: of the policy acting) first (`pool::rollout::HitRollout`): `hit_judged`,
     /// `hit_refused` and `hit_wrong` `[n, steps, 352]` bool over the joint actions (judged for hits; refused; out of the
-    /// room by a wrong way), `hit_edits` `[n, steps]` bool (the label is one to edit) and `hit_frames` `[n, steps]` int64; with `act` a refused draw is replaced as a play's is
+    /// room by a wrong way), `hit_edits` `[n, steps]` bool (the label is one to edit),
+    /// `hit_sure` (the teacher is sure of what was refused: its label is to be the actions of `hit_clean` alone; not in
+    /// the `sure_plain` rooms) and `hit_frames` `[n, steps]` int64; with `act` a refused draw is replaced as a play's is
     /// (`hit_replaced` `[n, steps]` bool). It comes after `spoil_aid`. Neither goes with `search`.
     #[pyo3(signature = (policies, steps, out, deterministic=false, search=None, tried=None, spoil_aid=None, hit_aid=None))]
     #[allow(clippy::too_many_arguments)]
@@ -1838,12 +1851,18 @@ struct HitArgs {
     foresight: policy::act::Foresight,
     act: bool,
     plain: Vec<u32>,
+    sure_plain: Vec<u32>,
 }
 
 impl HitArgs {
     /// (the settings, the network that labels: None, the acting one).
     fn read<'py>(d: &Bound<'py, PyDict>) -> PyResult<(HitArgs, Option<Bound<'py, PyAny>>)> {
-        let (mut foresight, mut act, mut plain, mut teacher) = (None, false, Vec::new(), None);
+        let rooms = |value: Bound<'py, PyAny>| -> PyResult<Vec<u32>> {
+            let rooms: Vec<(u8, u8, bool)> = value.extract()?;
+            Ok(rooms.into_iter().map(|(l, r, cave)| room_number(zelda::MapLocation::new(l, r, cave))).collect())
+        };
+        let (mut foresight, mut act, mut teacher) = (None, false, None);
+        let (mut plain, mut sure_plain) = (Vec::new(), Vec::new());
         for (key, value) in d.iter() {
             match key.extract::<String>()?.as_str() {
                 "aid" => {
@@ -1852,20 +1871,19 @@ impl HitArgs {
                     foresight = mode.foresight.filter(|f| f.aid.is_some());
                 }
                 "act" => act = value.extract()?,
-                "plain" => {
-                    let rooms: Vec<(u8, u8, bool)> = value.extract()?;
-                    plain = rooms.into_iter().map(|(l, r, cave)| room_number(zelda::MapLocation::new(l, r, cave))).collect();
-                }
+                "plain" => plain = rooms(value)?,
+                "sure_plain" => sure_plain = rooms(value)?,
                 "teacher" => teacher = Some(value).filter(|t| !t.is_none()),
-                other => return Err(PyValueError::new_err(format!("unknown hit_aid key {other:?} (aid, act, plain, teacher)"))),
+                other => return Err(PyValueError::new_err(format!("unknown hit_aid key {other:?} (aid, act, plain, sure_plain, teacher)"))),
             }
         }
         let foresight = foresight.ok_or_else(|| PyValueError::new_err("hit_aid needs 'aid': 'hits:K:S:R:A:N'"))?;
-        Ok((HitArgs { foresight, act, plain }, teacher))
+        Ok((HitArgs { foresight, act, plain, sure_plain }, teacher))
     }
 
     fn rollout<Ac>(self, teacher: Option<Ac>) -> HitRollout<Ac> {
-        HitRollout { foresight: self.foresight, act: self.act, teacher: teacher.map(Arc::new), plain: self.plain }
+        let (teacher, HitArgs { foresight, act, plain, sure_plain }) = (teacher.map(Arc::new), self);
+        HitRollout { foresight, act, teacher, plain, sure_plain }
     }
 }
 

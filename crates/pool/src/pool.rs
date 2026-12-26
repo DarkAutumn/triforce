@@ -1248,9 +1248,11 @@ impl<A, S> HitScratch<A, S> {
 /// ([`refused`]):
 ///
 /// - the label's legal actions in descending probability until the unjudged ones hold under [`HIT_LEFT`] of the ones
-///   that may stay (neither refused, nor out by a wrong way, nor `vetoed`), or nothing over [`HIT_LEAST`] could stay;
-/// - where one was refused and enough may stay, so that the label will be edited, the rest once each for a wrong way out
-///   ([`WRONG_LEFT`]): the edit scales up what is left, and may not feed a wrong door;
+///   that may stay (neither refused, nor out by a wrong way, nor `vetoed`), or nothing over [`HIT_LEAST`] could stay and
+///   the foresight's `candidates` are judged (a teacher sure of a refused action is taught the ones among them that cost
+///   nothing in any future: every future played, where [`refused`] stops once it has decided);
+/// - where one was refused and over [`HIT_LEAST`] may stay, the rest once each for a wrong way out ([`WRONG_LEFT`]): the
+///   edit scales up what is left, and may not feed a wrong door;
 /// - the drawn `action`; refused, and the teacher acting: the first of the actor's alternatives that isn't, isn't
 ///   vetoed and leaves the room only to where the draw itself went.
 ///
@@ -1274,6 +1276,8 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
     if aid.foresight.spent(s.patience.replaced) || env.room().is_some_and(|room| aid.plain.contains(&room)) {
         return Ok(row);
     }
+    let sure_plain = env.room().is_some_and(|room| aid.sure_plain.contains(&room));
+    let candidates = if sure_plain { 0 } else { aid.foresight.candidates as usize };
     s.exits.clear();
     s.legal.clear();
     let known = match (&aid.teacher, &mut s.teacher) {
@@ -1290,7 +1294,10 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
     let mut unjudged: f64 = s.legal.iter().map(|&(_, p)| f64::from(p)).sum();
     let mut stays = 0.0;
     let mut next = 0;
-    while next < s.legal.len() && unjudged >= HIT_LEFT * stays && stays + unjudged > HIT_LEAST {
+    while next < s.legal.len()
+        && unjudged >= HIT_LEFT * stays
+        && (stays + unjudged > HIT_LEAST || next < candidates)
+    {
         let (a, p) = &s.legal[next];
         next += 1;
         unjudged -= f64::from(*p);
@@ -1305,8 +1312,24 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
             stays += f64::from(*p);
         }
     }
-    row.edits = stays > HIT_LEAST && row.judged.iter().any(|v| v.refused == Some(true));
-    if row.edits {
+    let any = row.judged.iter().any(|v| v.refused == Some(true));
+    (row.edits, row.sure) = (any && stays > HIT_LEAST, any && stays <= HIT_LEAST);
+    if row.sure && !sure_plain {
+        let strict = policy::act::Foresight { share: 0.0, ..aid.foresight };
+        for i in 0..row.judged.len() {
+            if row.judged[i].refused != Some(false) || row.judged[i].wrong {
+                continue;
+            }
+            s.ways.clear();
+            let mut foresee = Foresee { outcome: Foreseen::Safe, trials: 0, frames: 0, refused: None };
+            let action = row.judged[i].action.clone();
+            let cost = refused(env, id, slot, &strict, &action, Exits::Note(&mut s.ways), &mut foresee)?;
+            row.frames += foresee.frames;
+            row.judged[i].clean = cost == Some(false) && s.ways.iter().all(|exit| !exit.wrong);
+            row.edits |= row.judged[i].clean;
+        }
+    }
+    if row.edits && !row.sure {
         for (a, p) in &s.legal[next..] {
             if unjudged < WRONG_LEFT * stays {
                 break;
@@ -1316,7 +1339,7 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
             let Some(Trial { left, frames, .. }) = trial else { break };
             row.frames += frames;
             if left.is_some_and(|exit| exit.wrong) {
-                row.judged.push(HitVerdict { action: a.clone(), refused: None, wrong: true });
+                row.judged.push(HitVerdict { action: a.clone(), refused: None, wrong: true, clean: false });
             }
         }
     }
@@ -1379,7 +1402,7 @@ fn hit_judge<E: PoolEnv>(
     row.frames += foresee.frames;
     let i = known.unwrap_or(row.judged.len());
     let wrong = ways.iter().any(|exit| exit.wrong) || known.is_some_and(|i| row.judged[i].wrong);
-    let verdict = HitVerdict { action: action.clone(), refused: Some(refused), wrong };
+    let verdict = HitVerdict { action: action.clone(), refused: Some(refused), wrong, clean: false };
     match known {
         Some(i) => row.judged[i] = verdict,
         None => row.judged.push(verdict),

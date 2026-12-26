@@ -36,6 +36,8 @@ struct Config {
     spoil_vetoed: Vec<i64>,
     /// Actions whose trial touches a Bubble (and costs no health).
     touching: Vec<i64>,
+    /// Actions whose trial touches one in one future of four, the last (none of the first three).
+    once: Vec<i64>,
     /// Actions whose trial leaves the room, and the room each leaves to.
     leaving: Vec<(i64, u32)>,
     /// The rooms no exit of the objective leads to.
@@ -57,6 +59,7 @@ impl Default for Config {
             hold_after_episode: false,
             spoil_vetoed: Vec::new(),
             touching: Vec::new(),
+            once: Vec::new(),
             leaving: Vec::new(),
             wrong: Vec::new(),
             stalls: false,
@@ -88,6 +91,8 @@ struct Fake {
     acc: i64,
     steps: u64,
     frames: u64,
+    /// The futures the current trials' action was tried in, one after the other.
+    tried: (i64, u32),
 }
 
 fn layout() -> ObsLayout {
@@ -111,6 +116,7 @@ impl Fake {
             acc: 0,
             steps: 0,
             frames: 0,
+            tried: (-1, 0),
         }
     }
 
@@ -160,7 +166,9 @@ impl PoolEnv for Fake {
 
     fn trial(&mut self, action: &i64, _: Option<u64>, _: Option<u32>) -> Result<Option<Trial>, String> {
         let left = self.cfg.leaving.iter().find(|&&(a, _)| a == *action).map(|&(_, room)| Exit { room, wrong: self.cfg.wrong.contains(&room) });
-        Ok(Some(Trial { lost: false, blocked: self.cfg.touching.contains(action), left, frames: 3 }))
+        self.tried = (*action, if self.tried.0 == *action { self.tried.1 + 1 } else { 0 });
+        let fourth = self.cfg.once.contains(action) && self.tried.1 % 4 == 3;
+        Ok(Some(Trial { lost: false, blocked: fourth || self.cfg.touching.contains(action), left, frames: 3 }))
     }
 
     fn situation(&self) -> Situation {
@@ -824,7 +832,7 @@ fn the_hit_aid_takes_no_swing_the_spoil_aid_vetoes() {
 
 /// [`HitRollout`] of [`HIT_AID`].
 fn hits(act: bool, teacher: Option<[f32; 5]>, plain: Vec<u32>) -> Option<HitRollout<Ranked>> {
-    Some(HitRollout { foresight: HIT_AID, act, teacher: teacher.map(|p| ranked(Some(p))), plain })
+    Some(HitRollout { foresight: HIT_AID, act, teacher: teacher.map(|p| ranked(Some(p))), plain, sure_plain: vec![] })
 }
 
 /// What a rollout's rows say of each action: refused, and out by a wrong way.
@@ -862,8 +870,8 @@ fn the_hit_aid_labels_a_rollout_and_swaps_the_teachers_draws() {
     assert!(off.iter().all(|(_, r)| r.hit.iter().all(|row| row.judged.is_empty() && row.frames == 0)));
 }
 
-/// A student acting: its teacher's likeliest actions are the ones judged, not its own; and a label that would keep next
-/// to nothing isn't looked at for wrong ways out (it stays the teacher's).
+/// A student acting: its teacher's likeliest actions are the ones judged, not its own; and one that is sure of a
+/// refused action has the rest of its likeliest ones judged.
 #[test]
 fn the_hit_aid_judges_the_labelling_teachers_actions() {
     let student = [0.995, 0.005, 0.0, 0.0, 0.0];
@@ -880,10 +888,29 @@ fn the_hit_aid_judges_the_labelling_teachers_actions() {
         assert!(judged(&row, 4).unwrap().wrong);
     }
     for row in rows([0.0, 0.005, 0.99, 0.0, 0.005]) {
-        assert_eq!(judged(&row, 2).unwrap().refused, Some(true));
-        // Action 4 is judged only where the student drew it: no scan for ways out (which judges no hits).
-        assert!(!row.edits && judged(&row, 4).is_none_or(|v| v.refused.is_some()), "{row:?}");
+        // Sure of the refused action: its unlikely ones are judged in full, none is only looked at for its way out.
+        assert!(row.edits && row.sure && judged(&row, 1).unwrap().clean && !judged(&row, 4).unwrap().clean, "{row:?}");
+        assert!(row.judged.iter().all(|v| v.refused.is_some()), "{row:?}");
     }
+    assert!(rows([0.0, 0.0, 0.99, 0.01, 0.0]).iter().all(|row| !row.edits), "nothing clean: nothing to teach");
+}
+
+/// What a sure teacher is taught cost nothing in any future, though the aid's share would let it cost in one; and in a
+/// room of `sure_plain` its label stays its own.
+#[test]
+fn a_sure_teachers_label_keeps_only_what_is_clean_in_every_future() {
+    let cfg = Config { touching: vec![0], once: vec![1], ..Config::default() };
+    let rows = |sure_plain| {
+        let foresight = Foresight { futures: 4, share: 0.25, ..HIT_AID };
+        let aid = HitRollout { foresight, act: false, teacher: None, plain: vec![], sure_plain };
+        let r = pool(2, 1, 5, cfg.clone()).rollout_aided(16, ranked(Some([0.99, 0.006, 0.004, 0.0, 0.0])), None, None, Some(aid));
+        r.unwrap().iter().flat_map(|(_, r)| r.hit.clone()).collect::<Vec<_>>()
+    };
+    for row in rows(vec![]) {
+        let of = |a: i64| row.judged.iter().find(|v| v.action == a).unwrap();
+        assert!(row.edits && of(1).refused == Some(false) && !of(1).clean && of(2).clean, "{row:?}");
+    }
+    assert!(rows(vec![1]).iter().all(|row| row.sure && !row.edits));
 }
 
 /// The spoil aid in a rollout (a teacher aid, `docs/spoil-aid.md`): `Label` records the verdicts and keeps the

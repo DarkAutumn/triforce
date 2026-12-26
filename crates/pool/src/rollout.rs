@@ -107,14 +107,20 @@ pub struct HitRollout<Ac> {
     pub teacher: Option<std::sync::Arc<Ac>>,
     /// Rooms it leaves alone ([`crate::PoolEnv::room`]).
     pub plain: Vec<u32>,
+    /// Rooms where a sure teacher's labels ([`HitRow::sure`]) stay its own.
+    pub sure_plain: Vec<u32>,
 }
 
 /// What the hit aid found at one decision of a rollout (default: it was silent, or left the room alone).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HitRow<A> {
     pub judged: Vec<HitVerdict<A>>,
-    /// The label is one to edit: something likely was refused, enough may stay, and the rest was tried for wrong ways out.
+    /// The label is one to edit: something likely was refused, something may stay, and the rest was tried for wrong ways
+    /// out (a `sure` one keeps nothing of the rest).
     pub edits: bool,
+    /// The teacher is sure of what was refused: [`HIT_LEAST`] or less of it is left. Its label is to be its clean actions
+    /// alone ([`HitVerdict::clean`]); with none, it isn't one to edit.
+    pub sure: bool,
     /// The actor's draw was swapped.
     pub replaced: bool,
     /// Frames its trials emulated.
@@ -123,7 +129,7 @@ pub struct HitRow<A> {
 
 impl<A> Default for HitRow<A> {
     fn default() -> Self {
-        HitRow { judged: Vec::new(), edits: false, replaced: false, frames: 0 }
+        HitRow { judged: Vec::new(), edits: false, sure: false, replaced: false, frames: 0 }
     }
 }
 
@@ -134,12 +140,15 @@ pub struct HitVerdict<A> {
     pub refused: Option<bool>,
     /// It left the room by a wrong exit in one of its futures.
     pub wrong: bool,
+    /// Of a `sure` row's label: followed in every future, it cost nothing in any and took no wrong way out.
+    pub clean: bool,
 }
 
 /// A label's actions are judged, likeliest first, until the ones left hold under this share of what the edited label
-/// keeps, or until nothing over [`HIT_LEAST`] could be kept.
+/// keeps, or until nothing over [`HIT_LEAST`] could be kept and the foresight's `candidates` have been judged.
 pub const HIT_LEFT: f64 = 0.02;
-/// `lab.record.refuse_label`'s `least`: a label whose other actions hold this much or less stays the teacher's own.
+/// A teacher with this much or less left for clean actions is sure of what was refused: its label becomes the clean ones
+/// among those judged, alone (`lab.record.hit_label`), so nothing else of it is looked at.
 pub const HIT_LEAST: f64 = 0.02;
 /// Of a label to be edited, the actions left are tried once for a wrong way out until they hold under this share of
 /// what it keeps.

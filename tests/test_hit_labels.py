@@ -17,16 +17,32 @@ from .networks import random_network, scripted
 NEVER = float('-inf')
 
 
+def _verdicts(rows: int, **given) -> dict:
+    """A batch of ``hit_label``'s verdicts over four actions: nothing refused in a visit that ended well."""
+    batch = {name: torch.zeros(rows, 4, dtype=torch.bool) for name in ('hit_refused', 'hit_wrong', 'hit_clean')}
+    batch.update(hit_sure=torch.zeros(rows, dtype=torch.bool), hit_edits=torch.ones(rows, dtype=torch.bool),
+                 visit_won=torch.ones(rows, dtype=torch.bool))
+    return {**batch, **{name: torch.tensor(value, dtype=torch.bool) for name, value in given.items()}}
+
+
 def test_only_a_visit_that_ended_well_teaches_and_no_wrong_door_is_fed():
-    joint = torch.tensor([[0.5, 0.3, 0.15, 0.05]]).log().repeat(5, 1)
-    refused = torch.tensor([[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [1, 1, 1, 0]], dtype=torch.bool)
-    wrong = torch.tensor([[0, 0, 1, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], dtype=torch.bool)
-    labels, mass = hit_label(joint, refused, wrong, torch.tensor([True, False, True, True, True]))
+    joint = torch.tensor([[0.5, 0.3, 0.15, 0.05]]).log().repeat(4, 1)
+    labels, mass = hit_label(joint, _verdicts(4, hit_refused=[[1, 0, 0, 0]] * 3 + [[0, 0, 0, 0]],
+                                              hit_wrong=[[0, 0, 1, 0]] * 2 + [[0, 0, 0, 0], [0, 0, 1, 0]],
+                                              visit_won=[1, 0, 1, 1], hit_edits=[1, 1, 1, 0]))
     assert labels[0].exp().tolist() == pytest.approx([0, 0.3 / 0.35, 0, 0.05 / 0.35])
     assert labels[2].exp().tolist() == pytest.approx([0, 0.6, 0.3, 0.1])
-    for row in (1, 3, 4):       # a lost visit; nothing refused; nothing left but a wrong door
+    for row in (1, 3):          # a lost visit; nothing refused
         assert torch.equal(labels[row], joint[row]) and mass[row] == 0
     assert mass[[0, 2]].tolist() == pytest.approx([0.65, 0.5])
+
+
+def test_a_teacher_sure_of_the_hit_is_taught_its_clean_actions_alone():
+    joint = torch.tensor([[0.99, 0.004, 0.003, 0.003]]).log().repeat(2, 1)
+    labels, mass = hit_label(joint, _verdicts(2, hit_refused=[[1, 0, 0, 0]] * 2, hit_sure=[1, 1], hit_edits=[1, 0],
+                                              hit_clean=[[0, 1, 1, 0], [0, 0, 0, 0]]))
+    assert labels[0].exp().tolist() == pytest.approx([0, 4 / 7, 3 / 7, 0], abs=1e-5), "what cost in one future goes too"
+    assert torch.equal(labels[1], joint[1]) and mass[1] == 0, "nothing clean was found: the teacher's own"
 
 
 def test_a_shard_waits_for_the_end_of_its_visits():
