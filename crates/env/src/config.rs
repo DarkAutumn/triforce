@@ -15,6 +15,7 @@ use crate::end_conditions::{
     WHIRLWIND_MISSED, validate_success_kind,
 };
 use crate::heart_value::HeartValues;
+use crate::objective::NarrowDrops;
 use crate::rewards::{HARD_FAILURE, OUTCOMES, SOFT_FAILURE};
 use crate::start_states::MIN_CHAIN_SAMPLES;
 use indexmap::IndexMap;
@@ -1680,8 +1681,13 @@ pub struct SpecialistConfig {
     /// (`objective::NARROW_BAG`; absent from the JSON at it). Needs `drops_left_narrow`.
     #[serde(default = "narrow_bag", skip_serializing_if = "is_narrow_bag")]
     pub drops_left_bag: i32,
+    /// `drops_left_far: N`: a pack whose walk is longer than N tiles does not fire the narrowed ending; it costs
+    /// `drops_left_price` instead. The owner, Dec 25: one from a shot across the room may lie. None (the default, absent
+    /// from the JSON): any walk there are the ticks for. Needs `drops_left_narrow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drops_left_far: Option<i32>,
     /// `drops_left_price: X`: `penalty-left-bombs`, X per such pack left while he holds one bomb more than the ending
-    /// takes (6 where `drops_left_bag` is 5), outside the step's clamp, the room still won. The owner, Dec 25: "Less than 6
+    /// takes (6 where `drops_left_bag` is 5), and per one beyond `drops_left_far` below that; outside the step's clamp, the room still won. The owner, Dec 25: "Less than 6
     /// I'm ALWAYS headed back to pick it up, 6 I'm PROBABLY headed back, 7 PROBABLY not." `reward.left_drop_penalty` then
     /// counts hearts and fairies alone. 0 (the default, absent from the JSON): off. Needs `drops_left_narrow`.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1914,9 +1920,9 @@ impl SpecialistConfig {
         config.validated(&source, map)
     }
 
-    /// `drops_left_narrow`'s number of bombs (`drops_left_bag`); None: the ending as round 43 has it, or none.
-    pub fn narrow_bag(&self) -> Option<i32> {
-        self.drops_left_narrow.then_some(self.drops_left_bag)
+    /// `drops_left_narrow` with its numbers; None: the ending as round 43 has it, or none.
+    pub fn narrow_drops(&self) -> Option<NarrowDrops> {
+        self.drops_left_narrow.then_some(NarrowDrops { bag: self.drops_left_bag, far: self.drops_left_far })
     }
 
     pub fn to_json(&self) -> serde_json::Value {
@@ -2002,6 +2008,9 @@ impl SpecialistConfig {
         }
         if !(0..=15).contains(&self.drops_left_bag) {
             return Err(fail("drops_left_bag", format!("must be in 0..=15 (the bag), got {}", self.drops_left_bag)));
+        }
+        if self.drops_left_far.is_some_and(|far| far < 1 || !self.drops_left_narrow) {
+            return Err(fail("drops_left_far", "is a walk in tiles, 1 or more, of drops_left_narrow's ending: set that too".into()));
         }
         if self.drops_left_price > 0.0 && !self.drops_left_narrow {
             return Err(fail(
@@ -2466,7 +2475,7 @@ pub const CHAIN_FROM_ROUTE_TASK: [&str; 1] = ["obs"];
 /// ledger's wall-grant rule and the aimless score. `max_steps` and `no_progress_steps`: the room's step budget and its
 /// quiet-step cutoff, as the episode had them. `one_room`: a fresh observation (history reset) on every room entry.
 /// The rest stays the family's own and is never read by a chain: `rooms` (only a reward track's), `success`,
-/// `endings`, `drops_left_narrow`, `drops_left_bag`, `drops_left_price`, `no_damage_steps` (the chain has its own stall rule), `start_states`,
+/// `endings`, `drops_left_narrow`, `drops_left_bag`, `drops_left_far`, `drops_left_price`, `no_damage_steps` (the chain has its own stall rule), `start_states`,
 /// `state_routes`, `route`, `ram_randomization`, `curriculum`, `harvested_*`, `demos`, `warm_start`, `notes`.
 pub const TRAINED_FROM_ROUTE_TASK: [&str; 7] =
     ["obs", "items", "clips", "reward", "max_steps", "no_progress_steps", "one_room"];
@@ -3250,16 +3259,17 @@ mod tests {
         assert!(on.drops_left_narrow);
         assert_eq!(on.to_json()["drops_left_narrow"], serde_json::json!(true));
         // Its number and the price one bomb above it: absent at their defaults, refused without the narrowed ending.
-        assert_eq!(on.narrow_bag(), Some(4));
-        assert!(on.to_json().get("drops_left_bag").is_none() && on.to_json().get("drops_left_price").is_none());
-        let to_5 = "drops_left_narrow: true\nendings: {drops-left: soft-failure}\ndrops_left_bag: 5\ndrops_left_price: 3";
+        assert_eq!(on.narrow_drops(), Some(NarrowDrops { bag: 4, far: None }));
+        assert!(on.to_json().get("drops_left_bag").is_none() && on.to_json().get("drops_left_far").is_none() && on.to_json().get("drops_left_price").is_none());
+        let to_5 = "drops_left_narrow: true\nendings: {drops-left: soft-failure}\ndrops_left_bag: 5\ndrops_left_far: 12\ndrops_left_price: 3";
         let to_5 = minimal(to_5).unwrap();
-        assert_eq!((to_5.narrow_bag(), to_5.drops_left_price), (Some(5), 3.0));
-        assert_eq!((off.narrow_bag(), off.drops_left_bag), (None, 4));
+        assert_eq!((to_5.narrow_drops(), to_5.drops_left_price), (Some(NarrowDrops { bag: 5, far: Some(12) }), 3.0));
+        assert_eq!((off.narrow_drops(), off.drops_left_bag), (None, 4));
         for (bad, key) in [
             ("drops_left_bag: 5", "drops_left_bag"),
             ("drops_left_narrow: true\nendings: {drops-left: soft-failure}\ndrops_left_bag: 16", "drops_left_bag"),
             ("drops_left_price: 3", "drops_left_price"),
+            ("drops_left_far: 12", "drops_left_far"),
         ] {
             assert!(minimal(bad).unwrap_err().0.contains(key), "{bad}");
         }

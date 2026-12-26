@@ -12,6 +12,7 @@ use crate::rewards::{
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use crate::fight::Fights;
+use crate::objective::NarrowDrops;
 use crate::swing_pay::{SwingPay, sword_units};
 use std::collections::{HashMap, HashSet};
 use zelda::enums::{ActionKind, AnimationKind, AnimationState, Direction, MapLocation, enemy};
@@ -333,8 +334,8 @@ pub struct GameplayCritic {
     pub boss_ate_bomb_penalty: f64,
     /// `reward.left_drop_penalty`: `penalty-left-drop` per wanted drop left on the floor (positive magnitude; 0 off).
     pub left_drop_penalty: f64,
-    /// `drops_left_price`: `penalty-left-bombs` per pack in reach left with one bomb more in hand than the
-    /// `drops-left` ending takes (positive magnitude; 0 off).
+    /// `drops_left_price`: `penalty-left-bombs` per pack in reach left that the `drops-left` ending just lets by
+    /// ([`NarrowDrops::priced`]; positive magnitude; 0 off).
     pub drops_left_price: f64,
     /// `reward.weapon_bomb_miss`: what a bomb that hurt nothing costs in a `bomb_weapon` room, beside
     /// `penalty-bomb-used` (positive magnitude; 0 off): [`GameplayCritic::critique_wasted_bomb`].
@@ -356,8 +357,8 @@ pub struct GameplayCritic {
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
     /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] counts only the packs Link could walk to
-    /// ([`crate::objective::bombs_left_in_reach`]) while he holds this many of his own bombs or fewer.
-    pub narrow_bag: Option<i32>,
+    /// ([`crate::objective::bombs_left_in_reach`]) while he holds few enough of his own bombs.
+    pub narrow_drops: Option<NarrowDrops>,
     /// `reward.keep_fairy` (2.0.4.0, W6): a kill that throws the 16th-kill fairy away pays no hit reward
     /// ([`GameplayCritic::withheld`]), and taking a fairy pays `reward-gained-fairy`
     /// ([`GameplayCritic::critique_fairy`]).
@@ -443,7 +444,7 @@ impl GameplayCritic {
             bomb_catch_min: 0,
             neutral_retreat: true,
             drops_left_ends: false,
-            narrow_bag: None,
+            narrow_drops: None,
             keep_fairy: false,
             cellar_keese: false,
             correct_locations: HashSet::new(),
@@ -503,7 +504,7 @@ impl GameplayCritic {
         critic.key_waste = config.reward.key_waste;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
-        critic.narrow_bag = config.narrow_bag();
+        critic.narrow_drops = config.narrow_drops();
         critic.keep_fairy = config.reward.keep_fairy;
         critic.cellar_keese = config.reward.cellar_keese;
         critic.split_one_side = config.reward.split_one_side;
@@ -1568,8 +1569,8 @@ impl GameplayCritic {
                 rewards.add(Outcome::penalty("penalty-left-drop", -self.left_drop_penalty * left as f64));
             }
         }
-        if bombs_apart && self.narrow_bag.is_some_and(|bag| c.prev_objective.own_bombs == bag + 1) {
-            let left = crate::objective::bombs_left_in_reach(&change.previous, c.prev_objective);
+        if let Some(narrow) = self.narrow_drops.filter(|_| bombs_apart) {
+            let left = narrow.priced(&change.previous, c.prev_objective);
             if left > 0 {
                 let price = self.drops_left_price * left as f64;
                 rewards.add(Outcome { name: PENALTY_LEFT_BOMBS, value: -price, count: left as u32 });
@@ -1577,7 +1578,7 @@ impl GameplayCritic {
         }
         // Round 43: leaving a carrier alive where the step's carriers come first pays no exit (`carrier-left`), nor
         // leaving wanted bombs lying where the task ends that (`drops-left`).
-        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c, self.narrow_bag);
+        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c, self.narrow_drops);
         if exit_taken_is_correct(c.map, change, c.prev_objective, curr)
             && !c.prev_objective.carriers_first()
             && !left_behind

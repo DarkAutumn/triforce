@@ -4,7 +4,8 @@
 # rule since round 43 (any pack left fails, whatever the distance) and keep it.
 #
 # Leaving by the right exit while a pack lies that he could still walk to (the ticks for the walk and 30 frames more):
-#   0 to 5 of his own bombs   the room is failed (`drops-left`, training only: a chain goes on)
+#   0 to 5 of his own bombs   the room is failed (`drops-left`, training only: a chain goes on); 3 off the step instead
+#                             where the walk is over 12 tiles (half the room; the owner: one from a shot across it may lie)
 #   6                         3 off the step, the room still won
 #   7, 8                      nothing
 # 2.0.6.1 failed it to 4, in goriya's and Digdogger's rooms alone, over 100 iterations from 2.0.6.0's network: packs
@@ -13,4 +14,5 @@
 endings: {drops-left: soft-failure}
 drops_left_narrow: true
 drops_left_bag: 5
+drops_left_far: 12
 drops_left_price: 3.0

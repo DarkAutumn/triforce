@@ -439,7 +439,7 @@ BARE_EFFECTIVE = {
 #   demonstrations out; was '42a511d9110a8a6e', chained '4267dbf9a990e5cd'.
 # - every row, Dec 26 (2.1.0.0's settled changes; the owner, Dec 25 and 26; `specialists/d3first/_generation.yaml` has
 #   each one's reason): no pay for range, the three reward faults put right, a stall a failure; the packs of bombs to 5 in
-#   hand (`_bomb_drops.yaml`, 21 tasks); 0x31's wrap (ow-ghini), 9:0x10's push W (wizzrobe), a missed bomb 0.50
+#   hand within 12 tiles (`_bomb_drops.yaml`, 21 tasks); 0x31's wrap (ow-ghini), 9:0x10's push W (wizzrobe), a missed bomb 0.50
 #   (boss-manhandla), 0x1e's demonstrations back (ow-tektite). A chain with an older network plays as before: its rows'
 #   first column stands.
 D3FIRST_EFFECTIVE = {
@@ -572,8 +572,8 @@ def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_k
     `help_count` streak only where a room states its own drop cycle (darknut's 3:0x5b from S, 0 or 1, as before).
     Manhandla's and Dodongo's tasks end an exit that leaves their bombs lying (`drops-left`), point at the drops, and
     arm the bomb drop in training (0.75 and 0.5 of the resets). 2.1.0.0 (the owner, Dec 25): every other task whose rooms
-    dropped bombs in 2.0.6.1's 5,000 games has the narrowed ending, to 5 of his own bombs, and 3 at 6
-    (`_bomb_drops.yaml`)."""
+    dropped bombs in 2.0.6.1's 5,000 games has the narrowed ending, to 5 of his own bombs and 12 tiles away,
+    and 3 at 6 or farther (`_bomb_drops.yaml`)."""
     bosses = {'boss-manhandla', 'boss-dodongo'}
     none_fell = {'boss-gohma', 'dodongo-crossing', 'equipment-room', 'ganon', 'lanmola', 'ow-boulder', 'ow-ghini',
                  'ow-leever', 'ow-peahat', 'ow-start', 'pols-voice'}
@@ -586,8 +586,9 @@ def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_k
         assert rr['drop_state'] == 'real' and list(rr['help_count']) == [0, 9], family
         task = load_specialist(str(folder / f'{family}.yaml')).to_dict()
         assert ('drops-left' in task['endings']) == (family not in none_fell), family
-        rule = (task.get('drops_left_narrow'), task.get('drops_left_bag'), task.get('drops_left_price'))
-        assert rule == ((None, None, None) if family in bosses | none_fell else (True, 5, 3.0)), family
+        rule = (task.get('drops_left_narrow'), task.get('drops_left_bag'), task.get('drops_left_far'),
+                task.get('drops_left_price'))
+        assert rule == ((None,) * 4 if family in bosses | none_fell else (True, 5, 12, 3.0)), family
     darknut = load_specialist(str(folder / 'darknut.yaml')).to_dict()['ram_randomization']
     assert {k: list(v) for k, v in darknut['room_kill_cycle'].items()} == {'(3, 0x5b, S)': [0, 1]}
     for family, share in (('boss-manhandla', 0.75), ('boss-dodongo', 0.5)):

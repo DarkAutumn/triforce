@@ -8,6 +8,7 @@ use crate::end_conditions::{
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
+use crate::objective::NarrowDrops;
 use zelda::game::GameView;
 use zelda::change::{Change, CreditEntry};
 use zelda::clump;
@@ -452,7 +453,7 @@ pub fn score_step(
     // (with `drops_left_narrow`, only packs he could walk to and take whole).
     if ending.as_deref() == Some(EXIT_CORRECT)
         && config.endings.contains_key(DROPS_LEFT)
-        && drops_left(c, config.narrow_bag())
+        && drops_left(c, config.narrow_drops())
     {
         ending = Some(DROPS_LEFT.to_owned());
     }
@@ -590,16 +591,13 @@ pub fn price_predictions(
 pub const PRICED_SUBSET_ENTRIES: usize = 6;
 
 /// The step leaves its room with wanted bomb drops lying behind ([`crate::objective::bombs_left_behind`] of the state
-/// before the exit, with the bag as that state's objective counted it); `narrow_bag` (the task's `drops_left_narrow`,
-/// [`SpecialistConfig::narrow_bag`]): only those [`crate::objective::bombs_left_in_reach`] counts, by that state's
-/// objective, while Link holds that many of his own or fewer.
-pub fn drops_left(c: &Critique, narrow_bag: Option<i32>) -> bool {
+/// before the exit, with the bag as that state's objective counted it); `narrow` (the task's `drops_left_narrow`,
+/// [`SpecialistConfig::narrow_drops`]): only those it ends the episode for.
+pub fn drops_left(c: &Critique, narrow: Option<NarrowDrops>) -> bool {
     let before = &c.change.previous;
     before.full_location() != c.change.state.full_location()
-        && match narrow_bag {
-            Some(bag) => {
-                c.prev_objective.own_bombs <= bag && crate::objective::bombs_left_in_reach(before, c.prev_objective) > 0
-            }
+        && match narrow {
+            Some(narrow) => narrow.ends(before, c.prev_objective),
             None => crate::objective::bombs_left_behind(before, c.prev_objective.own_bombs) > 0,
         }
 }

@@ -2221,9 +2221,10 @@ in the state the exit step starts from, only a pack Link can walk to from where 
 reach test (`objective::walk_distance`), with ticks for that walk and a margin (ticks × 2 ≥ tiles × 6 + 30 frames),
 while his own bombs are 4 or fewer, or `drops_left_bag: N` or fewer where the task says so. Live monsters are not read.
 A per-task overlay turns it on in one file: `{"endings": {"drops-left": "soft-failure"}, "drops_left_narrow": true}`.
-`drops_left_price` beside it (0: off) is `penalty-left-bombs` per such pack left with one bomb more in hand than the
-ending takes, outside the step's clamp. 2.1.0.0's `d3first` tasks (`specialists/d3first/_bomb_drops.yaml`): the ending to 5
-in hand, 3 at 6, nothing from 7 on.
+`drops_left_far: N` leaves out a pack whose walk is longer than N tiles. `drops_left_price` beside it (0: off) is
+`penalty-left-bombs`, outside the step's clamp, per pack in reach the ending lets by so: with one bomb more in hand than it
+takes, or beyond `drops_left_far`. 2.1.0.0's `d3first` tasks (`specialists/d3first/_bomb_drops.yaml`): the ending to 5 in hand
+and 12 tiles, 3 at 6 or farther away, nothing from 7 on.
 A task may name `whirlwind-missed` the same way (2.0.5.1, ow-zora's d3first task, its two dock warps; only as a
 failure): the step on which the room's whirlwind has left the screen without Link (`zelda::whirlwind::missed`: summoned
 this visit, no whirlwind object left, Link not carried; `rewards::whirlwind_missed`) ends the episode as that failure,

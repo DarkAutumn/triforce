@@ -4088,6 +4088,31 @@ fn a_pack_left_fails_the_room_to_5_in_hand_costs_3_at_6_and_nothing_at_7() {
     }
 }
 
+/// `drops_left_far` (the owner, Dec 25: one from a shot across the room may lie): a pack whose walk is longer costs the
+/// price to 6 in hand and never fails the room; one of just that walk still does.
+#[test]
+fn a_pack_across_the_room_costs_the_price_and_fails_nothing() {
+    let across = pack(&Ram::new().with(Var::BombMax, 8), PACK_FAR, 0xFF);
+    let walk = pack_distance(&across, 4).unwrap();
+    let mut config = drops_config(true, true);
+    config.drops_left_bag = 5;
+    config.drops_left_price = 3.0;
+    for (far, own, ends, price) in [
+        (walk - 1, 0, false, Some(-3.0)),
+        (walk - 1, 5, false, Some(-3.0)),
+        (walk - 1, 6, false, Some(-3.0)),
+        (walk - 1, 7, false, None),
+        (walk, 5, true, None),
+    ] {
+        config.drops_left_far = Some(far);
+        let before = across.with(Var::Bombs, own as u8);
+        let scored = drops_scored(&config, &before, &before.room(EAST), own);
+        let want = if ends { env::end_conditions::DROPS_LEFT } else { EXIT_CORRECT };
+        assert_eq!(scored.ending.as_deref(), Some(want), "{own} in hand, {walk} tiles, limit {far}");
+        assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{own} in hand, limit {far}");
+    }
+}
+
 /// Under `drops_left_price` a task's `left_drop_penalty` (the Wizzrobes') is for hearts and fairies alone: a pack
 /// is never charged twice, and at 7 in hand not at all.
 #[test]
