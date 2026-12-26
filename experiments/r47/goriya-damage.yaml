@@ -1,0 +1,10 @@
+# Trial T6 of 2.1.0.0 (Tasks210, Dec 26; ~/zelda/next-version.md section 5): goriya@d3first paid by the damage a swing
+# does, against its twin on the task as it stands. A full hit pays 0.25 with every sword (a hit's units over the sword's),
+# every monster a swing or its shot hurts is paid, and the room's pay stays whole until its monsters' own health is
+# taken (`decay_beyond_health`) instead of halving after the eighth hit. docs/wand-swing-study.md 5 and 6. Nothing trained
+# here goes into the version but the answer.
+extends: ../../specialists/d3first/goriya.yaml
+reward:
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  decay_beyond_health: true

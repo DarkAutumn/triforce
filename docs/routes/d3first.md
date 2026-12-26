@@ -218,7 +218,8 @@ of the 29:58 record: "He should screen wrap to the W wall, walk north until his 
 walk half a tile higher, but doesn't) then go E"): ow-tektite's `clips: {wrap_ways: true}` offers CLIP W on the W edge's
 rows and makes it the objective's way (game.yaml `wrap_way`), and the exit is judged by the row he comes out on, Y `$5D`,
 0x1f's row. From 2.0.1.0 to 2.0.6.0 that row's `span` had vetoed the wrap. 1,000 whole games of 2.0.6.0 with it against
-the same seeds without: 879 won against 883, 3.35 s sooner at Dungeon 5's door. The wrap exits of 0x75, 0x0c, 0x51 and 0x60, and
+the same seeds without: 879 won against 883, 3.35 s sooner at Dungeon 5's door. **0x31 from N to E** (step 194) is wrapped the same way from 2.1.0.0 on (ow-ghini's
+`clips`): S along the W side to Y `$75`, CLIP W, out E. The wrap exits of 0x75, 0x0c, 0x51 and 0x60, and
 both dock clips, are the only ways through those rooms on this route (no `stretch:`, clips only, the owner's Nov 18
 rule): a run with the run-time switch off has no way past them. The shared blocks keep their stretches
 (`d4-island`, `arrow-20`, `arrow-20n`; `ring-07` is d2first's alone since 2.0.3.0).

@@ -4055,3 +4055,219 @@ fn drops_left_narrow_fires_only_for_a_pack_he_could_walk_to_and_take_whole() {
     let near = pack(&Ram::new().with(Var::BombMax, 8), PACK_NEAR, 0xFF);
     assert_eq!(drops_scored(&narrow, &near, &near, 0).ending, None);
 }
+
+/// `drops_left_bag: 5` and `drops_left_price: 3` (the owner, Dec 25: "Less than 6 I'm ALWAYS headed back to pick
+/// it up, 6 I'm PROBABLY headed back, 7 PROBABLY not"): a pack in reach left behind fails the room at 0 to 5 of his own
+/// bombs, costs 3 at 6 with the room still won, and nothing at 7. Out of reach or without the ticks it costs nothing at
+/// any count.
+#[test]
+fn a_pack_left_fails_the_room_to_5_in_hand_costs_3_at_6_and_nothing_at_7() {
+    let mut config = drops_config(true, true);
+    config.drops_left_bag = 5;
+    config.drops_left_price = 3.0;
+    let room = Ram::new().with(Var::BombMax, 8);
+    let walled = water_wall(&room);
+    let (near, far) = (pack(&room, PACK_NEAR, 0xFF), pack(&walled, PACK_FAR, 0xFF));
+    let leave = |before: &Ram, own: i32| {
+        let before = before.with(Var::Bombs, own as u8);
+        drops_scored(&config, &before, &before.room(EAST), own)
+    };
+    for own in 0..=8 {
+        let scored = leave(&near, own);
+        let want = if own <= 5 { env::end_conditions::DROPS_LEFT } else { EXIT_CORRECT };
+        assert_eq!(scored.ending.as_deref(), Some(want), "{own}");
+        let price = scored.rewards.get("penalty-left-bombs").map(|o| o.value);
+        assert_eq!(price, (own == 6).then_some(-3.0), "{own}");
+        // The price is the whole 3 off the step, not what the clamp leaves of it.
+        if own == 6 {
+            assert!(approx(leave(&near, 7).rewards.value() - scored.rewards.value(), 3.0));
+        }
+        let scored = leave(&far, own);
+        assert_eq!(scored.ending.as_deref(), Some(EXIT_CORRECT), "out of reach at {own}");
+        assert!(!scored.rewards.contains("penalty-left-bombs"), "out of reach at {own}");
+    }
+}
+
+/// The narrowed rule to 5 in hand, 3 off at 6, a walk of `far` tiles at the most.
+fn owed_config(far: Option<i32>) -> SpecialistConfig {
+    let mut config = drops_config(true, true);
+    config.drops_left_bag = 5;
+    config.drops_left_price = 3.0;
+    config.drops_left_far = far;
+    config
+}
+
+/// `states` one after another (his own bombs with each), then out E: the last step's score.
+fn walked_out(config: &SpecialistConfig, states: &[(Ram, i32)]) -> env::rewards::Scored {
+    walked_out_after(config, states, 0)
+}
+
+/// [`walked_out`] with a fight for the objective of the first `fight` states.
+fn walked_out_after(config: &SpecialistConfig, states: &[(Ram, i32)], fight: usize) -> env::rewards::Scored {
+    let mut critic = GameplayCritic::for_config(config).unwrap();
+    let mut ends = EndConditions::for_config(config);
+    let held = |(ram, own): &(Ram, i32)| ram.with(Var::Bombs, *own as u8);
+    let out = (held(states.last().unwrap()).room(EAST), states.last().unwrap().1);
+    let mut scored = None;
+    for (i, before) in states.iter().enumerate() {
+        let after = states.get(i + 1).unwrap_or(&out);
+        let change = step(&held(before), &held(after), "MOVE E 8");
+        let kind = |i: usize| if i < fight { ObjectiveKind::Fight } else { bag_objective(0).kind };
+        let prev_objective = Objective { kind: kind(i), ..bag_objective(before.1) };
+        let objective = Objective { kind: kind(i + 1), ..bag_objective(after.1) };
+        let c = Critique {
+            change: &change,
+            map: &MAP,
+            prev_objective: &prev_objective,
+            objective: &objective,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        let at = i as u64 + 1;
+        scored = Some(score_step(config, &mut critic, &mut ends, &c, 1.0, at, &change.state, &HeartContext::default()).unwrap());
+    }
+    scored.unwrap()
+}
+
+/// `drops_left_far` (the owner, Dec 25: one from a shot across the room may lie): a pack that fell farther off costs the
+/// price to 6 in hand and never fails the room; one of just that walk still does.
+#[test]
+fn a_pack_that_fell_across_the_room_costs_the_price_and_fails_nothing() {
+    let across = pack(&Ram::new().with(Var::BombMax, 8), PACK_FAR, 0xFF);
+    let walk = pack_distance(&across, 4).unwrap();
+    for (far, own, ends, price) in [
+        (walk - 1, 0, false, Some(-3.0)),
+        (walk - 1, 5, false, Some(-3.0)),
+        (walk - 1, 6, false, Some(-3.0)),
+        (walk - 1, 7, false, None),
+        (walk, 5, true, None),
+    ] {
+        let scored = walked_out(&owed_config(Some(far)), &[(across.clone(), own)]);
+        let want = if ends { env::end_conditions::DROPS_LEFT } else { EXIT_CORRECT };
+        assert_eq!(scored.ending.as_deref(), Some(want), "{own} in hand, {walk} tiles, limit {far}");
+        assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{own} in hand, limit {far}");
+    }
+}
+
+/// A pack is judged where it fell: waited out at the door, or walked away from, it is owed as it was; taken, early or
+/// late or on the way out, it is not; a second one is owed for itself.
+#[test]
+fn a_pack_is_judged_where_it_fell_not_at_the_door() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let lies = |ticks| pack(&room, PACK_NEAR, ticks);
+    let away = |ram: &Ram| ram.with(Var::LinkX, 224).with(Var::LinkY, 141);
+    let near = pack_distance(&lies(0xFF), 1).unwrap();
+    let from_the_door = pack_distance(&away(&lies(0xFF)), 1).unwrap();
+    assert!(near < from_the_door, "{near} {from_the_door}");
+    let config = owed_config(Some(near));
+    let left = Some(env::end_conditions::DROPS_LEFT);
+    let won = Some(EXIT_CORRECT);
+    for (case, states, ending, price) in [
+        ("waited out", vec![(lies(0xFF), 1), (lies(2), 1), (room.clone(), 1)], left, None),
+        ("waited out at 6", vec![(lies(0xFF), 6), (lies(2), 6), (room.clone(), 6)], won, Some(-3.0)),
+        ("walked away from", vec![(lies(0xFF), 1), (away(&lies(0xC0)), 1)], left, None),
+        ("fell while he stood at the door", vec![(away(&room), 1), (away(&lies(0xFF)), 1)], won, Some(-3.0)),
+        ("taken", vec![(lies(0xFF), 1), (room.clone(), 5)], won, None),
+        ("taken in its last ticks", vec![(lies(0xFF), 1), (lies(2), 1), (room.clone(), 5)], won, None),
+        ("one gone, one taken", vec![(lies(0xFF), 1), (lies(2), 1), (room.clone(), 1), (lies(0xFF), 1), (room.clone(), 5)], left, None),
+        ("one gone, then the bag past the limit",
+            vec![(lies(0xFF), 3), (lies(2), 3), (room.clone(), 3), (lies(0xFF), 3), (room.clone(), 7)], won, None),
+        ("taken with the bag full", vec![(lies(0xC0), 4), (room.clone(), 4)], won, None),
+        ("a longer life in the same slot is another pack", vec![(lies(40), 1), (lies(2), 1), (lies(0xFF), 1), (room.clone(), 5)], left, None),
+    ] {
+        let scored = walked_out(&config, &states);
+        assert_eq!(scored.ending.as_deref(), ending, "{case}");
+        assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{case}");
+    }
+}
+
+/// Two packs: one taken, inside the room or on the way out, leaves the other owed.
+#[test]
+fn one_pack_taken_of_two_leaves_the_other_owed() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let second = |ram: &Ram| {
+        let mut r = pack(ram, PACK_NEAR, 0xF0);
+        for table in [tables::OBJ_ID, tables::OBJ_STATUS, tables::ITEM_TIMER, tables::OBJ_POS_X, tables::OBJ_POS_Y] {
+            r.0[table.0 + 0xA] = r.0[table.0 + 0xB];
+        }
+        r.0[tables::OBJ_ID.0 + 0xB] = 0;
+        r
+    };
+    let both = pack(&second(&room), PACK_FAR, 0xF0);
+    let config = owed_config(None);
+    let left = Some(env::end_conditions::DROPS_LEFT);
+    assert_eq!(walked_out(&config, &[(both.clone(), 0), (second(&room), 4)]).ending.as_deref(), left);
+    assert_eq!(walked_out(&config, &[(both, 0), (second(&room), 4), (room, 8)]).ending.as_deref(), Some(EXIT_CORRECT));
+}
+
+/// A pack that runs out while the room's monsters are still to be killed costs the price and never the room; one that
+/// runs out after the fight, or falls in it and still lies at its end, is owed in full.
+#[test]
+fn a_pack_that_runs_out_in_the_fight_costs_the_price_alone() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let lies = |ticks| pack(&room, PACK_NEAR, ticks);
+    for (fight, ending, price) in [(3, EXIT_CORRECT, Some(-3.0)), (2, env::end_conditions::DROPS_LEFT, None)] {
+        let states = [(lies(0xFF), 1), (lies(2), 1), (room.clone(), 1), (room.clone(), 1)];
+        let scored = walked_out_after(&owed_config(None), &states, fight);
+        assert_eq!(scored.ending.as_deref(), Some(ending), "{fight} states of fight");
+        assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{fight} states of fight");
+    }
+}
+
+/// What he can't reach as it falls is owed from the moment he can.
+#[test]
+fn a_pack_shut_in_is_owed_once_the_way_is_open() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let (open, shut) = (pack(&room, PACK_FAR, 0xFF), pack(&water_wall(&room), PACK_FAR, 0xFF));
+    let config = owed_config(None);
+    let last = pack(&room, PACK_FAR, 2);
+    assert_eq!(walked_out(&config, &[(shut.clone(), 1), (last.clone(), 1), (room.clone(), 1)]).ending.as_deref(), Some(EXIT_CORRECT));
+    let opened = walked_out(&config, &[(shut, 1), (open, 1), (last, 1), (room, 1)]);
+    assert_eq!(opened.ending.as_deref(), Some(env::end_conditions::DROPS_LEFT));
+}
+
+/// Under `drops_left_price` a task's `left_drop_penalty` (the Wizzrobes') is for hearts and fairies alone: a pack
+/// is never charged twice, and at 7 in hand not at all.
+#[test]
+fn the_bomb_price_takes_the_packs_out_of_the_left_drop_penalty() {
+    let near = pack(&Ram::new().with(Var::BombMax, 8), PACK_NEAR, 0xFF);
+    for (price, own, want) in [(0.0, 7, true), (3.0, 7, false), (3.0, 6, false), (3.0, 3, false)] {
+        let mut config = drops_config(true, true);
+        config.drops_left_bag = 5;
+        config.reward.left_drop_penalty = 3.0;
+        config.drops_left_price = price;
+        let before = near.with(Var::Bombs, own as u8);
+        let scored = drops_scored(&config, &before, &before.room(EAST), own);
+        assert_eq!(scored.rewards.contains("penalty-left-drop"), want, "price {price}, {own} in hand");
+    }
+}
+
+/// `reward.weapon_bomb_miss` (Manhandla's task, 0.25): a bomb that hurt nothing in a `bomb_weapon` room costs it beside
+/// `penalty-bomb-used`, 0.50 in all, whatever the route needs ahead; one that hurt something costs its use alone; a bomb
+/// in any other room keeps the route's price.
+#[test]
+fn a_missed_bomb_in_a_bomb_weapon_room_costs_the_tasks_price() {
+    let manhandla = MapLocation::new(3, 0x4d, false);
+    assert!(MAP.bomb_weapon(manhandla));
+    let mut room = Ram::new().with(Var::Bombs, 3).room(manhandla);
+    room.enemy(3, enemy::MANHANDLA, 40, 60);
+    let at = |r: &Ram, state: u8| r.with(Var::BombOrFlameAnimation, state).with(Var::Bombs, 2);
+    let paid = |room: &Ram, ahead: i32, hurt: bool| -> f64 {
+        let mut c = critic();
+        c.weapon_bomb_miss = 0.25;
+        let o = Objective { own_bombs: 3, bombs_ahead: ahead, ..objective(&[EAST]) };
+        let mut end = step(&at(room, 0x13), &at(room, 0x14), "WAIT 8");
+        if hurt {
+            end.observed.blast_bombs = zelda::ledger::weapon_bit(zelda::ledger::BOMB_1);
+        }
+        let steps = [step(room, &at(room, 0x12), "BOMB N"), step(&at(room, 0x12), &at(room, 0x13), "WAIT 8"), end];
+        steps.iter().map(|change| critique_with(&mut c, change, &o, None, 0).value()).sum()
+    };
+    assert!(approx(paid(&room, 5, false), -0.5));
+    assert!(approx(paid(&room, 0, false), -0.5), "the route needs no more bombs");
+    assert!(approx(paid(&room, 5, true), -0.25));
+    let mut other = Ram::new().with(Var::Bombs, 3);
+    other.enemy(3, enemy::STALFOS, 40, 60);
+    assert!(approx(paid(&other, 0, false), -0.25), "no bomb_weapon room");
+}

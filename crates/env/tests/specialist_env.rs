@@ -755,6 +755,28 @@ fn no_damage_truncates_and_bootstraps() {
 }
 
 #[test]
+fn no_damage_frames_counts_the_console_frames() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "stalfos-keese-gel", Some("1_73s_0"), |c| {
+        c.no_damage_frames = Some(40);
+        c.max_steps = 100;
+    });
+    env.reset(Some(0), None).unwrap();
+    let mut frames = 0;
+    for wait in ["WAIT 16", "WAIT 8", "WAIT 4", "WAIT 16", "WAIT 16"] {
+        let before = env.session().total_frames;
+        let r = act(&mut env, wait);
+        frames += env.session().total_frames - before;
+        assert_eq!(r.truncated, frames >= 40, "{frames}");
+        if r.truncated {
+            assert_eq!(r.info.ending(), Some("no-damage"));
+            return;
+        }
+    }
+    panic!("not ended after {frames} frames");
+}
+
+#[test]
 fn no_room_progress_keeps_episode_cap() {
     let Some(nes) = open_core() else { return };
     let mut env = make_env(nes, "stalfos-keese-gel", Some("1_73s_0"), |c| {

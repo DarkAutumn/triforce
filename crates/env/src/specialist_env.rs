@@ -564,14 +564,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             None
         };
         let critic = GameplayCritic::for_config(&config)?;
-        let end_conditions = EndConditions::new(
-            &config.rooms,
-            &config.success,
-            config.one_room,
-            config.no_progress_steps.map(|n| n as u32),
-            config.no_damage_steps.map(|n| n as u32),
-            config.max_steps as u32,
-        );
+        let end_conditions = EndConditions::for_config(&config);
         Ok(SpecialistEnv {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)
@@ -1473,6 +1466,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         gc.set_clips(self.config.clips.enabled);
         gc.set_wrap_ways(self.config.clips.wrap_ways);
         gc.set_keep_fairy(self.config.reward.keep_fairy);
+        gc.set_push_trip(self.config.reward.push_trip);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.

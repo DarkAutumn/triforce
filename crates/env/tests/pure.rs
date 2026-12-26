@@ -727,6 +727,11 @@ fn measured_ending_credits_threshold_action_before_check() {
     assert_eq!(config.no_damage_steps, Some(env::config::DEFAULT_NO_DAMAGE_STEPS));
     let off = SpecialistConfig::from_yaml(&format!("{base}no_damage_steps: null\n"), "t.yaml", None).unwrap();
     assert_eq!(off.no_damage_steps, None);
+    // no_damage_frames: beside it, absent from the JSON while unset; an ending set to null leaves the task.
+    assert!(off.no_damage_frames.is_none() && off.to_json().get("no_damage_frames").is_none());
+    let both = format!("{base}no_damage_frames: 2400\nendings: {{no-damage: hard-failure, max-steps: null}}\n");
+    let both = SpecialistConfig::from_yaml(&both, "t.yaml", None).unwrap();
+    assert_eq!((both.no_damage_frames, both.endings.len()), (Some(2400), 1));
 
     for progress in ["hit", "pickup", "heart", "healing", "approach", "exit"] {
         // (shared tracker, the specialist's NoRoomProgress condition)

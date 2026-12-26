@@ -4,7 +4,8 @@ playing the others (``python -m triforce.lab.train --rehearse CACHE``; docs/lab.
 The rows are a distillation cache (``scripts/experiments/r36_merge_distill.py cache``: one ``.npy`` a field, the
 teachers' joint log-probs as float16, each row's key in ``key.npy``, the key names in ``cache.json``).  ``rows`` of
 them, the same number from every key named, are read into host memory once; every PPO minibatch adds
-``coeff`` · KL(teacher ‖ π_θ) on a sample of them as large as the minibatch (``ppo.PPO.rehearsal``).
+``coeff`` · KL(teacher ‖ π_θ) on a sample of them as large as the minibatch (``ppo.PPO.rehearsal``), and with
+``--rehearse-value-coeff`` that · ½(V_θ − V_teacher)² on the same rows: without it nothing holds a rehearsed task's value.
 
 The lean update (``triforce.lean``) draws the same rows from the card's own memory (``place``), of the blocks the
 network reads alone (``reads``), and at level 2 numbers the different grids (``number_grids``)."""
@@ -34,10 +35,10 @@ PLACE_MARGIN = 2 << 30
 class Rehearsal:
     """A fixed sample of a cache's rows for ``keys`` (drawn with ``seed``), drawn per minibatch (with ``draw_seed``,
     default ``seed``: a resumed run's draws go on fresh, its rows stay the run's). ``reads``: only these observation
-    blocks are kept (None: all of the cache's)."""
+    blocks are kept (None: all of the cache's). ``values``: the teachers' values of the rows are kept too."""
 
     def __init__(self, cache: Path, keys: list[str], rows: int, seed: int = 0, draw_seed: Optional[int] = None,
-                 reads: Optional[set] = None):
+                 reads: Optional[set] = None, values: bool = False):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         cache = Path(cache)
         meta = json.loads((cache / 'cache.json').read_text(encoding='utf-8'))
@@ -57,17 +58,24 @@ class Rehearsal:
         # Each field as the cache stores it (``LONG_FIELDS`` too: uint8 or int16, widened to int64 only after the
         # draw, on the device): the same values, a quarter of the host memory and of the bytes a draw gathers.
         self.obs = {}
+        self.value: Optional[torch.Tensor] = None
+        if values and 'teacher_value' not in meta['fields']:
+            raise SystemExit(f"--rehearse-value-coeff: {cache} holds no teacher values")
         for field in meta['fields']:
             if reads is not None and field.startswith('obs/') and field[4:] not in reads:
                 continue
+            if field == 'teacher_value' and not values:
+                continue
             array = np.load(cache / f'{field.replace("/", "_")}.npy', mmap_mode='r')
-            values = torch.from_numpy(np.ascontiguousarray(array[index]))
+            rows_of = torch.from_numpy(np.ascontiguousarray(array[index]))
             if field.startswith('obs/'):
-                self.obs[field[4:]] = values
+                self.obs[field[4:]] = rows_of
             elif field == 'action_mask':
-                self.masks = values
+                self.masks = rows_of
             elif field == 'teacher_joint':
-                self.joint = values
+                self.joint = rows_of
+            elif field == 'teacher_value':
+                self.value = rows_of
         self.rows = len(index)
         self.generator = torch.Generator().manual_seed(seed if draw_seed is None else draw_seed)
         self.staged = flag(STAGED_ENV, True)
@@ -93,7 +101,7 @@ class Rehearsal:
         if self._tries is None:
             return self.placed
         self._tries += 1
-        size = sum(v.numel() * v.element_size() for v in (*self.obs.values(), self.masks, self.joint))
+        size = sum(v.numel() * v.element_size() for v in self._tensors().values())
         free = torch.cuda.mem_get_info(device)[0]
         found = {'card': False, 'gb': round(size / 2 ** 30, 2), 'free_gb': round(free / 2 ** 30, 2),
                  'update': self._tries}
@@ -103,8 +111,9 @@ class Rehearsal:
             found['why'] = f"no room beside the {PLACE_MARGIN / 2 ** 30:g} GB kept free"
         else:
             try:
-                self.obs, self.masks, self.joint = ({k: v.to(device) for k, v in self.obs.items()},
-                                                    self.masks.to(device), self.joint.to(device))
+                self.obs, self.masks, self.joint, self.value = (
+                    {k: v.to(device) for k, v in self.obs.items()}, self.masks.to(device), self.joint.to(device),
+                    None if self.value is None else self.value.to(device))
                 self._buffers, found['card'] = None, True
             except torch.OutOfMemoryError:      # another process was quicker, or this one's own cap is lower
                 found['why'] = 'the card had no room for them after all'
@@ -118,30 +127,36 @@ class Rehearsal:
             self.placed = found
         return self.placed
 
-    def sample(self, n: int, device) -> tuple[dict, torch.Tensor, torch.Tensor]:
-        """(observations, masks, teacher joint log-probs as float32) of ``n`` rows drawn with replacement."""
+    def _tensors(self) -> dict:
+        """Everything a draw gathers, by name."""
+        return {**{f'obs/{k}': v for k, v in self.obs.items()}, 'masks': self.masks, 'joint': self.joint,
+                **({} if self.value is None else {'value': self.value})}
+
+    def sample(self, n: int, device) -> tuple[dict, torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        """(observations, masks, teacher joint log-probs as float32, teacher values or None: not kept) of ``n`` rows drawn
+        with replacement."""
         pick = torch.randint(self.rows, (n,), generator=self.generator)
         device = torch.device(device)
         if self.placed is not None and self.placed['card']:
             pick = pick.to(device, non_blocking=True)
-            obs, masks, joint = {k: v[pick] for k, v in self.obs.items()}, self.masks[pick], self.joint[pick]
+            rows = {k: v[pick] for k, v in self._tensors().items()}
         elif device.type == 'cuda' and self.staged:
-            obs, masks, joint = self._staged(pick, device)
+            rows = self._staged(pick, device)
         else:
-            obs = {k: v[pick].to(device, non_blocking=True) for k, v in self.obs.items()}
-            masks, joint = self.masks[pick].to(device), self.joint[pick].to(device)
+            rows = {k: v[pick].to(device) for k, v in self._tensors().items()}
+        obs = {k[4:]: v for k, v in rows.items() if k.startswith('obs/')}
         obs = {k: v.long() if k in LONG_FIELDS else v for k, v in obs.items()}
         if self.table is not None:
             obs[GRID_TABLE] = self.table
-        return obs, masks, joint.float()
+        return obs, rows['masks'], rows['joint'].float(), rows.get('value')
 
-    def _staged(self, pick: torch.Tensor, device) -> tuple[dict, torch.Tensor, torch.Tensor]:
+    def _staged(self, pick: torch.Tensor, device) -> dict:
         """The draw ``pick`` gathered into pinned host buffers and copied to ``device`` asynchronously (Perf56,
         docs/performance.md "Where a lab training's time goes": a pageable copy a field a minibatch, of int64 grids
         widened on the host, took a quarter of a PPO update). The buffers are filled again only once the copies of
         the draw before them are done."""
         n = pick.shape[0]
-        sources = {**{f'obs/{k}': v for k, v in self.obs.items()}, 'masks': self.masks, 'joint': self.joint}
+        sources = self._tensors()
         if self._copied is not None:
             self._copied.synchronize()
         if self._buffers is None or self._buffers['joint'].shape[0] != n:
@@ -153,5 +168,4 @@ class Rehearsal:
             out[key] = self._buffers[key].to(device, non_blocking=True)
         self._copied = torch.cuda.Event()
         self._copied.record()
-        obs = {k[4:]: v for k, v in out.items() if k.startswith('obs/')}
-        return obs, out['masks'], out['joint']
+        return out

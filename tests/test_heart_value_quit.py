@@ -98,7 +98,7 @@ def test_giving_up_costs_what_dying_trying_does(door):
 def test_a_truncation_pays_no_quit_and_an_unpriced_task_pays_what_it_did():
     require_state('d3first_4_02w_0')
     # max-steps truncates (bootstrapped) once the task names it no failure.
-    env = _env(endings={'no-damage': 'hard-failure'}, max_steps=3)
+    env = _env(endings={'no-damage': 'hard-failure', 'drops-left': 'soft-failure'}, max_steps=3)
     _, ending, last, truncated = _play(env, '4_02w', 0, lambda mask, rng: 'WAIT E 16')
     assert (ending, truncated) == ('max-steps', True)
     assert QUIT not in last and 'penalty-terminal-failure' not in last, last

@@ -15,7 +15,7 @@ clips: false                             # the owner, Nov 25: no clipping in the
 # 9x75 cave visit that reached 100 quiet steps was a back-and-forth one; 2.0.2.0's 11,237 successful equipment-room
 # visits peaked at 85.
 endings: {no-damage: hard-failure, max-steps: hard-failure}
-no_damage_steps: 150
+no_damage_frames: 1800                  # 2.1.0.0: in frames (`_generation.yaml`), was 150 actions
 # Pacing under a Keese costs from the first wasted frame (§7 2-3): with the exit the objective, the Keese neither make
 # the cellar threatened for `penalty-aimless` nor pay a hit, and the aimless charge is 0.006 a wasted frame (-0.23/s
 # net of the walking reward's discount refund).

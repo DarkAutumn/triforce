@@ -40,14 +40,7 @@ impl RewardTrack {
     pub fn new(config: Arc<SpecialistConfig>, state: &GameView, objective: &Objective) -> Result<Self, ConfigError> {
         let mut track = RewardTrack {
             critic: GameplayCritic::for_config(&config)?,
-            end_conditions: EndConditions::new(
-                &config.rooms,
-                &config.success,
-                config.one_room,
-                config.no_progress_steps.map(|n| n as u32),
-                config.no_damage_steps.map(|n| n as u32),
-                config.max_steps as u32,
-            ),
+            end_conditions: EndConditions::for_config(&config),
             linger: LingerTracker::default(),
             hearts: HeartTracker::default(),
             attached: attach(&config, state, objective),

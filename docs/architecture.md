@@ -1857,6 +1857,10 @@ projectile transition signature, shield eligibility/facing/proximity and this fr
 Delayed `$605` audio, Darknut/immunity clinks, natural boomerang returns and unrelated disappearance are not enough.
 The executor does not replace the user's frame callback, change inputs/timing, or collect speculative look-ahead.
 
+`reward.decay_beyond_health` (default off, absent from the JSON then; `env::fight`, docs/wand-swing-study.md 6.4) has
+every combat reward of a room decay by the health taken beyond what the first monster of each object slot came in with,
+not by the hits made; what splits off a Vire or a Zol adds its own. Parries then decay on their own count, as with `block_own_decay`.
+
 `reward.quiet_enemy_penalty` (nonnegative, default 0) adds that cost per action after the shared quiet tail exceeds
 the existing room-stall grace, only while living targetable enemies remain. `critique_gameplay` requires the
 caller's measured `quiet_steps`; the env passes its already-updated tracker, without a second progress counter.
@@ -1908,7 +1912,7 @@ exempt. `penalty-lost-beams` (2.0.4.0, W7) is paid when a hit takes away `GameVi
 objective's PBRS and `target` destinations until they are taken or gone, so Link takes them before the treasure and
 the exits (chains build the `target` wavefront the same way); with it, dropped bombs at the maximum are no target.
 `reward.left_drop_penalty` (default 0) is `penalty-left-drop` per wanted drop with 16+ lifetime ticks left on the
-floor when Link leaves the room.
+floor when Link leaves the room (hearts and fairies alone in a task with `drops_left_price`).
 `reward.heal_targets` (default false; round 25) makes dropped hearts and fairies alone PBRS targets while Link is
 below max health (`item_targets` includes them): for the overworld families, whose rupees and bombs `item_targets`
 would chase.
@@ -2193,8 +2197,8 @@ existing nonbootstrapping behavior. Runner uses the per-visit tail for
 `stuck` instead of the flat room budget, retaining the global run cap; it resets on every room exit.
 Nearby-item shaping and the measured cutoff remain disabled in promoted configs until their experiments.
 
-`no_damage_steps` (positive or null, **default 600**) ends an episode `no-damage` after that many actions in one
-room without damage dealt (an observed enemy hit, on the step it lands) or taken: a soft-failure truncation with
+`no_damage_steps` (positive or null, **default 600**) ends an episode `no-damage` after that many actions, and
+`no_damage_frames` (default off) after that many frames with Link in control, in one room without damage dealt (an observed enemy hit, on the step it lands) or taken: a soft-failure truncation with
 `bootstrap_truncation=True`, like `no-room-progress`, so attack loops that never connect stop without a penalty.
 It is checked after the other conditions and coexists with the legacy timeout (50 still non-hitting steps →
 `stuck`). Chains use the same counter: `RoomRecord.no_damage_max` is each visit's longest such stretch, and
@@ -2205,18 +2209,25 @@ at 2N. `eval-chain` leaves it off.
 A training config may name a truncation (`max-steps`, `no-damage`, `no-room-progress`) in `endings:`, and only as a
 failure (`hard-failure` or `soft-failure`; anything else is refused): the episode then *terminates* as that failure,
 with the terminal failure penalty and no bootstrap (round 34: a boss that waits out the budget is not paid for
-surviving). No shipped family yaml does; chains and evaluation classify as before.
+surviving). 2.1.0.0's `d3first` tasks but the Wallmasters' end `no-damage` and `max-steps` so, `no_damage_frames` 2,400
+(1,800 on the overworld and in the rooms only crossed, 1,440 at Gleeok). Chains and evaluation classify as before.
 A task may also name `drops-left` (round 43, Manhandla's and Dodongo's d3first tasks; only as a failure): a correct
 exit that leaves wanted bombs lying in the room (`objective::bombs_left_behind`: Link's own bombs below the bag's
 size, the drop not about to vanish) ends the episode as that failure, with no exit reward (`rewards::score_step`, the
 critic). Leaving a carrier alive where the route step says `carriers: fight` ends it `carrier-left` (a soft failure;
 `zelda::objectives::Objective::carriers_first`). Neither is a chain's: a chain goes on along the route.
 `drops_left_narrow: true` beside it (Dec 25, off by default and absent from the task's JSON while off; refused without
-`drops-left` named) narrows that ending (`objective::bombs_left_in_reach`, `~/zelda/research/reward-hunt/DROPS.md` §6):
-in the state the exit step starts from, only a pack Link can walk to from where he stands by the target rule's own
-reach test (`objective::walk_distance`), with ticks for that walk and a margin (ticks × 2 ≥ tiles × 6 + 30 frames),
-while his own bombs are 4 or fewer. Live monsters are not read. A per-task overlay turns it on in one file:
-`{"endings": {"drops-left": "soft-failure"}, "drops_left_narrow": true}`.
+`drops-left` named) narrows that ending to the packs Link owed a walk to (`env::left_packs`,
+`~/zelda/research/reward-hunt/DROPS.md` §6). A pack is judged where it falls: it is owed from the first decision at which he
+can walk to it by the target rule's own reach test (`objective::walk_distance`) with ticks for that walk and a margin
+(ticks × 2 ≥ tiles × 6 + 30 frames), and until he takes it, also once it has gone by itself (in the middle of the room's fight that
+costs the price alone). The ending fires while his own
+bombs are 4 or fewer as he leaves, or `drops_left_bag: N` or fewer where the task says so. Live monsters are not read.
+A per-task overlay turns it on in one file: `{"endings": {"drops-left": "soft-failure"}, "drops_left_narrow": true}`.
+`drops_left_far: N` leaves out a pack that was more than N tiles' walk away when it came to be owed. `drops_left_price` beside
+it (0: off) is `penalty-left-bombs`, outside the step's clamp, per owed pack the ending lets by so: with one bomb more in hand
+than it takes, or beyond `drops_left_far`. 2.1.0.0's `d3first` tasks (`specialists/d3first/_bomb_drops.yaml`): the ending to 5
+in hand and 16 tiles, 3 at 6 or farther away, nothing from 7 on.
 A task may name `whirlwind-missed` the same way (2.0.5.1, ow-zora's d3first task, its two dock warps; only as a
 failure): the step on which the room's whirlwind has left the screen without Link (`zelda::whirlwind::missed`: summoned
 this visit, no whirlwind object left, Link not carried; `rewards::whirlwind_missed`) ends the episode as that failure,
@@ -2306,7 +2317,8 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   `wall_fights::bombs_ahead`: the walls not yet open and the `bomb_weapon` rooms from his step to the route's end, per
   way; drops not counted), else nothing. With `penalty-bomb-used` such a bomb nets −0.50, as a spoiled one does. Not
   priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
-  `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
+  `bomb_weapon` room's unless the task names `reward.weapon_bomb_miss` (that much, whatever the route needs; Manhandla's
+  0.25), the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
   monster a bomb hurts (the efficacy mask's case), a bomb still burning when Link leaves.
 - `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted`, `reward-manhandla-hand` and
   `reward-split-swing-second` sit outside the step's ±1 clamp.
@@ -3334,7 +3346,13 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   reveals (Dungeon 4's Breakfast Room: any way; the map objective's cache key holds whether the room has stairs),
   `push_block_opens: E` for a shutter on the step's exit side (Dungeon 4's 0x12: any way). A block moves only once
   the room's monsters are dead (`IsRoomAllDead` $34D; Bubbles don't count), so until then the objective is to fight.
-  `reward-pushed-block` pays for a push in a listed direction.
+  `reward-pushed-block` pays for a push in a listed direction. **The push block's side:** every spot is a target, so the
+  nearest leads, whatever the walk after it. Under a task's `reward.push_trip` (2.1.0.0's Wizzrobes;
+  `GameCompletion::set_push_trip`, a chain sets it per room) only the spot whose whole trip is shortest is: the walk to
+  it, 16 frames of pressing, then the longer of the block's 32 frames of sliding and the walk to the stairs (tile (26,
+  4) where the push reveals them) or the shutter with the block a square on (`GameView::room_after_push`). 9:0x10: E from
+  inside its C shuts the corridor to the stairs, W from the corridor doesn't. 7:0x0d says the same as data
+  (`push_block: [W]`).
 - **Path costs** (round 25): game.yaml `path_costs: [{cols: [c0, c1], rows: [r0, r1], cost: N}]` on a room
   (`GameRoom::path_costs`, `Room::with_path_costs` in `GameView::room`) charges every step of the path search onto
   one of those Link tiles (inclusive rectangles, the wavefront's tile grid: X / 8, (Y - `$3D`) / 8, his feet on the

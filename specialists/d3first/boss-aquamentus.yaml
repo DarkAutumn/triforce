@@ -3,7 +3,7 @@
 # state_routes [d3first] and the run's own terms as its run.json and docs/experiments/round34.md ("Dungeon 7", "The
 # trainings") record them: chain_hp 1.0, harvested handoffs at 0.3. The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _bomb_drops.yaml]                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: boss-aquamentus
 rooms:
 - (1, 0x35)
@@ -46,7 +46,7 @@ max_steps: 400
 endings:
   no-damage: hard-failure
   max-steps: hard-failure
-no_damage_steps: 150
+no_damage_frames: 1800                  # 2.1.0.0: in frames (`_generation.yaml`), 150 decisions of 12
 warm_start: null
 notes: Kill Aquamentus, collect the heart container, then leave east into the triforce room (0x36). The objective permits
   no correct exit before the heart is collected.

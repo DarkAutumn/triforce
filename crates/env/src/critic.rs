@@ -7,11 +7,13 @@
 use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
-    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_KEY_WASTED, PENALTY_UNLANDED_CREDIT,
+    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_KEY_WASTED, PENALTY_LEFT_BOMBS, PENALTY_UNLANDED_CREDIT,
     REWARD_LARGE, REWARD_MANHANDLA_HAND, REWARD_SPLIT_SWING_HIT, REWARD_SPLIT_SWING_SECOND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
-use crate::swing_pay::SwingPay;
+use crate::fight::Fights;
+use crate::left_packs::LeftPacks;
+use crate::swing_pay::{SwingPay, sword_units};
 use std::collections::{HashMap, HashSet};
 use zelda::enums::{ActionKind, AnimationKind, AnimationState, Direction, MapLocation, enemy};
 use zelda::game::GameView;
@@ -322,6 +324,9 @@ pub struct GameplayCritic {
     pub block_reward: f64,
     /// `reward.block_own_decay`: blocks decay on their own count a room ([`GameplayCritic::critique_block`]).
     pub block_own_decay: bool,
+    /// `reward.decay_beyond_health` (None off): the room's combat decay counts the health taken beyond what its monsters
+    /// came in with, in place of the hits.
+    pub fights: Option<Fights>,
     pub quiet_enemy_penalty: f64,
     /// `reward.fixed_pickup_reward`: health gained pays `REWARD_MAXIMUM` instead of the urgency scale.
     pub fixed_pickup_reward: bool,
@@ -329,6 +334,12 @@ pub struct GameplayCritic {
     pub boss_ate_bomb_penalty: f64,
     /// `reward.left_drop_penalty`: `penalty-left-drop` per wanted drop left on the floor (positive magnitude; 0 off).
     pub left_drop_penalty: f64,
+    /// `drops_left_price`: `penalty-left-bombs` per pack in reach left that the `drops-left` ending just lets by
+    /// ([`LeftPacks::priced`]; positive magnitude; 0 off).
+    pub drops_left_price: f64,
+    /// `reward.weapon_bomb_miss`: what a bomb that hurt nothing costs in a `bomb_weapon` room, beside
+    /// `penalty-bomb-used` (positive magnitude; 0 off): [`GameplayCritic::critique_wasted_bomb`].
+    pub weapon_bomb_miss: f64,
     /// `reward.sword_blocked_penalty`: `penalty-sword-blocked` per step a Bubble's touch landed in (positive
     /// magnitude; 0 off).
     pub sword_blocked_penalty: f64,
@@ -345,9 +356,8 @@ pub struct GameplayCritic {
     /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
-    /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] counts only the packs Link could walk to and take
-    /// whole ([`crate::objective::bombs_left_in_reach`]).
-    pub drops_left_narrow: bool,
+    /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] goes by the packs he owed a walk to.
+    pub left_packs: Option<LeftPacks>,
     /// `reward.keep_fairy` (2.0.4.0, W6): a kill that throws the 16th-kill fairy away pays no hit reward
     /// ([`GameplayCritic::withheld`]), and taking a fairy pays `reward-gained-fairy`
     /// ([`GameplayCritic::critique_fairy`]).
@@ -382,6 +392,8 @@ pub struct GameplayCritic {
     /// The maze steps (room, `MazeStep` after the loop) correct maze loops reached, rewarded like new rooms.
     correct_loops: HashSet<(MapLocation, u8)>,
     room_combat_counts: HashMap<MapLocation, i32>,
+    /// The units a hit of Link's sword takes as the step begins ([`Fights::decay`]).
+    hit: i32,
     room_steps: u32,
     stunned_enemies: HashSet<(MapLocation, u8)>,
     puzzles_rewarded: HashSet<(MapLocation, String)>,
@@ -414,8 +426,12 @@ impl GameplayCritic {
             quiet_enemy_penalty,
             fixed_pickup_reward: false,
             block_own_decay: false,
+            fights: None,
+            hit: 1,
             boss_ate_bomb_penalty: REWARD_MEDIUM,
             left_drop_penalty: 0.0,
+            drops_left_price: 0.0,
+            weapon_bomb_miss: 0.0,
             sword_blocked_penalty: crate::config::SWORD_BLOCKED_PENALTY,
             beam_kill_reward: crate::config::BEAM_KILL_REWARD,
             beam_timed_reward: crate::config::BEAM_TIMED_REWARD,
@@ -427,7 +443,7 @@ impl GameplayCritic {
             bomb_catch_min: 0,
             neutral_retreat: true,
             drops_left_ends: false,
-            drops_left_narrow: false,
+            left_packs: None,
             keep_fairy: false,
             cellar_keese: false,
             correct_locations: HashSet::new(),
@@ -466,9 +482,12 @@ impl GameplayCritic {
             config.reward.quiet_enemy_penalty,
         );
         critic.block_own_decay = config.reward.block_own_decay;
+        critic.fights = config.reward.decay_beyond_health.then(Fights::default);
         critic.fixed_pickup_reward = config.reward.fixed_pickup_reward;
         critic.boss_ate_bomb_penalty = config.reward.boss_ate_bomb_penalty;
         critic.left_drop_penalty = config.reward.left_drop_penalty;
+        critic.drops_left_price = config.drops_left_price;
+        critic.weapon_bomb_miss = config.reward.weapon_bomb_miss;
         critic.sword_blocked_penalty = config.reward.sword_blocked_penalty;
         critic.beam_kill_reward = config.reward.beam_kill_reward;
         critic.beam_timed_reward = config.reward.beam_timed_reward;
@@ -484,7 +503,7 @@ impl GameplayCritic {
         critic.key_waste = config.reward.key_waste;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
-        critic.drops_left_narrow = config.drops_left_narrow;
+        critic.left_packs = config.narrow_drops().map(LeftPacks::new);
         critic.keep_fairy = config.reward.keep_fairy;
         critic.cellar_keese = config.reward.cellar_keese;
         critic.split_one_side = config.reward.split_one_side;
@@ -501,6 +520,12 @@ impl GameplayCritic {
         self.correct_locations.clear();
         self.correct_loops.clear();
         self.room_combat_counts.clear();
+        if let Some(fights) = &mut self.fights {
+            fights.clear();
+        }
+        if let Some(left) = &mut self.left_packs {
+            left.clear();
+        }
         self.room_steps = 0;
         self.stunned_enemies.clear();
         self.puzzles_rewarded.clear();
@@ -532,7 +557,18 @@ impl GameplayCritic {
 
     /// Decay multiplier for combat rewards in a room (counts the event).
     fn combat_decay(&mut self, location: MapLocation) -> f64 {
-        Self::decay(&mut self.room_combat_counts, location)
+        let decay = self.room_decay(location);
+        *self.room_combat_counts.entry(location).or_insert(0) += 1;
+        decay
+    }
+
+    /// The decay of a combat reward in `location` as the step begins: by its events ([`GameplayCritic::decay_after`]),
+    /// or by the health taken there ([`Fights`]).
+    fn room_decay(&self, location: MapLocation) -> f64 {
+        match &self.fights {
+            Some(fights) => fights.decay(location, self.hit),
+            None => Self::decay_after(self.room_combat_counts.get(&location).copied().unwrap_or(0)),
+        }
     }
 
     /// The decay of the next event `counts` holds for `location` (counts it): 1 up to [`COMBAT_DECAY_THRESHOLD`]
@@ -549,11 +585,31 @@ impl GameplayCritic {
         if excess <= 0 { 1.0 } else { COMBAT_DECAY_RATE.powi(excess) }
     }
 
+    /// The step, already critiqued, leaves its room with wanted bombs behind, by the task's `drops-left`: any lying in the
+    /// state before it ([`crate::objective::bombs_left_behind`]), or narrowed the packs he owed a walk to
+    /// ([`LeftPacks::ends`]).
+    pub fn leaves_bombs(&self, c: &Critique) -> bool {
+        let before = &c.change.previous;
+        before.full_location() != c.change.state.full_location()
+            && match &self.left_packs {
+                Some(left) => left.ends(),
+                None => crate::objective::bombs_left_behind(before, c.prev_objective.own_bombs) > 0,
+            }
+    }
+
     /// Adds this step's gameplay rewards (`critique_gameplay`).
     pub fn critique(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         if change.gained_triforce() {
             rewards.add(Outcome::reward("reward-gained-triforce", REWARD_MAXIMUM));
+        }
+        // The state before the step alone: every action from there is paid in the same decay.
+        if let Some(fights) = &mut self.fights {
+            self.hit = sword_units(&change.previous);
+            fights.see(&change.previous);
+        }
+        if let Some(left) = &mut self.left_packs {
+            left.step(change, c.prev_objective);
         }
         self.critique_swing(c, rewards);
         self.critique_attack(c, rewards);
@@ -597,6 +653,9 @@ impl GameplayCritic {
             // a swing's damage: of two swings that both leave Link hurt, or one of them, the pay follows the damage.
             rewards.scale_rewards(0.5, &["reward-gained-", "reward-pbrs-", "reward-swing-"]);
         }
+        if let Some(fights) = &mut self.fights {
+            fights.take(change.previous.full_location(), &change.observed.enemies_hit);
+        }
     }
 
     /// `reward.swing_damage` ([`SwingPay`]): the step's own swing by the damage it does, in the room's combat decay as
@@ -605,7 +664,7 @@ impl GameplayCritic {
     fn critique_swing(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let Some(mut pay) = self.swing.take() else { return };
         let room = c.change.previous.full_location();
-        let decay = Self::decay_after(self.room_combat_counts.get(&room).copied().unwrap_or(0));
+        let decay = self.room_decay(room);
         let base = |slot| slot == MANHANDLA_BASE_SLOT && Self::kind_of(c.change, slot) == Some(enemy::MANHANDLA);
         let events = pay.step(c, decay, |slot| base(slot) || self.withheld(c, slot), rewards);
         if events != 0 {
@@ -820,7 +879,8 @@ impl GameplayCritic {
 
     /// `reward-block-projectile`: `REWARD_MEDIUM` × `block_reward` a parried shot, decayed by the room's combat count,
     /// which every block advances; with `block_own_decay` the value decays by the room's count of blocks instead (the
-    /// combat count still advances, so hits and kills pay as without the switch).
+    /// combat count still advances, so hits and kills pay as without the switch), and so it does with
+    /// `decay_beyond_health`, whose count is of health taken, which a parry takes none of.
     fn critique_block(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let blocks = &c.change.projectile_blocks;
         if blocks.is_empty() {
@@ -829,7 +889,8 @@ impl GameplayCritic {
         let mut value = 0.0;
         for event in blocks {
             let shared = self.combat_decay(event.full_location);
-            let decay = if self.block_own_decay { Self::decay(&mut self.blocks, event.full_location) } else { shared };
+            let own = self.block_own_decay || self.fights.is_some();
+            let decay = if own { Self::decay(&mut self.blocks, event.full_location) } else { shared };
             value += REWARD_MEDIUM * decay * self.block_reward;
         }
         if value != 0.0 {
@@ -1008,10 +1069,9 @@ impl GameplayCritic {
             }
         }
         if children != 0 && !curr.in_cave() {
-            let events = self.room_combat_counts.get(&curr.full_location()).copied().unwrap_or(0);
             rewards.add(Outcome {
                 name: "reward-split-child",
-                value: SPLIT_CHILD_REWARD * Self::decay_after(events) * f64::from(children),
+                value: SPLIT_CHILD_REWARD * self.room_decay(curr.full_location()) * f64::from(children),
                 count: children,
             });
         }
@@ -1132,7 +1192,10 @@ impl GameplayCritic {
             if far_kill {
                 // `reward-beam-hit` (a split's `reward-split-swing-hit`) counted this step's event already.
                 let events = self.room_combat_counts.get(&location).copied().unwrap_or(1);
-                let decay = Self::decay_after(events - 1);
+                let decay = match &self.fights {
+                    Some(fights) => fights.decay(location, self.hit),
+                    None => Self::decay_after(events - 1),
+                };
                 rewards.add(Outcome::reward("reward-beam-kill", self.beam_kill_reward * decay));
             }
         }
@@ -1353,7 +1416,8 @@ impl GameplayCritic {
     /// those), the 10th damage-free kill's try. The price is a fraction of the bomb's worth to the route ahead, read
     /// when it is laid: the wall's pay while Link holds no more of his own than the route still needs
     /// (`Objective::bombs_ahead`), else 0 (no watch). A bomb still burning when Link leaves the room or dies costs
-    /// nothing.
+    /// nothing. In a `bomb_weapon` room a miss costs the task's `reward.weapon_bomb_miss` instead (0: nothing),
+    /// whatever the route needs and whoever's bomb it was: Manhandla's misses are where most granted bombs go.
     fn critique_wasted_bomb(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
@@ -1377,12 +1441,17 @@ impl GameplayCritic {
             }
         }
         let o = c.prev_objective;
-        let worth = if o.own_bombs <= o.bombs_ahead { WASTED_BOMB_SCALE * REWARD_LARGE } else { 0.0 };
+        let worth = if c.map.bomb_weapon(prev.full_location()) {
+            self.weapon_bomb_miss
+        } else if o.own_bombs <= o.bombs_ahead {
+            WASTED_BOMB_SCALE * REWARD_LARGE
+        } else {
+            0.0
+        };
         let dodongo = |e: &zelda::game::Enemy| matches!(e.id, enemy::DODONGO | enemy::DODONGO2);
         if worth > 0.0
             && change.placed_bomb()
             && change.credit.bombs().all(|p| p.credited.is_empty())
-            && !c.map.bomb_weapon(prev.full_location())
             && !prev.enemies.iter().any(dodongo)
             && !prev.next_kill_arms_drop()
             && zelda::efficacy::bomb_useful(prev)
@@ -1500,21 +1569,33 @@ impl GameplayCritic {
             return;
         }
         // Leaving wanted drops behind (round 25: Manhandla's bombs): those not about to expire (16+ lifetime ticks,
-        // about 32 frames).
+        // about 32 frames). A task with `drops_left_price` prices the bombs by that rule, and hearts and fairies here.
+        let bombs_apart = self.drops_left_price > 0.0;
         if self.left_drop_penalty > 0.0 {
             let left = change
                 .previous
                 .items
                 .iter()
-                .filter(|it| it.timer >= 16 && crate::objective::wanted_drop(&change.previous, c.prev_objective.own_bombs, it.id))
+                .filter(|it| {
+                    it.timer >= 16
+                        && !(bombs_apart && it.id == zelda::enums::item::BOMBS)
+                        && crate::objective::wanted_drop(&change.previous, c.prev_objective.own_bombs, it.id)
+                })
                 .count();
             if left > 0 {
                 rewards.add(Outcome::penalty("penalty-left-drop", -self.left_drop_penalty * left as f64));
             }
         }
+        if let Some(packs) = self.left_packs.as_ref().filter(|_| bombs_apart) {
+            let left = packs.priced();
+            if left > 0 {
+                let price = self.drops_left_price * left as f64;
+                rewards.add(Outcome { name: PENALTY_LEFT_BOMBS, value: -price, count: left as u32 });
+            }
+        }
         // Round 43: leaving a carrier alive where the step's carriers come first pays no exit (`carrier-left`), nor
         // leaving wanted bombs lying where the task ends that (`drops-left`).
-        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c, self.drops_left_narrow);
+        let left_behind = self.drops_left_ends && self.leaves_bombs(c);
         if exit_taken_is_correct(c.map, change, c.prev_objective, curr)
             && !c.prev_objective.carriers_first()
             && !left_behind

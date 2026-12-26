@@ -408,6 +408,8 @@ class PPO:
         # in the rollout, ``rehearsal_coeff`` per minibatch, so they are not forgotten.
         self.rehearsal = None
         self.rehearsal_coeff = 0.0
+        # The weight of ½(V − V_teacher)² on the same rows (docs/lab.md "Rehearsal"; 0: the values drift with the rest).
+        self.rehearsal_value_coeff = 0.0
         # Auxiliary targets (triforce.lab.auxiliary): losses on a lab network's named auxiliary outputs; and
         # what readies them (None: off).
         self.aux_losses: list = []
@@ -644,6 +646,7 @@ class PPO:
         b_teacher_weight = batch.get('teacher_weight')        # per row (lab: --teacher-weight); None: 1 everywhere
         teacher_kl = torch.tensor(0.0)
         rehearse_kl = torch.tensor(0.0)
+        rehearse_value_gap = torch.tensor(0.0)
 
         demo = None
         if self.demo_batch is not None and cfg.demo_bc_coeff > 0:
@@ -758,8 +761,15 @@ class PPO:
                             teacher_kl = joint_kl(b_teacher[mb], joint_of(),
                                                   None if b_teacher_weight is None else b_teacher_weight[mb])
                     if self.rehearsal is not None and self.rehearsal_coeff > 0:
-                        r_obs, r_masks, r_joint = self.rehearsal.sample(minibatch_size, self.device)
-                        rehearse_kl = joint_kl(r_joint, network.joint_log_probs(r_obs, r_masks))
+                        r_obs, r_masks, r_joint, r_value = self.rehearsal.sample(minibatch_size, self.device)
+                        if self.rehearsal_value_coeff > 0:
+                            joint, value = network.joint_and_value(r_obs, r_masks)
+                            gap = value.view(-1) - r_value
+                            rehearse_value_gap = gap.detach().abs().mean()
+                            loss = loss + self.rehearsal_value_coeff * 0.5 * gap.pow(2).mean()
+                        else:
+                            joint = network.joint_log_probs(r_obs, r_masks)
+                        rehearse_kl = joint_kl(r_joint, joint)
                         loss = loss + self.rehearsal_coeff * rehearse_kl
                     if self.aux_losses:
                         aux_term, aux_stats = aux_loss(self.aux_losses, out.aux, batch, mb, read=False)
@@ -854,6 +864,8 @@ class PPO:
             stats['charts/teacher_coeff'] = self.teacher_coeff
         if self.rehearsal is not None:
             stats['losses/rehearse_kl'] = rehearse_kl.item()
+            if self.rehearsal_value_coeff > 0:
+                stats['losses/rehearse_value_gap'] = rehearse_value_gap.item()
         if placed is not None:
             stats['charts/rehearse_on_card'] = float(placed['card'])
         return stats

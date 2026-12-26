@@ -100,6 +100,14 @@ const CELLAR_EAST_COLUMN: i32 = 16;
 /// IsRoomAllDead ($34D): the room's monsters are all dead (a push block moves only then, asm:PushBlock_Update).
 const ROOM_ALL_DEAD: u16 = 0x34D;
 const PUSH_DIRECTIONS: [Direction; 4] = [Direction::N, Direction::S, Direction::E, Direction::W];
+/// Tiles of walking (8 pixels at 1.5 pixels a frame) the 16 frames of pressing before a push block moves are worth, and
+/// the least the way on from it takes: the block slides for 32 frames before the stairs or the shutter open
+/// (asm:PushBlock_State0Idle, asm:PushBlock_State1Moving).
+const PUSH_PRESS: i32 = 3;
+const PUSH_SLIDE: i32 = 6;
+/// The top-left tile of the stairs a pushed block reveals, in every room (X `$D0`, Y `$60`:
+/// asm:Secret_Trigger5BlockStairs).
+const PUSHED_STAIRS: Tile = (26, 4);
 const COMBAT_SHUTTER_TRIGGERS: [SecretTrigger; 4] = [
     SecretTrigger::AllDead,
     SecretTrigger::Ringleader,
@@ -804,6 +812,8 @@ pub struct GameCompletion {
     clips_allowed: bool,
     /// The acting specialist's `reward.keep_fairy` ([`GameCompletion::set_keep_fairy`]; default off).
     keep_fairy: bool,
+    /// The acting specialist's `reward.push_trip` ([`GameCompletion::set_push_trip`]; default off).
+    push_trip: bool,
     /// The way the route follows through its stretches (true: the clip way). It is the switch's, but for one case:
     /// turned on while Link is on a plain-way step, the plain way holds until the stretch's rejoin (round 22).
     way: bool,
@@ -849,6 +859,7 @@ pub struct RouteMemory {
     pub wrap_ways: bool,
     pub clips_allowed: bool,
     pub keep_fairy: bool,
+    pub push_trip: bool,
     pub way: bool,
     pub entry: Option<String>,
     pub repick: bool,
@@ -938,6 +949,7 @@ impl GameCompletion {
             clips: false,
             wrap_ways: false,
             keep_fairy: false,
+            push_trip: false,
             clips_allowed: true,
             way: start.and_then(|s| s.way).is_none_or(Way::clips),
             entry: start.map(|s| s.entry.clone()),
@@ -992,6 +1004,7 @@ impl GameCompletion {
             wrap_ways,
             clips_allowed,
             keep_fairy,
+            push_trip,
             way,
             entry,
             repick,
@@ -1025,6 +1038,7 @@ impl GameCompletion {
             wrap_ways: *wrap_ways,
             clips_allowed: *clips_allowed,
             keep_fairy: *keep_fairy,
+            push_trip: *push_trip,
             way: *way,
             entry: entry.clone(),
             repick: *repick,
@@ -1064,6 +1078,7 @@ impl GameCompletion {
         gc.wrap_ways = memory.wrap_ways;
         gc.clips_allowed = memory.clips_allowed;
         gc.keep_fairy = memory.keep_fairy;
+        gc.push_trip = memory.push_trip;
         gc.way = memory.way;
         gc.entry = memory.entry;
         gc.repick = memory.repick;
@@ -1087,6 +1102,13 @@ impl GameCompletion {
     /// streak stands at 15, a FIGHT aims only at the monsters whose death can drop the fairy, while one is left.
     pub fn set_keep_fairy(&mut self, keep: bool) {
         self.keep_fairy = keep;
+    }
+
+    /// The acting specialist's `reward.push_trip` (the lead, Dec 26; a chain sets it per room): a push block is pushed
+    /// from the side that makes the whole trip shortest, the walk to it, the push and the way on, not from the nearest
+    /// ([`GameCompletion::push_block_targets`]).
+    pub fn set_push_trip(&mut self, on: bool) {
+        self.push_trip = on;
     }
 
     /// The run-time clips switch (round 22). From the next [`GameCompletion::objectives`] on, the path search and the
@@ -2478,7 +2500,8 @@ impl GameCompletion {
     /// While the objective needs the room's push block moved ([`GameCompletion::push_wanted`]), the targets are the
     /// tiles Link pushes it from (Link's top-left tile; pushing N he stands half inside the block's lower row, as
     /// the game lets him, pushing S on top of it, E and W beside it) instead of the stairs or the shut door.  The
-    /// push itself needs 16 frames of pressing, and a room without living monsters.
+    /// push itself needs 16 frames of pressing, and a room without living monsters.  All the ways the block may be
+    /// pushed are targets, so the nearest leads; with [`GameCompletion::set_push_trip`] only the shortest trip's.
     fn push_block_targets(&self, state: &GameView, objective: MapObjective) -> MapObjective {
         let (targets, rooms) = objective;
         let Some(directions) = self.push_wanted(state, &rooms) else {
@@ -2489,7 +2512,7 @@ impl GameCompletion {
             block.iter().map(|t| t.0).min().unwrap_or(0),
             block.iter().map(|t| t.1).min().unwrap_or(0),
         );
-        let out = directions
+        let out: Vec<Aim> = directions
             .iter()
             .map(|&direction| {
                 let at = match direction {
@@ -2501,7 +2524,43 @@ impl GameCompletion {
                 (Target::Tile(at), Role::PushBlock { tile: (col, row), direction })
             })
             .collect();
+        let out = if self.push_trip { self.shortest_push(state, &rooms, out) } else { out };
         (out, rooms)
+    }
+
+    /// The `pushes` ([`GameCompletion::push_block_targets`]) whose whole trip is shortest from where Link stands: the
+    /// walk to the spot, the press, and the walk from there to the stairs or the shutter with the block where that push
+    /// leaves it, at least as long as it slides. 9:0x10 (RoomSearch, Dec 26): pushed E from inside, the nearest spot,
+    /// the block shuts the corridor to the stairs and Link walks round the room, 324 frames; pushed W from the corridor
+    /// he is on them in 51. All of `pushes` while a monster lives (nothing can be pushed yet) or where no trip is found.
+    fn shortest_push(&self, state: &GameView, rooms: &BTreeSet<MapLocation>, pushes: Vec<Aim>) -> Vec<Aim> {
+        let loc = state.full_location();
+        if state.peek(ROOM_ALL_DEAD) == 0 {
+            return pushes;
+        }
+        let clips = self.clips_effective();
+        let locked = crate::locks::unlockable_doors(state);
+        let down = rooms.iter().any(|next| next.in_cave != loc.in_cave);
+        let shutter = self.map.get(loc).and_then(|r| r.push_block_opens).filter(|_| !down);
+        let trip = |&(spot, role): &Aim| -> Option<i32> {
+            let (Target::Tile(tile), Role::PushBlock { direction, .. }) = (spot, role) else { return None };
+            let to_block = state.room().wavefront(&[spot], &[], &locked, clips).get(state.path_tile())?;
+            let after = state.room_after_push(direction)?;
+            let mut open = locked.clone();
+            let goals: Vec<Target> = if let Some(door) = shutter {
+                open.push(door);
+                vec![Target::Dir(door)]
+            } else if decode_room_state(state.ram()).secret_trigger == SecretTrigger::BlockStairs {
+                vec![Target::Tile(PUSHED_STAIRS)]
+            } else {
+                after.stairs_tiles().into_iter().map(Target::Tile).collect()
+            };
+            let on = after.wavefront(&goals, &[], &open, clips).get(tile)?;
+            Some(to_block + PUSH_PRESS + on.max(PUSH_SLIDE))
+        };
+        let trips: Vec<Option<i32>> = pushes.iter().map(trip).collect();
+        let Some(best) = trips.iter().flatten().min().copied() else { return pushes };
+        pushes.into_iter().zip(trips).filter(|(_, t)| *t == Some(best)).map(|(push, _)| push).collect()
     }
 
     fn closest_room(&self, state: &GameView, targets: &[MapLocation]) -> Option<MapLocation> {
