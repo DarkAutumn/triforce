@@ -7,13 +7,11 @@
 #     scripts/experiments/r43_perf.sh REP CONFIG...      (REP: the repeat's number, part of the run id)
 #     OLD=/path/to/worktree scripts/experiments/r43_perf.sh REP base   (the same command from another checkout)
 #
-# CONFIG: parts joined by +, e.g. g8+eager: base (this tree's default serving: CUDA graphs since Nov 25, one staged
-# copy a batch and no hit logits in the answers) | w256 | notry | fam | noobs | g8 (8 games, the same decisions a game
+# CONFIG: parts joined by +, e.g. g8+eager: base (this tree's default serving: CUDA graphs since Nov 25, no hit logits
+# in the answers) | w256 | notry | fam | noobs | g8 (8 games, the same decisions a game
 # an iteration) | gohma | others | walkers | overworld (those teachers' shapes) | eager (the served network's eager
-# forward and 5 ms window, as before Nov 25) | gather1 (eager, 1 ms window) | alt (rollouts alternate graphs and
-# eager: both under the same load) | audit (every graphed answer checked against the eager forward) | plain (graphs
-# as merged on Nov 25 morning: a copy an array, hit logits answered) | staging | nostaging | hits | nohits | cap (torch
-# at most 40% of the card: the suites keep their memory) | rust (the old network, zelda-256, played by the Rust
+# forward) | alt (rollouts alternate graphs and eager: both under the same load) | audit (every graphed answer checked
+# against the eager forward) | hits | nohits | cap (torch at most 40% of the card: the suites keep their memory) | rust (the old network, zelda-256, played by the Rust
 # actor, the task without threat and chase).  Every job is queued detached; the units are printed (triforce job wait
 # UNIT).  scripts/experiments/r43_perf_read.py reads the runs.
 set -euo pipefail
@@ -47,12 +45,8 @@ for config in "$@"; do
             overworld) args=(--group overworld) games=20 steps=16384 ;;
             cap) env+=(TRIFORCE_GPU_FRACTION=0.4) ;;
             eager) env+=(TRIFORCE_SERVE_GRAPHS=0) ;;
-            gather1) env+=(TRIFORCE_SERVE_GRAPHS=0 TRIFORCE_SERVE_GATHER=0.001) ;;
             alt) env+=(TRIFORCE_SERVE_ALTERNATE=1) ;;
             audit) env+=(TRIFORCE_SERVE_AUDIT=1) ;;
-            plain) env+=(TRIFORCE_SERVE_STAGING=0 TRIFORCE_SERVE_HITS=1) ;;
-            staging) env+=(TRIFORCE_SERVE_STAGING=1) ;;
-            nostaging) env+=(TRIFORCE_SERVE_STAGING=0) ;;
             hits) env+=(TRIFORCE_SERVE_HITS=1) ;;
             nohits) env+=(TRIFORCE_SERVE_HITS=0) ;;
             rust) args=(--families "darknut@d3first=specialists/experiments/r43-perf/darknut-noobs.yaml"

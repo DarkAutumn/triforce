@@ -206,7 +206,7 @@ triforce solved compare NEW_REPLAYS,NEW.jsonl OLD_REPLAYS --label new --label ol
 .venv/bin/python -m triforce.entry_states idle                  # regenerate the power-on idle states (triforce/states/power_on) after a state-format or emulator change
 triforce promote <specialist> <run-id>
 triforce --models-dir models convert-model --promoted --out target/converted-models   # widen 1.5.0 runs to schema 6's observation (copies; RUN_DIR... for single runs)
-triforce eval-chain --runs 20                                   # 40 games at once at most (--parallel N); route d3first (the main route; --route d2first for the other); writes runs/eval-chain-<yymmdd-HHMMSS>.jsonl + .meta.json
+triforce eval-chain --runs 20                                   # 7 games at once a processor thread at most (--parallel N); route d3first (the main route; --route d2first for the other); writes runs/eval-chain-<yymmdd-HHMMSS>.jsonl + .meta.json
 triforce eval-chain --from 4_71s_0 --runs 20 --clips off       # every run with clips off (the plain way through every stretch); --clips-off-from 4:0x31 turns them off on the way
 triforce eval-chain --runs 20 --power-on --stop-at step:24   # from console power on (seed k idles 4k frames: one frame rule a seed) to the overworld with Dungeon 3's triforce (d2first's step 24: Dungeon 2's)
 triforce eval-chain --runs 20 --replays runs/replays   # also record every run as runs/replays/<seed>-<ending>.tfreplay (its decisions, targets and masks; --streams rewards,keyframes)

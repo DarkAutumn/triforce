@@ -482,7 +482,7 @@ mod _native {
     #[pymodule_export]
     use crate::explore::{PyAcceptSpec, PyExploreResult, PyExplorer, explore_states};
     #[pymodule_export]
-    use crate::external::{PyExternalPolicy, PyExternalQueue};
+    use crate::external::{PyExternalBatch, PyExternalPolicy, PyExternalQueue};
     #[pymodule_export]
     use crate::emu::PyLiveGame;
     #[pymodule_export]

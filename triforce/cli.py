@@ -12,10 +12,10 @@ from typing import Optional
 
 
 # Games a whole-game chain plays at once unless told otherwise (`eval-chain`, `eval-batch`, `full_runs.py`,
-# `clean_games.py`), each on a thread of its own when a served network acts. A game mostly waits for the network's
-# answer, so more games than cores fill its batches: 40 gave x1.5 the decisions a second of 20 at the same load, 64 no
-# more (docs/performance.md "What a chain costs").
-CHAIN_GAMES = 40
+# `clean_games.py`), each on a thread of its own when a served network acts. A game mostly waits for the
+# network's answer, so it takes several a processor to keep the processors busy: 7, 140 on the training machine; 100
+# play a little slower, 240, the most measured, hardly faster (docs/performance.md "One process").
+CHAIN_GAMES = min(7 * len(os.sched_getaffinity(0)), 240)
 
 
 def load_chain_route(route_name: str, stop_at=None, start_from=None, power_on=None, clips=True,

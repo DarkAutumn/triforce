@@ -112,6 +112,23 @@ impl ObsLayout {
         self.keys.iter().position(|k| k.name == name)
     }
 
+    /// Bytes of one packed observation ([`ObsData::pack`]): the int64 elements, the float32 ones, the flags, filled up
+    /// so that every row of a block of them is as aligned as the first.
+    pub fn packed_len(&self) -> usize {
+        let [i, f, b] = self.totals;
+        (8 * i + 4 * f + b).next_multiple_of(64)
+    }
+
+    /// Where a packed observation holds key `key`: a byte offset.
+    pub fn packed_offset(&self, key: usize) -> usize {
+        let ([i, f, _], at) = (self.totals, self.offsets[key]);
+        match self.keys[key].dtype {
+            Dtype::I64 => 8 * at,
+            Dtype::F32 => 8 * i + 4 * at,
+            Dtype::Bool => 8 * i + 4 * f + at,
+        }
+    }
+
     fn range(&self, key: usize, dtype: Dtype) -> std::ops::Range<usize> {
         let spec = &self.keys[key];
         assert!(
@@ -157,6 +174,21 @@ impl ObsData {
             i64s: &mut self.i64s,
             f32s: &mut self.f32s,
             bools: &mut self.bools,
+        }
+    }
+
+    /// The observation as bytes in `out` ([`ObsLayout::packed_len`] of them).
+    pub fn pack(&self, out: &mut [u8]) {
+        let (i64s, rest) = out.split_at_mut(8 * self.i64s.len());
+        let (f32s, flags) = rest.split_at_mut(4 * self.f32s.len());
+        for (o, v) in i64s.as_chunks_mut().0.iter_mut().zip(&self.i64s) {
+            *o = v.to_ne_bytes();
+        }
+        for (o, v) in f32s.as_chunks_mut().0.iter_mut().zip(&self.f32s) {
+            *o = v.to_ne_bytes();
+        }
+        for (o, v) in flags.iter_mut().zip(&self.bools) {
+            *o = u8::from(*v);
         }
     }
 
@@ -365,6 +397,24 @@ mod tests {
         let mut again = d.clone();
         again.row().i64(3)[0] = 99;
         assert_eq!((again.i64(0), again.i64(3)), (&[10, 11][..], &[99][..]));
+    }
+
+    #[test]
+    fn a_packed_observation_holds_every_key_at_its_offset() {
+        let layout = layout();
+        let d = filled(&layout, 10);
+        assert_eq!(layout.packed_len(), 64);
+        let mut row = [0; 64];
+        d.pack(&mut row);
+        for (key, spec) in layout.keys().iter().enumerate() {
+            let want: Vec<u8> = match spec.dtype {
+                Dtype::I64 => d.i64(key).iter().flat_map(|v| v.to_ne_bytes()).collect(),
+                Dtype::F32 => d.f32(key).iter().flat_map(|v| v.to_ne_bytes()).collect(),
+                Dtype::Bool => d.bool(key).iter().map(|&v| u8::from(v)).collect(),
+            };
+            let at = layout.packed_offset(key);
+            assert_eq!(row[at..at + want.len()], want, "{}", spec.name);
+        }
     }
 
     #[test]

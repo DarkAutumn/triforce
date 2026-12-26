@@ -1,23 +1,67 @@
 //! `_native.ExternalQueue` / `_native.ExternalPolicy`: networks served from Python act inside the pool
 //! (`pool::zelda::external`, docs/lab.md). `EnvPool.play` and `EnvPool.rollout` take an `ExternalPolicy` wherever
-//! they take a `Policy`; a server thread (`triforce.nets.serve`) loops `take` → its networks → `answer`.
+//! they take a `Policy`; a server thread (`triforce.nets.serve`) loops `take` → its network → `answer`.
 
 use crate::convert::layout;
-use numpy::{PyArray, PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
+use numpy::{PyReadonlyArray2, PyReadwriteArray2, PyUntypedArrayMethods};
 use policy::logits::Heads;
-use pool::zelda::{ExternalQueue, ModelLease, Request};
-use pool::{Column, ObsColumns};
+use pool::zelda::{ExternalQueue, ModelLease, Request, Taken};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[pyclass(name = "ExternalQueue", module = "triforce._native", frozen)]
 pub struct PyExternalQueue {
     pub(crate) inner: Arc<ExternalQueue>,
-    /// The server's buffers (`take` swaps them with the queue's pending ones: no allocation per batch in Rust).
-    taken: Mutex<(ObsColumns, Vec<Request>)>,
+}
+
+/// The rows of one `ExternalQueue.take`, all for the network `model`: who asked, row by row, for a recurrent network's
+/// states. `ExternalQueue.answer` takes the rows back with their answers, once: the batch is empty then.
+#[pyclass(name = "ExternalBatch", module = "triforce._native", frozen)]
+pub struct PyExternalBatch {
+    taken: Mutex<Option<Taken>>,
+}
+
+impl PyExternalBatch {
+    /// `field` of every row.
+    fn rows<T>(&self, field: impl Fn(&Request) -> T) -> Vec<T> {
+        let taken = self.taken.lock().unwrap_or_else(|e| e.into_inner());
+        taken.iter().flat_map(Taken::requests).map(field).collect()
+    }
+}
+
+#[pymethods]
+impl PyExternalBatch {
+    fn __len__(&self) -> usize {
+        self.rows(|_| ()).len()
+    }
+
+    #[getter]
+    fn model(&self) -> Option<usize> {
+        self.rows(|r| r.model).first().copied()
+    }
+
+    #[getter]
+    fn slot(&self) -> Vec<usize> {
+        self.rows(|r| r.slot)
+    }
+
+    #[getter]
+    fn job(&self) -> Vec<i64> {
+        self.rows(|r| r.job)
+    }
+
+    #[getter]
+    fn step(&self) -> Vec<i64> {
+        self.rows(|r| r.step)
+    }
+
+    /// A value only, no decision: the recurrent state is read, not advanced.
+    #[getter]
+    fn bootstrap(&self) -> Vec<bool> {
+        self.rows(|r| r.bootstrap)
+    }
 }
 
 /// One network of an `ExternalQueue`'s server, as a policy of `EnvPool.play` / `EnvPool.rollout`; `hash` identifies
@@ -51,7 +95,6 @@ impl PyExternalQueue {
         };
         PyExternalQueue {
             inner: Arc::new(ExternalQueue::new(layout(wand), heads)),
-            taken: Mutex::new((ObsColumns::new(layout(wand), 0), Vec::new())),
         }
     }
 
@@ -74,75 +117,51 @@ impl PyExternalQueue {
         self.inner.heads().size()
     }
 
-    /// Waits (GIL released) up to `timeout` seconds for a request, then up to `gather` more while fewer than
-    /// `target` are pending, and takes every pending one: a dict with `obs` (key -> `[n, *shape]` array, the pool's
-    /// layout), `slot`, `model`, `job`, `step` (int64 `[n]`) and `bootstrap` (bool `[n]`: a value only, no decision);
-    /// None when nothing came or the queue is closed.
-    #[pyo3(signature = (timeout=0.1, gather=0.0, target=1))]
-    fn take<'py>(
-        &self,
-        py: Python<'py>,
-        timeout: f64,
-        gather: f64,
-        target: usize,
-    ) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let mut taken = self.taken.lock().unwrap_or_else(|e| e.into_inner());
-        let (obs, requests) = &mut *taken;
-        let got = py.detach(|| self.inner.take(duration(timeout), duration(gather), target, obs, requests));
-        if !got {
-            return Ok(None);
-        }
-        let n = requests.len();
-        let d = PyDict::new(py);
-        let o = PyDict::new(py);
-        for (key, column) in self.inner.layout().keys().iter().zip(&obs.columns) {
-            let mut shape = vec![n];
-            shape.extend(&key.shape);
-            let array = match column {
-                Column::I64(c) => PyArray::from_slice(py, c).reshape(shape)?.into_any(),
-                Column::F32(c) => PyArray::from_slice(py, c).reshape(shape)?.into_any(),
-                Column::Bool(c) => PyArray::from_slice(py, c).reshape(shape)?.into_any(),
-            };
-            o.set_item(&key.name, array)?;
-        }
-        d.set_item("obs", o)?;
-        let ints = |f: fn(&Request) -> i64| -> Vec<i64> { requests.iter().map(f).collect() };
-        d.set_item("slot", PyArray1::from_vec(py, ints(|r| r.slot as i64)))?;
-        d.set_item("model", PyArray1::from_vec(py, ints(|r| r.model as i64)))?;
-        d.set_item("job", PyArray1::from_vec(py, ints(|r| r.job)))?;
-        d.set_item("step", PyArray1::from_vec(py, ints(|r| r.step)))?;
-        let bootstrap: Vec<bool> = requests.iter().map(|r| r.bootstrap).collect();
-        d.set_item("bootstrap", PyArray1::from_vec(py, bootstrap))?;
-        Ok(Some(d))
+    /// Bytes of a packed row (`take`).
+    #[getter]
+    fn row_bytes(&self) -> usize {
+        self.inner.layout().packed_len()
     }
 
-    /// Answers the rows of the last `take` for `slots`: `logits` `[n, logits_size]` float32, `values` `[n]`, and
-    /// `hit` `[n, joint]` float32, the hit head's logits per joint action (a row of NaN: that network has none;
-    /// None: no network has one).
-    #[pyo3(signature = (slots, logits, values, hit=None))]
-    fn answer(
+    /// Where a packed row holds each observation key: (name, shape, dtype, byte offset).
+    #[getter]
+    fn packed(&self) -> Vec<(String, Vec<usize>, &'static str, usize)> {
+        let layout = self.inner.layout();
+        let keys = layout.keys().iter().enumerate();
+        keys.map(|(i, k)| (k.name.clone(), k.shape.clone(), k.dtype.numpy(), layout.packed_offset(i))).collect()
+    }
+
+    /// Waits (GIL released) up to `timeout` seconds for a request and takes those pending for one network, the longest
+    /// waiting first, as many as `rows` (uint8 `[most, row_bytes]`) has room for: their packed observations into its
+    /// first rows. None when nothing came or the queue is closed.
+    fn take(
         &self,
-        slots: PyReadonlyArray1<'_, i64>,
-        logits: PyReadonlyArray2<'_, f32>,
-        values: PyReadonlyArray1<'_, f32>,
-        hit: Option<PyReadonlyArray2<'_, f32>>,
-    ) -> PyResult<()> {
-        let slots: Vec<usize> = slots
-            .as_slice()?
-            .iter()
-            .map(|&s| usize::try_from(s).map_err(|_| PyValueError::new_err(format!("bad slot {s}"))))
-            .collect::<PyResult<_>>()?;
-        if logits.shape()[1] != self.inner.heads().size() {
+        py: Python<'_>,
+        mut rows: PyReadwriteArray2<'_, u8>,
+        timeout: f64,
+    ) -> PyResult<Option<PyExternalBatch>> {
+        if rows.shape()[1] != self.row_bytes() || rows.shape()[0] == 0 {
             return Err(PyValueError::new_err(format!(
-                "logits rows have {} values, expected {}",
-                logits.shape()[1],
-                self.inner.heads().size()
+                "rows of shape {:?}, expected [1 or more, {}]",
+                rows.shape(),
+                self.row_bytes()
             )));
         }
-        let hit = hit.as_ref().map(|h| h.as_slice()).transpose()?;
-        self.inner
-            .answer(&slots, logits.as_slice()?, values.as_slice()?, hit)
-            .map_err(PyValueError::new_err)
+        let rows = rows.as_slice_mut()?;
+        let taken = py.detach(|| self.inner.take(duration(timeout), rows));
+        Ok(taken.map(|taken| PyExternalBatch {
+            taken: Mutex::new(Some(taken)),
+        }))
+    }
+
+    /// Answers `batch`: row `i` of `answers` (float32 `[n or more, logits_size + 1]`, or `+ joint` more with hit
+    /// logits) is its row `i`'s logits, value and hit head's logits per joint action (NaN: that network has none).
+    fn answer(&self, py: Python<'_>, batch: &PyExternalBatch, answers: PyReadonlyArray2<'_, f32>) -> PyResult<()> {
+        let width = answers.shape()[1];
+        let answers = answers.as_slice()?;
+        let taken = batch.taken.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let taken = taken.ok_or_else(|| PyValueError::new_err("the batch was answered before"))?;
+        py.detach(|| self.inner.answer(taken, answers, width)).map_err(PyValueError::new_err)
     }
 
     /// Fails every waiting and later request (the server stopped): their envs fail with `reason`.

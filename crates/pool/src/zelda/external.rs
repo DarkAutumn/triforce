@@ -1,26 +1,29 @@
 //! Acting with networks that run outside the pool (docs/lab.md): an experimental torch module served from Python
 //! acts in the same evaluations, chains and training rollouts as the Rust networks, without a Rust port.
 //!
-//! A worker that decides for an external network posts its env's observation to an [`ExternalQueue`] and waits; a
-//! server (Python's `triforce.nets.serve`) takes every pending observation at once, runs the network on the batch
-//! and answers with each row's head logits ([`policy::logits::Heads`]' layout) and value. The worker then picks the
-//! action itself with [`policy::logits::Heads::act`]: the act modes, the keyed noise and the reported log-probs and
-//! entropies are the Rust actor's, given the logits. [`HybridActor`] mixes the two kinds of networks by policy
-//! index (a chain may play an experimental network for some families and today's for the rest).
+//! A worker that decides for an external network packs its env's observation into its own [`Seat`], joins the
+//! [`ExternalQueue`]'s line and waits at the seat; a server (Python's `triforce.nets.serve`) takes the rows waiting for
+//! one network as one block of bytes ([`ObsLayout::packed_len`] a row), runs the network on them and answers with each
+//! row's head logits ([`policy::logits::Heads`]' layout), value and hit logits. The worker then picks the action itself
+//! with [`policy::logits::Heads::act`]: the act modes, the keyed noise and the reported log-probs and entropies are the
+//! Rust actor's, given the logits. [`HybridActor`] mixes the two kinds of networks by policy index (a chain may play an
+//! experimental network for some families and today's for the rest).
 //!
-//! Each actor scratch (one per env in plays and rollouts) gets a slot: the server sees it with every request, so a
-//! recurrent network keeps its state per slot (and starts it over at a job's step 0).
+//! The server is one thread that every env waits for, so whatever can be done for one row alone is done by that row's
+//! worker, at its seat and outside the line's lock: packing the observation, the hit head's probabilities, the action.
+//!
+//! Each actor scratch (one per env in plays and rollouts) has a seat of its own number, its slot: the server sees it
+//! with every request, so a recurrent network keeps its state per slot (and starts it over at a job's step 0).
 
 use super::ZeldaAction;
 use super::actor::{ActorScratch, PolicyActor};
-use crate::layout::{ObsColumns, ObsData, ObsLayout};
+use crate::layout::{ObsData, ObsLayout};
 use crate::rollout::{Actor, Decision, Refused, Situation};
 use policy::act::Foresight;
 use policy::logits::{Heads, LogitScratch};
 use policy::{ActMode, Choose};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 /// What the server learns about a pending row besides its observation.
@@ -38,33 +41,53 @@ pub struct Request {
     pub bootstrap: bool,
 }
 
-#[derive(Default)]
-struct Reply {
-    ready: bool,
-    logits: Vec<f32>,
-    value: f32,
-    /// The hit head's logits per joint action, when the network has one (`hit` false: none, and these are stale).
-    hits: Vec<f32>,
-    hit: bool,
+/// One env's place at the server: its packed observation on the way there, the answer on the way back.
+struct Seat {
+    slot: usize,
+    state: Mutex<SeatState>,
+    answered: Condvar,
 }
 
-struct QueueState {
-    obs: ObsColumns,
-    requests: Vec<Request>,
-    replies: Vec<Reply>,
+struct SeatState {
+    obs: Vec<u8>,
+    /// The logits, the value and, when the network has a hit head (`hit`), its logits per joint action.
+    answer: Vec<f32>,
+    hit: bool,
+    ready: bool,
+    closed: bool,
+}
+
+/// The rows waiting for the server, in the order they came.
+struct Line {
+    pending: Vec<(Request, Arc<Seat>)>,
+    /// The server waits for the first of them.
+    waiting: bool,
     closed: Option<String>,
+}
+
+/// The rows of one [`ExternalQueue::take`]: whose they are, and where their answers go ([`ExternalQueue::answer`]).
+pub struct Taken(Vec<(Request, Arc<Seat>)>);
+
+impl Taken {
+    pub fn requests(&self) -> impl ExactSizeIterator<Item = &Request> {
+        self.0.iter().map(|(request, _)| request)
+    }
 }
 
 /// The rendezvous between the pool's workers and the server of the external networks.
 pub struct ExternalQueue {
     heads: Heads,
     layout: ObsLayout,
-    state: Mutex<QueueState>,
+    line: Mutex<Line>,
     arrived: Condvar,
-    answered: Condvar,
-    slots: AtomicUsize,
+    /// Every slot's seat, gone when its scratch is (a rollout makes new scratches).
+    seats: Mutex<Vec<Weak<Seat>>>,
     /// Live leases per served network ([`ModelLease`]): the server frees a network none holds.
     leases: Mutex<HashMap<usize, usize>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A hold on the server's network `model`: each `ExternalPolicy` takes one and every actor built from it shares
@@ -83,7 +106,7 @@ impl ModelLease {
 
 impl Drop for ModelLease {
     fn drop(&mut self) {
-        let mut leases = self.queue.leases.lock().unwrap_or_else(|e| e.into_inner());
+        let mut leases = lock(&self.queue.leases);
         if let Some(count) = leases.get_mut(&self.model) {
             *count -= 1;
             if *count == 0 {
@@ -98,22 +121,20 @@ impl ExternalQueue {
         ExternalQueue {
             heads,
             layout: layout.clone(),
-            state: Mutex::new(QueueState {
-                obs: ObsColumns::new(layout, 0),
-                requests: Vec::new(),
-                replies: Vec::new(),
+            line: Mutex::new(Line {
+                pending: Vec::new(),
+                waiting: false,
                 closed: None,
             }),
             arrived: Condvar::new(),
-            answered: Condvar::new(),
-            slots: AtomicUsize::new(0),
+            seats: Mutex::new(Vec::new()),
             leases: Mutex::new(HashMap::new()),
         }
     }
 
     /// A new hold on network `model` (the queue counts it until it drops).
     pub fn lease(self: &Arc<Self>, model: usize) -> Arc<ModelLease> {
-        *self.leases.lock().unwrap_or_else(|e| e.into_inner()).entry(model).or_insert(0) += 1;
+        *lock(&self.leases).entry(model).or_insert(0) += 1;
         Arc::new(ModelLease {
             queue: self.clone(),
             model,
@@ -122,7 +143,7 @@ impl ExternalQueue {
 
     /// How many leases on network `model` are alive (0: no policy or actor can ask for it any more).
     pub fn leases(&self, model: usize) -> usize {
-        self.leases.lock().unwrap_or_else(|e| e.into_inner()).get(&model).copied().unwrap_or(0)
+        lock(&self.leases).get(&model).copied().unwrap_or(0)
     }
 
     pub fn heads(&self) -> Heads {
@@ -133,143 +154,148 @@ impl ExternalQueue {
         &self.layout
     }
 
-    fn lock(&self) -> MutexGuard<'_, QueueState> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    /// Values an answered row has: the logits, the value and, `hits`, the hit head's logits per joint action.
+    pub fn answer_len(&self, hits: bool) -> usize {
+        self.heads.size() + 1 + if hits { self.heads.joint_size() } else { 0 }
     }
 
-    /// A new slot (each actor scratch takes one).
-    fn slot(&self) -> usize {
-        let slot = self.slots.fetch_add(1, Ordering::SeqCst);
-        let mut st = self.lock();
-        if st.replies.len() <= slot {
-            st.replies.resize_with(slot + 1, Reply::default);
+    /// A new slot's seat (each actor scratch takes one).
+    fn seat(&self) -> Arc<Seat> {
+        let mut seats = lock(&self.seats);
+        let seat = Arc::new(Seat {
+            slot: seats.len(),
+            state: Mutex::new(SeatState {
+                obs: vec![0; self.layout.packed_len()],
+                answer: vec![0.0; self.answer_len(true)],
+                hit: false,
+                ready: false,
+                closed: false,
+            }),
+            answered: Condvar::new(),
+        });
+        seats.push(Arc::downgrade(&seat));
+        seat
+    }
+
+    /// Worker side: posts `obs` for `request` (of `seat`'s slot) and waits for the answer: the logits into `logits`,
+    /// the hit head's P(Link is hit) per joint action into `danger` (left as it is without one); returned: the value
+    /// and whether the network has a hit head. An error once the queue is closed.
+    fn ask(
+        &self,
+        seat: &Arc<Seat>,
+        request: Request,
+        obs: &ObsData,
+        logits: &mut [f32],
+        danger: &mut [f32],
+    ) -> Result<(f32, bool), String> {
+        {
+            let mut at = lock(&seat.state);
+            obs.pack(&mut at.obs);
+            at.ready = false;
         }
-        st.replies[slot].logits = vec![0.0; self.heads.size()];
-        st.replies[slot].hits = vec![0.0; self.heads.joint_size()];
-        slot
-    }
-
-    /// Worker side: posts `obs` for `request` and waits for the answer: the logits into `logits`, the hit head's
-    /// P(Link is hit) per joint action into `danger` (left as it is without one); returned: the value and whether
-    /// the network has a hit head. The probabilities are worked out here, after the lock is given back: the server
-    /// is one thread that every env waits for. An error once the queue is closed.
-    fn ask(&self, request: Request, obs: &ObsData, logits: &mut [f32], danger: &mut [f32]) -> Result<(f32, bool), String> {
-        let mut st = self.lock();
-        if let Some(why) = &st.closed {
+        let mut line = lock(&self.line);
+        if let Some(why) = &line.closed {
             return Err(why.clone());
         }
-        st.obs.push(obs);
-        st.requests.push(request);
-        st.replies[request.slot].ready = false;
-        self.arrived.notify_all();
-        loop {
-            if let Some(why) = &st.closed {
-                return Err(why.clone());
-            }
-            let reply = &mut st.replies[request.slot];
-            if reply.ready {
-                reply.ready = false;
-                logits.copy_from_slice(&reply.logits);
-                let (value, hit) = (reply.value, reply.hit);
-                if hit {
-                    danger.copy_from_slice(&reply.hits);
-                }
-                drop(st);
-                if hit {
-                    danger.iter_mut().for_each(|p| *p = 1.0 / (1.0 + (-*p).exp()));
-                }
-                return Ok((value, hit));
-            }
-            st = self.answered.wait(st).unwrap_or_else(|e| e.into_inner());
+        line.pending.push((request, seat.clone()));
+        let wake = line.waiting;
+        drop(line);
+        if wake {
+            self.arrived.notify_one();
         }
+        let mut at = lock(&seat.state);
+        while !at.ready {
+            if at.closed {
+                drop(at);
+                return Err(lock(&self.line).closed.clone().unwrap_or_default());
+            }
+            at = seat.answered.wait(at).unwrap_or_else(|e| e.into_inner());
+        }
+        let (head, rest) = at.answer.split_at(logits.len());
+        logits.copy_from_slice(head);
+        if at.hit {
+            for (p, x) in danger.iter_mut().zip(&rest[1..]) {
+                *p = 1.0 / (1.0 + (-*x).exp());
+            }
+        }
+        Ok((rest[0], at.hit))
     }
 
-    /// Server side: waits up to `timeout` for a request, then up to `gather` more while fewer than `target` are
-    /// pending, and takes every pending one: their observations into `obs` and descriptions into `requests` (both
-    /// replaced). False when none came (or the queue is closed).
-    pub fn take(
-        &self,
-        timeout: Duration,
-        gather: Duration,
-        target: usize,
-        obs: &mut ObsColumns,
-        requests: &mut Vec<Request>,
-    ) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut st = self.lock();
-        while st.requests.is_empty() && st.closed.is_none() {
-            let now = Instant::now();
-            if now >= deadline {
-                return false;
-            }
-            st = self.arrived.wait_timeout(st, deadline - now).unwrap_or_else(|e| e.into_inner()).0;
-        }
-        if st.closed.is_some() {
-            return false;
-        }
-        let until = Instant::now() + gather;
-        while st.requests.len() < target && st.closed.is_none() {
-            let now = Instant::now();
-            if now >= until {
+    /// Server side: waits up to `timeout` for a request and takes those pending for the network the first in line asked
+    /// for, in their order and as many as fit: row `i`'s packed observation at `rows[i * packed_len..]`. None when none
+    /// came (or the queue is closed).
+    pub fn take(&self, timeout: Duration, rows: &mut [u8]) -> Option<Taken> {
+        let (size, deadline) = (self.layout.packed_len(), Instant::now() + timeout);
+        let mut line = lock(&self.line);
+        while line.pending.is_empty() && line.closed.is_none() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
                 break;
             }
-            st = self.arrived.wait_timeout(st, until - now).unwrap_or_else(|e| e.into_inner()).0;
+            line.waiting = true;
+            line = self.arrived.wait_timeout(line, left).unwrap_or_else(|e| e.into_inner()).0;
+            line.waiting = false;
         }
-        obs.clear();
-        requests.clear();
-        std::mem::swap(&mut st.obs, obs);
-        std::mem::swap(&mut st.requests, requests);
-        true
+        if line.closed.is_some() {
+            return None;
+        }
+        let (model, room) = (line.pending.first()?.0.model, rows.len() / size);
+        let taken: Vec<_> = if line.pending.len() <= room && line.pending.iter().all(|(r, _)| r.model == model) {
+            std::mem::take(&mut line.pending)
+        } else {
+            let mut left = room;
+            line.pending
+                .extract_if(.., |(r, _)| {
+                    let ours = r.model == model && left > 0;
+                    left -= usize::from(ours);
+                    ours
+                })
+                .collect()
+        };
+        drop(line);
+        for ((_, seat), row) in taken.iter().zip(rows.chunks_exact_mut(size)) {
+            row.copy_from_slice(&lock(&seat.state).obs);
+        }
+        Some(Taken(taken))
     }
 
-    /// Server side: the answers of the rows taken for `slots` (row `i`: `logits[i * size..]`, `values[i]`) and, for
-    /// networks with a hit head, its logits per joint action (`hit[i * joint..]`, a row whose first value is NaN:
-    /// that network has none).
-    pub fn answer(&self, slots: &[usize], logits: &[f32], values: &[f32], hit: Option<&[f32]>) -> Result<(), String> {
-        let (size, joint) = (self.heads.size(), self.heads.joint_size());
-        if logits.len() != slots.len() * size
-            || values.len() != slots.len()
-            || hit.is_some_and(|h| h.len() != slots.len() * joint)
-        {
+    /// Server side: the answers to `taken`, row by row in its order, `width` ([`ExternalQueue::answer_len`]) values
+    /// each: the logits, the value and, for the wider rows, the hit head's logits (the first NaN: that network has
+    /// none).
+    pub fn answer(&self, taken: Taken, answers: &[f32], width: usize) -> Result<(), String> {
+        let short = self.answer_len(false);
+        if (width != short && width != self.answer_len(true)) || answers.len() < taken.0.len() * width {
             return Err(format!(
-                "{} slots need {} logits, {} values and {} hit logits, got {}, {} and {:?}",
-                slots.len(),
-                slots.len() * size,
-                slots.len(),
-                slots.len() * joint,
-                logits.len(),
-                values.len(),
-                hit.map(<[f32]>::len)
+                "{} rows need answers of {short} or {} values each, got {} values in rows of {width}",
+                taken.0.len(),
+                self.answer_len(true),
+                answers.len()
             ));
         }
-        let mut st = self.lock();
-        for (i, &slot) in slots.iter().enumerate() {
-            let reply = st.replies.get_mut(slot).ok_or_else(|| format!("no slot {slot}"))?;
-            reply.logits.copy_from_slice(&logits[i * size..(i + 1) * size]);
-            reply.value = values[i];
-            let row = hit.map(|h| &h[i * joint..(i + 1) * joint]).filter(|row| !row[0].is_nan());
-            reply.hit = row.is_some();
-            if let Some(row) = row {
-                reply.hits.copy_from_slice(row);
-            }
-            reply.ready = true;
+        for ((_, seat), row) in taken.0.into_iter().zip(answers.chunks_exact(width)) {
+            let mut at = lock(&seat.state);
+            at.answer[..width].copy_from_slice(row);
+            at.hit = width > short && !row[short].is_nan();
+            at.ready = true;
+            drop(at);
+            seat.answered.notify_one();
         }
-        drop(st);
-        self.answered.notify_all();
         Ok(())
     }
 
     /// Fails every waiting and later request with `why` (the server stopped or failed).
     pub fn close(&self, why: String) {
-        let mut st = self.lock();
-        st.closed.get_or_insert(why);
-        drop(st);
+        // The line first: whoever joins it after this is refused there, whoever joined before has a seat found below.
+        lock(&self.line).closed.get_or_insert(why);
         self.arrived.notify_all();
-        self.answered.notify_all();
+        for seat in lock(&self.seats).iter().filter_map(Weak::upgrade) {
+            lock(&seat.state).closed = true;
+            seat.answered.notify_one();
+        }
     }
 
     pub fn is_closed(&self) -> bool {
-        self.lock().closed.is_some()
+        lock(&self.line).closed.is_some()
     }
 }
 
@@ -297,7 +323,7 @@ pub struct HybridActor {
 
 pub struct HybridScratch {
     native: ActorScratch,
-    slot: usize,
+    seat: Arc<Seat>,
     logits: Vec<f32>,
     acting: LogitScratch,
     /// A served decision's ranked alternatives ([`Heads::ranked`]).
@@ -352,7 +378,7 @@ impl Actor<ZeldaAction> for HybridActor {
     fn scratch(&self) -> HybridScratch {
         HybridScratch {
             native: self.native.scratch(),
-            slot: self.queue.slot(),
+            seat: self.queue.seat(),
             logits: vec![0.0; self.queue.heads().size()],
             acting: self.queue.heads().scratch(),
             ranked: Vec::new(),
@@ -380,13 +406,13 @@ impl Actor<ZeldaAction> for HybridActor {
             }
             (p, Net::External(model)) => {
                 let request = Request {
-                    slot: s.slot,
+                    slot: s.seat.slot,
                     model,
                     job,
                     step,
                     bootstrap: false,
                 };
-                let (value, hit) = self.queue.ask(request, obs, &mut s.logits, &mut s.danger)?;
+                let (value, hit) = self.queue.ask(&s.seat, request, obs, &mut s.logits, &mut s.danger)?;
                 (s.external, s.hit) = (true, hit);
                 let choose: Choose = self.modes[p].choose(situation.stall, situation.health);
                 let heads = self.queue.heads();
@@ -419,13 +445,13 @@ impl Actor<ZeldaAction> for HybridActor {
             (_, Net::Native(i)) => self.native.value(obs, i as i64, &mut s.native),
             (_, Net::External(model)) => {
                 let request = Request {
-                    slot: s.slot,
+                    slot: s.seat.slot,
                     model,
                     job: -1,
                     step: -1,
                     bootstrap: true,
                 };
-                self.queue.ask(request, obs, &mut s.logits, &mut s.danger).map(|(value, _)| value)
+                self.queue.ask(&s.seat, request, obs, &mut s.logits, &mut s.danger).map(|(value, _)| value)
             }
         }
     }
@@ -537,7 +563,7 @@ mod tests {
     }
 
     /// Twelve envs ask at once, each by turns a network with a hit head and one without, every third time for a value
-    /// alone; the server answers whatever it finds pending, last row first. Each env gets its own row back: the
+    /// alone; the server takes one network's rows at a time, five at most. Each env gets its own row back: the
     /// logits, the value and, only from a network with a head, the head's probabilities, the sigmoid of its own row's
     /// logits bit for bit (without one `danger` stays what the last answer with one made it).
     #[test]
@@ -548,14 +574,15 @@ mod tests {
         let (size, joint) = (heads.size(), heads.joint_size());
         let layout = Arc::new(ObsLayout::new(vec![KeySpec::new("token", &[1], Dtype::F32)]));
         let queue = ExternalQueue::new(&layout, heads);
-        let slots: Vec<usize> = (0..ASKERS).map(|_| queue.slot()).collect();
-        assert_eq!(slots, (0..ASKERS).collect::<Vec<_>>());
+        let seats: Vec<_> = (0..ASKERS).map(|_| queue.seat()).collect();
+        assert!(seats.iter().enumerate().all(|(i, seat)| seat.slot == i));
         std::thread::scope(|scope| {
-            let askers: Vec<_> = slots
+            let askers: Vec<_> = seats
                 .iter()
-                .map(|&slot| {
+                .map(|seat| {
                     let (queue, layout) = (&queue, layout.clone());
                     scope.spawn(move || {
+                        let slot = seat.slot;
                         let mut obs = ObsData::new(layout);
                         let (mut logits, mut danger) = (vec![0.0; size], vec![-1.0f32; joint]);
                         let mut want = danger.clone();
@@ -564,7 +591,7 @@ mod tests {
                             obs.row().f32(0)[0] = own;
                             let (model, bootstrap) = ((slot + round) % 2, round % 3 == 2);
                             let request = Request { slot, model, job: 0, step: round as i64, bootstrap };
-                            let (value, hit) = queue.ask(request, &obs, &mut logits, &mut danger).unwrap();
+                            let (value, hit) = queue.ask(seat, request, &obs, &mut logits, &mut danger).unwrap();
                             assert_eq!((value, hit), (-own, model == 1), "slot {slot} round {round}");
                             if hit {
                                 want = (0..joint).map(|j| 1.0 / (1.0 + (-hit_logit(own, j)).exp())).collect();
@@ -579,27 +606,22 @@ mod tests {
                     })
                 })
                 .collect();
-            let (mut obs, mut requests) = (ObsColumns::new(&layout, 0), Vec::new());
-            let mut answered = 0;
+            let (row, mut answered) = (layout.packed_len(), 0);
+            let mut rows = vec![0; 5 * row];
             while answered < ASKERS * ROUNDS {
-                if !queue.take(Duration::from_secs(5), Duration::from_micros(200), ASKERS, &mut obs, &mut requests) {
-                    break;
+                let taken = queue.take(Duration::from_secs(5), &mut rows);
+                let Some(taken) = taken else { break };
+                let model = taken.requests().next().unwrap().model;
+                assert!(taken.requests().len() <= 5 && taken.requests().all(|r| r.model == model));
+                let mut answers = Vec::new();
+                for row in rows.chunks_exact(row).take(taken.requests().len()) {
+                    let t = f32::from_ne_bytes(row[..4].try_into().unwrap());
+                    answers.extend((0..size).map(|i| logit(t, i)));
+                    answers.push(-t);
+                    answers.extend((0..joint).map(|j| if model == 1 { hit_logit(t, j) } else { f32::NAN }));
                 }
-                let rows: Vec<usize> = (0..requests.len()).rev().collect();
-                let tokens: Vec<f32> = rows.iter().map(|&r| obs.columns[0].f32()[r]).collect();
-                let slots: Vec<usize> = rows.iter().map(|&r| requests[r].slot).collect();
-                let logits: Vec<f32> = tokens.iter().flat_map(|&t| (0..size).map(move |i| logit(t, i))).collect();
-                let values: Vec<f32> = tokens.iter().map(|&t| -t).collect();
-                let hits: Vec<f32> = rows
-                    .iter()
-                    .zip(&tokens)
-                    .flat_map(|(&r, &t)| {
-                        let head = requests[r].model == 1;
-                        (0..joint).map(move |j| if head { hit_logit(t, j) } else { f32::NAN })
-                    })
-                    .collect();
-                queue.answer(&slots, &logits, &values, Some(&hits)).unwrap();
-                answered += rows.len();
+                answered += taken.requests().len();
+                queue.answer(taken, &answers, queue.answer_len(true)).unwrap();
             }
             if answered < ASKERS * ROUNDS {
                 // An asker failed and asks no more: the others end too, and its panic is the test's. (Only then: a

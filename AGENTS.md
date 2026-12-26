@@ -672,9 +672,10 @@ Other agents can skip this section: these rules are the lead's own duties.
   evaluations side by side with `--jobs N` within `--parallel` cores) and the training GUI shows one group named NAME
   with a progress bar per evaluation. A failed entry is marked and the batch goes on (exit 1); SIGTERM marks the rest
   `interrupted`; running the same batch again skips what is done (an existing chain output, an evaluation file holding
-  the same measurement; `--redo` measures again). **A chain plays 40 games at once by default, each on its own thread**
-  (`cli.CHAIN_GAMES`; `eval-chain`, `eval-batch`, `triforce land`, `clean_games.py`): leave `--parallel` out. A served
-  network's games mostly wait for its answer, so 20 play a third slower (`docs/performance.md` "What a chain costs"). [+]
+  the same measurement; `--redo` measures again). **A chain plays 7 games a processor thread at once by default (140 here),
+  each on its own thread** (`cli.CHAIN_GAMES`; `eval-chain`, `eval-batch`, `triforce land`, `clean_games.py`):
+  leave `--parallel` out, and play a big set as one process: it plays more games a second than four of 40 did
+  (`docs/performance.md` "One process"). [+]
 - **The run plan: every retrain's work, phase by phase, and you keep it current** (the owner, Dec 8: "I should be able
   to tab over to that page and see 'here's what we are doing before the ppo phase can begin'"; `docs/run-plan.md`). Each
   version's plan (phases in order, work items, owners, dependencies, the queue jobs doing the work) is in `plan.db`

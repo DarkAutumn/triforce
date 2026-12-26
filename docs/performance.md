@@ -498,26 +498,11 @@ A whole game is about 7,600 decisions and 106,000 frames. Measured with team 2.0
 | It waits for the network's answer | 4.4 |
 | The network server's thread works | 0.07 |
 
-**One thread sets the pace**: the server's (`nets/serve.py`, one a process, Python). It answers all games' rows in one
-batch, about 1 ms of CPU and 35 microseconds a row, and on a busy machine it gets a processor less than half the time.
-So a chain's rate is the rows a batch times that share, divided by the CPU a batch takes, and more games at once are
-faster until the batch outgrows the largest CUDA graph (64 rows):
+**One thread set the pace until Dec 26**, the server's (`nets/serve.py`, one a process, Python): 20 games on 20 threads
+played 4,241 decisions a second at load 36 to 48, 40 on 40 6,484, and more games no more. The next section is what
+became of it, and why a chain now plays 7 games a processor thread.
 
-| Decisions a second (mean of 3 or 4 windows of 25 s, in turn) | Load 36 to 48 | Load 57 to 78 | The server's CPU a batch |
-|---|---:|---:|---:|
-| 20 games on 20 threads, the default until Dec 25 | 4,241 | 3,052 | 1.4 ms (14 to 15 rows) |
-| 40 on 40, the server before Dec 25 | 6,175 | 4,560 | 1.8 ms (29 rows) |
-| **40 on 40, now** | **6,484** | **5,077** | **1.4 ms** (28 rows) |
-
-64 games gave no more than 40 (6,506 and 6,370 against 6,070 and 6,217, in turn). "Now" is one staged copy a batch, and
-the hit head's 352 sigmoids a row on the game's thread instead of the server's (`docs/lab.md` "Acting speed").
-
-**So a chain plays 40 games at once, each on its own thread** (`cli.CHAIN_GAMES`; `ChainPool` gives a served network's
-games a thread each, the Rust networks' a thread a core). A caller's `--parallel` and `--threads` win. The games are the
-same games whatever plays beside them: noise is keyed to the seed and the decision, and a row's answer changes with its
-batch only in the last digits.
-
-Checked on 60 official games played by the new defaults (seeds 3000 to 3059, 7.0 million frames, 450,424 decisions)
+Checked on Dec 25 on 60 official games played 40 at a time (seeds 3000 to 3059, 7.0 million frames, 450,424 decisions)
 against the official set's own replays, which older code had played 20 at a time without the staged copy: the buttons,
 masks, targets, edits, cheats, saved states and the last machine are the same in all 60. What differs is the recorded
 probabilities' last digits (at most 0.00003), as between any two runs. It is no promise: where two actions tie to the
@@ -563,6 +548,70 @@ Nothing draws a picture there: what `render_span` still plays are the lines that
 instructions and 7 to 10% fewer cycles, in play and in rollouts. It costs a profile of 2 MB in the repository that every
 larger change makes stale, a recording run to renew it, and a compiler flag with an absolute path that every build
 command must set alike, or each of them rebuilds everything.
+
+## One process (Dec 26)
+
+A quiet machine (20 threads, RTX 4090 on two PCIe lanes), whole games of `d3first` from power on, 2.0.6.1's network, 25 s
+a window after 12 s of play. A game is 7,600 decisions.
+
+| One process, old server and new in turn | Games a second, three windows | Mean | Decisions a second |
+|---|---|---:|---:|
+| Before: 40 games, the default until Dec 26 | 1.43, 1.41, 1.42 | 1.42 | 10,800 |
+| **Now: 140 games** | 3.47, 3.29, 3.49 | **3.42** | **26,000** |
+| For comparison, the old server in four processes of 40 (that morning) | 3.34 | | 25,400 |
+
+These windows and the table of game counts below were measured while a batch could still hold 128 rows (below). At 140
+games a batch held 35 rows on average, so the limit of 64 is seldom met; it was not timed again.
+
+**Where the old server's time went** (40 games: a batch of 31 rows every 2.84 ms):
+
+| | ms a batch | Now |
+|---|---:|---|
+| It waited for more rows (the 1 ms window) and built an array a key | 1.24 | No window. The rows gather by themselves while the card works on the batch before |
+| It waited for the card, spinning | 0.82 | It sleeps (a blocking CUDA event). Spinning was half of the thread's CPU |
+| It handed the answers over under the lock every game shares; at 80 games 0.75 | 0.28 | Every game has a seat of its own (`pool::zelda::external::Seat`): it packs its observation and reads its answer there |
+| It copied the rows twice more | 0.24 | The packed rows are copied once, into page-locked memory (`ObsData::pack`, `ExternalQueue::take`) |
+| Python around it | 0.21 | One array a batch each way |
+
+The network itself takes the card 0.3 ms at 32 or 64 rows; the copy to the card takes as long or longer (0.27 and 0.52
+ms: two lanes).
+
+**No batch holds more than 64 rows** (`GRAPH_BUCKETS`), so that one method computes every row. With PyTorch's default
+(`torch.backends.cudnn.allow_tf32`) cuDNN computes two of the tile grid's convolutions in TF32 at every size from 1 to 64
+(error 1e-3 against 64-bit arithmetic, 2e-6 without TF32); at 128 rows it takes the full-precision method for one of
+them. So the sizes to 64 agree with each other within 1e-5, all equally rough, and at 128 the same row's logits lie 3e-4
+(median) and up to 2e-3 away. With a graph for 128 rows 36 of 500 official games took another turn; the old server against
+itself, one process of 40 games against four, differs in 1 of 1,449. The old server had no such limit: a run of more than
+64 games at once before Dec 26 could meet it. `tests/test_lab_nets.py` holds every size to it. TF32 stays on for now:
+without it every near tie could fall the other way.
+
+**Two batches are under way at once** (`IN_FLIGHT`): while the card computes one, the thread takes and launches the next.
+It is one stream, so one set of rows on the card and one set of graphs serve both; only the host's rows and answers are
+double. One batch at a time played about 5% fewer games.
+
+**How many games** (`cli.CHAIN_GAMES`: 7 a processor thread, 140 here; `--parallel` wins):
+
+| Games at once | 40 | 80 | 100 | 120 | 140 | 160 | 200 | 240 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Games a second | 2.88 | 3.25 | 3.29 | 3.33 | 3.50 | 3.46 | 3.49 | 3.60 |
+
+At 140 the processors are the limit: 17.6 of 20 threads work for the games, 0.3 for the server, about 2 stand idle. The
+card is 58% busy; the process takes 0.7 GB of its memory, and up
+to 5.4 GB of the machine's with replays recorded (500 games, their records kept to the end). With few games left each
+plays faster (4 games: 640 decisions a second each, against 190 of 140), so a run's tail does not drag. On a machine shared with other jobs a chain gets fewer
+processors and plays as many games fewer: about 1,500 decisions a second for each processor thread it gets, whatever the
+settings.
+
+**Tried and left out:** a shorter scheduler slice for the server's thread, the games' threads as `SCHED_BATCH` or at a
+lower niceness; CUDA's spinning wait; three batches under way. None played more games for the processors it got (short
+windows of 12 s, beside other work). Not tried, because one
+thread now works a third of the time: several server threads, a serving loop without Python, games that write into the
+page-locked rows themselves (it would save the 0.1 ms of `take`'s copy and need shared memory without a lock).
+
+**What a finished game costs.** Its record (250 rooms, 600 KB) is built, copied and written by the process's main thread
+under Python's lock, which the server needs too: 0.1 s of CPU a game, a fifth less since `RunResult.to_dict` copies one
+level deep. What the rest costs a chain at full speed is not measured.
+
 
 ## Evaluation and chain runs (history: before the Rust actor, Nov 9)
 

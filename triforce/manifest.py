@@ -449,11 +449,13 @@ def read(source) -> dict:
 # set name, the run it resumes), outputs and where it logs, and when its module was built; and the guards that are
 # no part of what trains: the teacher health gate's override (round 41, ``lab.health``: a gate, not the recipe; the
 # verdicts sit beside the manifest) and the frozen stop's (Dec 22, ``lab.train --no-frozen-stop``: it changes where a
-# run frozen on the KL rollback ends, not one update; a run from before it resumes and is compared without a word).
+# run frozen on the KL rollback ends, not one update; a run from before it resumes and is compared without a word);
+# and how fast its network was served, which runs recorded until Dec 26: the batch window, the one staged copy.
 RUN_PATHS = ('schema', 'kind', 'seeds', 'job', 'output', 'code.module.built', 'arguments.seed', 'arguments.run_id',
              'arguments.name', 'arguments.resume', 'arguments.events', 'arguments.logs_dir', 'arguments.models_dir',
              'arguments.output', 'arguments.same_recipe_as', 'arguments.same_team_as', 'arguments.except_',
-             'arguments.first_seed', 'arguments.allow_unhealthy_teacher', 'arguments.no_frozen_stop')
+             'arguments.first_seed', 'arguments.allow_unhealthy_teacher', 'arguments.no_frozen_stop',
+             'training.serve.gather', 'training.serve.staged')
 
 
 def matches(path: str, key: str) -> bool:

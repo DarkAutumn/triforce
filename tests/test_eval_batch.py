@@ -217,8 +217,8 @@ def test_chain_entries_check_their_arguments(tmp_path):
     plain = eval_batch.chain_entry(None, ['--stop-at', '1:0x73'], options)
     assert plain.output == Path('runs') / 'my-batch' / 'chain-to-1:0x73.jsonl'.replace(':', '-')
     assert plain.fields['target'] is None
-    assert plain.parallel == CHAIN_GAMES == 40 and plain.commands[0][-2:] == ['--output', f'{plain.output}.tmp']
-    assert plain.commands[0][plain.commands[0].index('--parallel') + 1] == '40'
+    assert plain.parallel == CHAIN_GAMES and plain.commands[0][-2:] == ['--output', f'{plain.output}.tmp']
+    assert plain.commands[0][plain.commands[0].index('--parallel') + 1] == str(CHAIN_GAMES)
     asked = eval_batch.Options('b', cores=8, eval_parallel=4, chain_games=8)       # the batch's own --parallel 8
     assert eval_batch.chain_entry(None, ['--stop-at', '1:0x73'], asked).parallel == 8
     assert eval_batch.chain_entry(None, ['--stop-at', '1:0x73', '--parallel', '3'], asked).parallel == 3

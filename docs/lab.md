@@ -67,22 +67,22 @@ eagerly (`serve.learner_process()`), and **the lab trainer captures only while n
 `serve.learner_process(graphs=True)`, round40.md "Where a teacher's time goes"): every bucket of a network at its
 first batch (the training's first rollout, while the learner waits for it), never later; each later rollout copies
 the new weights into the same served copy (`Server.serve_copy`), whose graphs read them in place. Its manifest
-records it (`training.serve`); `TRIFORCE_SERVE_GRAPHS=0` serves eagerly as before. A batch's observation arrays go to
-the GPU in one copy from a pinned buffer (`_Graph` `staged`; `TRIFORCE_SERVE_STAGING=0`: one copy an array), in
-trainings since Nov 25 and in plays since Dec 25. The lab trainer's server also answers no hit logits (a training never
-reads them, a play's records do; `TRIFORCE_SERVE_HITS=1` keeps them): both together, about a quarter less of the server
-thread's time a batch (round40.md "The second step"). A play's hit logits become probabilities on the game's own thread
-(`ExternalQueue::ask`), not on the server's. A capture that fails, out of memory included, serves that network eagerly from then on with one
+records it (`training.serve`); `TRIFORCE_SERVE_GRAPHS=0` serves eagerly as before. Since Dec 26 the
+observations travel as packed rows: a game's thread packs its own (`ObsData::pack`), the server takes a network's rows as
+one block into page-locked memory, one copy brings them to the GPU and the network reads its arrays there in place. The
+lab trainer's server answers no hit logits (a training never reads them, a play's records do; `TRIFORCE_SERVE_HITS=1`
+keeps them). A play's hit logits become probabilities on the game's own thread (`ExternalQueue::ask`), not on the
+server's. A capture that fails, out of memory included, serves that network eagerly from then on with one
 warning line; the captures' memory is logged (7 graphs, about 166 MB for the generation's 768-wide `hitnet`).
-With graphs the batch window drops from 5 ms to 1 ms (`GRAPH_GATHER`; `TRIFORCE_SERVE_GATHER` overrides): a
-forward is cheap, so answering sooner beats a fuller batch. The 200-run `d3first` chain from `3_7cs_0` with four
+With graphs the batch window dropped from 5 ms to 1 ms, and on Dec 26 it went (docs/performance.md "One process"). The
+measurement of Nov 22: the 200-run `d3first` chain from `3_7cs_0` with four
 `hitshift` networks (106,936 decisions, every run identical across the three):
 
 | Serving | Wall | CPU (cores) | Decisions a second |
 |---|---:|---:|---:|
 | eager, 5 ms window (before) | 537 s | 20.7 (idle threads spinning) | 199 |
 | graphs, 5 ms window | 134 s | 4.2 | 798 |
-| graphs, 1 ms window (default) | 100 s | 11.0 | 1,068 |
+| graphs, 1 ms window (the default until Dec 26) | 100 s | 11.0 | 1,068 |
 
 **One index a served network (Nov 22).** `load_model(path)[0].to_native()` in a loop (`runner.Policies`) served
 each copy under the id of a temporary that died at once; the next network often had the same id and replaced the
@@ -127,8 +127,8 @@ and attention masks are where exports break), and a single row through TorchScri
 of 8–16 that (a) gets from the waiting envs. The Rust copy stays the reference: a winner is ported.
 
 **How (a) works.** A worker that decides for a served network posts its env's observation to a queue
-(`pool::zelda::external::ExternalQueue`) and waits; a server thread (`nets.serve.Server`) takes every pending row at
-once, runs each network on its rows and answers with the **raw head logits** and the value. The worker then picks
+(`pool::zelda::external::ExternalQueue`) and waits; a server thread (`nets.serve.Server`) takes the rows pending for one
+network at once, runs it on them and answers with the **raw head logits** and the value. The worker then picks
 the action itself in Rust from those logits (`policy::logits::Heads::act`): the masks, the forced-kind rule, heads
 that don't apply, the act modes (`temperature:0.5+relax:16`, `sample`, `argmax`, `floor`, `topp`, `escape`, `low`,
 ...) and the keyed Gumbel noise of (job, decision) are the Rust actor's code, so a served network plays exactly like
@@ -137,8 +137,10 @@ the Rust actor given the same logits (`crates/policy/tests/policy.rs`
 plays the same runs as the Rust actor, run for run, in three modes). A served torch network computes its logits
 in another order than Rust, so it plays the same seeds within float tolerance, not bit for bit (replays record
 inputs and verify regardless). Batches: one env per worker thread (pools with a served network use as many threads
-as envs; a waiting thread costs no CPU), the server gathers what is pending. With no env active the server thread
-blocks until a request comes (`IDLE_SECONDS`; Nov 23: it used to wake ten times a second on a 0.1 s timeout).
+as envs; a waiting thread costs no CPU), the server takes what is pending, up to 64 rows, as soon as fewer than two
+batches are under way on the GPU (`IN_FLIGHT`): the next one's rows gather while the card computes. With no env active
+the server thread blocks until a request comes (`IDLE_SECONDS`; Nov 23: it used to wake ten times a second on a 0.1 s
+timeout).
 `EnvPool.play` and `EnvPool.rollout`
 take Rust and served policies in one list (`HybridActor`), so a chain can play an experimental network for some
 families and today's for the rest. Foresight (`guard`, `plan`) tries a served network's actions as a Rust one's

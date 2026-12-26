@@ -14,7 +14,7 @@ import difflib
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -511,8 +511,9 @@ class RunResult:
 
     def to_dict(self) -> dict:
         """JSON-friendly dict (a room's ``policy`` only where it is not the family's; a route's own cheated item
-        only where the route counts it)."""
-        data = asdict(self)
+        only where the route counts it). What a room's fields hold is the record's own: not to be changed."""
+        # One level deep: ``asdict`` copies every list and dict of some 250 rooms too, 24 ms a game (3.5 like this).
+        data = {**vars(self), 'rooms': [dict(vars(room)) for room in self.rooms]}
         for room in data['rooms']:
             if room['policy'] is None:
                 del room['policy']

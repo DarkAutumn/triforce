@@ -771,13 +771,11 @@ def serving_text(network, served: dict) -> str:
     """How the run's rollouts get their actions, for its log's start (``[lab] serving: ...``)."""
     if not isinstance(network, LabNet):
         return "the Rust actor plays the network (nothing served)"
-    window = f"{served['gather'] * 1000:g} ms batch window"
     if served['forward'] == 'graphs':
-        extra = ''.join(part for part, on in ((', one staged copy a batch', served.get('staged')),
-                                              (', no hit logits answered', served.get('hits') is False)) if on)
+        extra = ', no hit logits answered' if served.get('hits') is False else ''
         return (f"CUDA graphs on {served['device']}, each batch size captured at the first rollout{extra} "
-                f"({window}; TRIFORCE_SERVE_GRAPHS=0 serves eagerly)")
-    return f"the eager forward on {served['device']} ({window})"
+                "(TRIFORCE_SERVE_GRAPHS=0 serves eagerly)")
+    return f"the eager forward on {served['device']}"
 
 
 def cli(argv=None) -> int:

@@ -579,7 +579,7 @@ class MultiCollector:
 
     @staticmethod
     def _server_counters() -> Optional[tuple]:
-        """(batches, rows, busy seconds, graphs replayed) of the process's network server, None when none serves
+        """(batches, rows, seconds with one under way, graphs replayed) of the process's network server, None when none serves
         (``nets.serve``)."""
         from ..nets import serve  # pylint: disable=import-outside-toplevel
         server = serve.running_server()
@@ -598,7 +598,7 @@ class MultiCollector:
         if now is not None and began is not None and self.rollout_seconds > 0:
             batches, rows, busy = (a - b for a, b in zip(now[:3], began[:3]))
             # The served network's side of the rollout: rows a batch, batches a second, the share of the rollout's
-            # wall time the server thread spent answering (the rest it gathered rows or waited), and whether it
+            # wall time a batch of the server's was under way (the rest no env waited for it), and whether it
             # replayed CUDA graphs (1) or ran the eager forward (0).
             self.serve_stats = {'charts/serve_rows_per_batch': rows / batches if batches else 0.0,
                                 'charts/serve_batches_per_second': batches / self.rollout_seconds,

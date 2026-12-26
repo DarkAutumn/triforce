@@ -381,6 +381,17 @@ def test_the_override_and_the_verdicts_are_no_part_of_the_compared_recipe():
     assert manifest.same_recipe(mine, before) == ([], [])
 
 
+def test_a_run_that_recorded_the_servers_old_settings_still_resumes():
+    """Until Dec 26 a run recorded the server's batch window and staged copy (``training.serve``): speed, not the recipe.
+    What the server still records is compared."""
+    now = {'forward': 'graphs', 'device': 'cuda', 'half': False, 'hits': False}
+    mine = {'schema': 1, 'training': {'serve': now}}
+    before = {'schema': 1, 'training': {'serve': {**now, 'gather': 0.001, 'staged': True}}}
+    assert manifest.same_recipe(mine, before) == manifest.same_recipe(before, mine) == ([], [])
+    before['training']['serve']['forward'] = 'eager'
+    assert [entry['path'] for entry in manifest.same_recipe(mine, before)[0]] == ['training.serve.forward']
+
+
 @pytest.fixture
 def shared(tmp_path, monkeypatch):
     """An empty store (as tests/test_store.py's)."""
