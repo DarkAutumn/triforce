@@ -70,7 +70,7 @@ An evaluation batch (``triforce eval-batch NAME``, ``triforce/eval_batch.py``) w
 kind ``eval-batch`` with every evaluation listed up front (``name``, ``kind`` chain / eval / report, ``total``,
 ``output``, ``command``; pending, ``evaluating``, then ``ok`` / ``failed`` / ``interrupted`` with its headline),
 one ``<entry>.jsonl`` each (the chain_* or eval_* events above, then ``end``) and ``round.jsonl`` (``start``,
-``entry_start``, ``entry_end``, ``end``).  Plans carry ``nice``, the niceness the job runs at, and the checkout whose
+``entry_start``, ``entry_end``, ``end``).  Plans carry the checkout whose
 code runs (``checkout``, ``branch``, ``commit``).  A job's first plan is recorded in its row of the machine's job
 queue (``jobs.record_plan``; ``triforce.jobqueue``), where ``triforce job list`` and the training GUI find it; the
 folder is named for the job (``<yymmdd>_<NNN>_<agent>-<task>-<subtask>``, ``jobs.label``).  Waiting for a place is
@@ -222,8 +222,6 @@ class TrainingPlan:
                      'work': dict(work or {}),
                      'runs': [{'index': i, 'status': 'pending', 'started': None, 'finished': None, **run}
                               for i, run in enumerate(runs)]}
-        if self.data.get('nice') is None:       # every plan says the niceness its job runs at, whoever wrote it
-            self.data['nice'] = os.nice(0)
         self._lock = threading.RLock()
         self.save()
         jobs.record_plan(self.directory, self.path)

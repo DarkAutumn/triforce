@@ -23,28 +23,29 @@ runs; ``$TRIFORCE_QUEUE_DIR``, else ``$XDG_STATE_HOME/triforce``, else ``$HOME/.
 listed by its card (``job_view``), drawn with widgets and never as text bars (the ASCII bar is ``triforce job
 list``'s): who asked for it (agent, task, sub-task), its description, its state (RUNNING in its place with the time
 run against its estimate, OVERRUN past twice the estimate, its place in line and wait while queued, or how it
-ended), a progress bar a counter it reports (done of total, its rate and time left; a counter without a total its
-number and rate), its steps (a build's and a test's, each with its state), what a waiting job waits for ("waits for
-a place in regular (2 of 2 running); spare is closed: load 22.4 above 15"), then its verb, kind, branch and
-command.  Over the list (window and web view) a line names the queues of the queues' file in force with their
-places taken ("QUEUES express 1/1 · regular 2/2 · spare 0/1 closed: ... · tools 1/2"), and, while that file is
-ignored, why, in the warning colour (``read_queue``, ``jobqueue.survey``).  A running job's card shows at the right
+ended; its priority and the graphics memory it asked for), a progress bar a counter it reports (done of total, its rate
+and time left; a counter without a total its number and rate), its steps (a build's and a test's, each with its state),
+what a waiting job waits for ("waits for graphics memory: it needs 9.9 GB, 7.3 GB of our 19.0 GB are left; room in
+about 40 minutes, when #8401 ends"), then its verb, kind, branch and command.  Over the list (window and web view) a
+line says how full the machine is ("QUEUE regular slots 2 of 4 · fast slots 0 of 2 · load 41.2 · graphics memory 12.3
+of 19.0 GB"), the next one why the first job of the line waits, and, while the queue's settings file is
+ignored, why, in the warning colour (``read_queue``, ``jobline.survey``).  A running job's card shows at the right
 of its first line what it costs the machine, cut before anything else on a narrow card (``job_load``, sampled every
 3 s by this process from the job's cgroup: ``triforce.jobload``): ``CPU 13.4 cores (67%) · load 21.8 · waiting
 38%`` (the cores it uses now, its runnable threads smoothed as the load average, the share of time it waited for a
-CPU); an ended one its CPU time and mean cores.  Under the queues' line: those summed beside the machine's, and
+CPU); an ended one its CPU time and mean cores.  Under the queue's line: those summed beside the machine's, and
 what is outside the queue (``loads_line``; the warning colour while over 3 cores for a minute).  Every rate is a
 number of one or more (``fmt_rate``: ``4.5 tests/s`` or ``4.0 s/test``).
 A job whose log folder holds its plan (``training.json``) shows that plan's full view under its card (its header,
 its runs' rows, its eval-chain card: the runs by how they ended, the triforces taken, the furthest step); one
 without is drawn from its row alone.  The running jobs are on top, the one that began to run last first (a job that
-starts is added at the top and pushes the others down), then the queued ones in the order they will start, each
-lane's line
-(``jobqueue.line``) with its place.  A live log folder under the logs root that no job owns (a run the owner started
-at a terminal) is listed among the running ones.  The GUI reads the queue (it marks the jobs whose wrapper is gone
-dead first, as ``triforce job list`` does) and controls one thing: a right click on a waiting job's box moves it to
-the top of its own line or back (``job_moves``, ``jobqueue.move_to_top``, as ``triforce job top``; the owner, Nov
-23); the web view stays read-only.  Below the live ones, under a 'finished'
+starts is added at the top and pushes the others down), then the queued ones in the order they will start
+(``jobline.line``), each with its place.  A live log folder under the logs root that no job owns (a run the owner
+started at a terminal) is listed among the running ones.  The GUI reads the queue (it marks the jobs whose wrapper is
+gone
+dead first, as ``triforce job list`` does) and controls one thing: a right click on a waiting job's box gives it
+another priority (``PRIORITIES``, ``jobline.set_priority``, as ``triforce job priority``: the window is the
+owner's); the web view stays read-only.  Below the live ones, under a 'finished'
 heading: the jobs that ended in the last 60 minutes (``RECENT_SECONDS``, the queue's own 'finished' hour of
 ``triforce job list``) and the folders whose training ended while shown, the one that ended last first: a job that
 ends joins that list at its top, so nothing below the running ones ever changes places.  A finished one leaves the
@@ -68,8 +69,8 @@ came from (``SUCCESS_NOTE``).
 
 Reads ``training.json`` (the plan, rewritten atomically) and tails ``round.jsonl`` plus every ``<specialist>.jsonl``
 twice a second; see ``triforce/events.py`` for the format.  Self-contained (PEP 723 inline dependencies) but for
-``triforce.jobqueue``, ``triforce.jobspeed`` and ``triforce.jobload`` (standard library only), imported from the
-checkout it sits in: it needs no project virtualenv.
+``triforce.jobqueue``, ``triforce.jobline``, ``triforce.jobspeed`` and ``triforce.jobload`` (standard library only),
+imported from the checkout it sits in: it needs no project virtualenv.
 """
 
 import argparse
@@ -93,11 +94,11 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetrics, QLinearGradient, QPainter, QPainterPath,
                            QPalette, QPen, QPolygonF)
-from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMenu,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget, QTabBar,
+from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMainWindow,
+                               QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget, QTabBar,
                                QTabWidget, QVBoxLayout, QWidget)
 
-from triforce import jobload, jobqueue, jobspeed, runplan, runplan_board
+from triforce import gpu, jobline, jobload, jobqueue, jobspeed, jobunit, runplan, runplan_board
 from triforce.jobqueue import RECENT_SECONDS
 
 PLAN_FILE = 'training.json'
@@ -151,6 +152,7 @@ STATUS = {
     'lost': (C.warn, 'process gone'),
     'dead': (C.warn, 'process gone'),       # a job whose wrapper is gone (``jobqueue.sweep``)
     'timeout': (C.bad, 'timed out'),        # a job killed at its ``--timeout``
+    jobqueue.OVER_BUDGET: (C.bad, 'over its graphics memory'),      # it needed more than it had asked for
     'skipped': (C.idle, 'skipped'),
 }
 ACTIVE = ('starting', 'training', 'evaluating', 'running')
@@ -886,22 +888,6 @@ def plan_alive(plan: dict) -> bool | None:
     return True
 
 
-def process_nice(pid: int, proc: Path = Path('/proc')) -> int | None:
-    """The process's niceness, from ``/proc/<pid>/stat`` field 19; None without /proc or when it is gone."""
-    try:
-        return int((proc / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()[16])
-    except (OSError, ValueError, IndexError):
-        return None
-
-
-def plan_nice(plan: dict) -> int | None:
-    """The niceness a plan's job runs at: what the plan recorded, else (a plan written without it, e.g. by an older
-    checkout's script) what its live process has now; None when neither is known."""
-    if plan.get('nice') is not None:
-        return plan['nice']
-    return process_nice(plan['pid']) if plan_alive(plan) else None
-
-
 def plan_is_live(plan: dict) -> bool:
     """A training is going on: the plan says running and its process isn't known to be dead (another host's plan
     can't be checked, so it counts)."""
@@ -1330,13 +1316,10 @@ def read_queue(now: float, recent: float = RECENT_SECONDS,
                plan_versions: tuple[str, ...] | None = None) -> tuple[list[dict], dict, dict | None]:
     """The queue's jobs that are running or queued, or ended in the last ``recent`` seconds (rows of
     ``jobqueue.read_jobs``), those whose wrapper is gone marked dead first (``jobqueue.sweep``, as ``triforce job
-    list`` does), each waiting one with what it waits for (``'waits'``, ``jobqueue.Survey.annotate``: "waits for a
-    place in regular (2 of 2 running); spare is closed: load 22.4 above 15", "waits for a training slot (2 of 2
-    trainings running: ...)", "waits for #8401 (running) to end (--after)") and its short form (``'hold'``: training
-    slot, after #8401, load, suite slot; None for a place), which its state line ends with (``jobqueue.tags``); the
-    queues by name from the configuration in force ({'summary': "express 1/1 · regular 2/2 · ... · trainings 2/2 ·
-    full suites 0/1", 'warning': why the queues' file is
-    ignored, or ''}, ``jobqueue.survey``); and, given ``plan_versions`` (the closed plans the Run plan tab's picker
+    list`` does), each waiting one with what it waits for (``'waits'``, a sentence, and ``'hold'``, a word, which its
+    state line ends with); the line as a whole ({'summary': "regular slots 2 of 4 · ... · graphics memory 12.3 of 19.0
+    GB", 'first': why the first job of the line waits, or '', 'warning': why the queue's settings file is ignored, or
+    ''}, ``jobline.survey``); and, given ``plan_versions`` (the closed plans the Run plan tab's picker
     asks for beside the active ones), the run plan's document (``runplan.document``; docs/run-plan.md §3: the
     plans loaded from ``plan.db`` first, their linked jobs' rows read in this same queue transaction and kept apart
     from the jobs listed, so an old linked job never shows under 'finished'.  Never raised: an unreadable
@@ -1360,10 +1343,10 @@ def read_queue(now: float, recent: float = RECENT_SECONDS,
             with jobqueue.transaction(qcon):
                 jobqueue.sweep(qcon, jobqueue.queue_dir(), now)
                 jobs = jobqueue.read_jobs(qcon, "status IN ('queued', 'running') OR finished_ts >= ?", (now - recent,))
-                state = jobqueue.survey(qcon, jobqueue.queue_dir(), now, jobs)    # each waiting one's waits, hold
+                state = jobline.survey(qcon, jobqueue.queue_dir(), now, jobs)     # each waiting one's waits, hold
                 if wanted:
                     rows = runplan.read_linked_rows(qcon, runplan.linked_job_ids(plans))
-            queues = {'summary': state.summary(), 'warning': state.config.warning() or ''}
+            queues = {'summary': state.summary(), 'first': state.first(), 'warning': state.config.warning() or ''}
         except (OSError, sqlite3.Error):
             jobs, queues, rows = [], {}, None
         finally:
@@ -1379,12 +1362,14 @@ def read_queue(now: float, recent: float = RECENT_SECONDS,
 
 
 def queues_html(queues: dict) -> str:
-    """The window's queues line (``read_queue``'s): ``QUEUES  express 1/1 · regular 2/2 · spare 0/1 closed: load
-    22.4 above 15 · tools 1/2`` in the muted colour and, while the queues' file is ignored, why, in the warning
-    colour under it; '' without a queue."""
+    """The window's line of the queue (``read_queue``'s): ``QUEUE  regular slots 2 of 4 · ...`` in the muted colour,
+    under it why the first job of the line waits and, while the settings file is ignored, why, in the warning colour;
+    '' without a queue."""
     if not queues.get('summary'):
         return ''
-    text = f"<span style='color:{C.muted.name()}'><b>QUEUES</b>&nbsp;&nbsp;{html.escape(queues['summary'])}</span>"
+    text = f"<span style='color:{C.muted.name()}'><b>QUEUE</b>&nbsp;&nbsp;{html.escape(queues['summary'])}</span>"
+    if queues.get('first'):
+        text += f"<br><span style='color:{C.text.name()}'>{html.escape(queues['first'])}</span>"
     if queues.get('warning'):
         text += f"<br><span style='color:{C.warn.name()}; font-weight:700'>{html.escape(queues['warning'])}</span>"
     return text
@@ -1392,14 +1377,12 @@ def queues_html(queues: dict) -> str:
 
 def queue_listing(jobs: list[dict], now: float) -> tuple[list[tuple[dict, int | None]], list[dict]]:
     """The Jobs list's jobs: (the live ones, each with its place in line: the running ones (no place), the one
-    that began to run last first, then the queued ones, each lane's in the order they will start (``jobqueue.line``)
-    with their place in it (``jobqueue.numbered``: none for a job held by its ``--after`` jobs or a slot, which those
-    behind it may pass); the ended ones, the one that ended last first)."""
+    that began to run last first, then the queued ones in the order they will start with their place in the line
+    (``jobline.numbered``: none for a job that waits for its ``--after`` jobs); the ended ones, the
+    one that ended last first)."""
     running = sorted((job for job in jobs if job.get('status') == 'running'),
                      key=lambda job: (-(job.get('admitted_ts') or 0.0), -job['id']))
-    live = [(job, None) for job in running]
-    for lane in (jobqueue.JOBS_LANE, jobqueue.TOOLS_LANE):
-        live += jobqueue.numbered(jobqueue.line(jobs, lane, now))
+    live = [(job, None) for job in running] + jobline.numbered(jobs)
     ended = sorted((job for job in jobs if job.get('status') in jobqueue.ENDED),
                    key=lambda job: (-(job.get('finished_ts') or 0.0), -job['id']))
     return live, ended
@@ -1629,26 +1612,25 @@ def job_command(job: dict) -> str:
     return f"{what}  {where}  {' '.join(job.get('command') or [])}".strip()
 
 
-MOVE_UP, MOVE_BACK = 'Move to the top of its line', 'Back to its own place'
+# The right click on a waiting job: "Set priority" and what each number means.
+PRIORITIES = {0: '0 · needed now', 1: '1 · short, holds somebody up', 2: '2 · normal', 3: '3 · when there is room'}
 
 
-def job_moves(job: dict | None) -> list[tuple[str, bool | None]]:
-    """What the right click on a job offers (the owner, Nov 23: "a right click in the gui that goosed something to the
-    top of the fast or slow queue"): for a waiting job [(MOVE_UP, False)], and once it was moved also (MOVE_BACK,
-    True); for any other job nothing (a running or ended job keeps its place)."""
-    if job is None or job.get('status') != 'queued':
-        return []
-    return [(MOVE_UP, False)] + ([(MOVE_BACK, True)] if job.get('top_ts') is not None else [])
-
-
-def move_job(job_id: int, undo: bool = False) -> dict:
-    """The menu's action: ``jobqueue.move_to_top`` on the machine's queue, the same function ``triforce job top``
-    calls (``jobqueue.MoveError`` for a job that isn't waiting any more)."""
+def set_job_priority(job_id: int, priority: int) -> dict:
+    """The menu's action, in the owner's name: the same function ``triforce job priority`` calls
+    (``jobline.PriorityError`` for a job that isn't waiting any more, or a long one made a 1)."""
     con = jobqueue.connect()
     try:
-        return jobqueue.move_to_top(con, job_id, undo=undo)
+        return jobline.set_priority(con, jobqueue.queue_dir(), job_id, priority, 'owner')
     finally:
         con.close()
+
+
+def job_need(job: dict) -> str:
+    """``priority 2 · 6.6 GB``: a job's number and the graphics memory it asked for (nothing for a job of the old
+    queue, which has no number)."""
+    return ' · '.join([*([f"priority {job['priority']}"] if job.get('priority') is not None else []),
+                       *([gpu.gigabytes(job['vram'])] if job.get('vram') else [])])
 
 
 def job_sections(view: dict) -> list:
@@ -1683,7 +1665,7 @@ def flag_lines(flag: dict) -> list[str]:
 # What the window's header, rows, chain card and detail tabs say, without Qt widgets: the web view shows the same.
 
 def plan_meta(model: Training, now: float) -> list[str]:
-    """A plan's timing line: start, elapsed, host and pid, budget, evaluations, nice."""
+    """A plan's timing line: start, elapsed, host and pid, budget, evaluations."""
     created, finished = model.created_ts, model.finished_ts
     elapsed = ((finished or now) - created) if created else None
     meta = [f"started {fmt_clock(created)}", f"elapsed {fmt_duration(elapsed)}"]
@@ -1693,9 +1675,6 @@ def plan_meta(model: Training, now: float) -> list[str]:
         meta.append(f"{fmt_steps(model.plan['steps_budget'])} steps each")
     if model.is_batch:
         meta.append(f"{len(model.runs)} evaluations")
-    nice = plan_nice(model.plan)
-    if nice is not None:
-        meta.append(f"nice {nice}")
     return meta
 
 
@@ -1717,18 +1696,19 @@ def plan_counts(model: Training, statuses: list[str]) -> list[str]:
 
 def job_timing(job: dict, now: float) -> str:
     """A job's place and time against its estimate, the rest of its state line (the pill says the state):
-    ``regular · 26m of ~18m``, ``~40m · waited 12m`` (queued), ``after 10m of ~10m · exit 1`` (ended)."""
+    ``regular-2 · priority 2 · 6.6 GB · 26m of ~18m``, ``priority 2 · ~40m · waited 12m`` (queued), ``after 10m of ~10m
+    · exit 1`` (ended)."""
     estimate = job.get('estimate')
     tilde = '' if estimate is None else f" of ~{jobqueue.short(estimate)}"
     status = job.get('status')
     if status == 'running':
-        where = (job.get('place') or '').rsplit('-', 1)[0] or job.get('lane') or ''
-        return f"{where} · {jobqueue.short(now - (job.get('admitted_ts') or now))}{tilde}"
+        ran = f"{jobqueue.short(now - (job.get('admitted_ts') or now))}{tilde}"
+        return ' · '.join(part for part in (job.get('place'), job_need(job), ran) if part)
     if status == 'queued':
-        size = '' if estimate is None else f"~{jobqueue.short(estimate)} · "
-        hold = f" · waits: {job['hold']}" if job.get('hold') else ''
-        moved = f" · {jobqueue.MOVED_MARK}" if job.get('top_ts') is not None else ''
-        return f"{size}waited {jobqueue.short(now - (job.get('queued_ts') or now))}{hold}{moved}"
+        return ' · '.join(part for part in (
+            job_need(job), '' if estimate is None else f"~{jobqueue.short(estimate)}",
+            f"waited {jobqueue.short(now - (job.get('queued_ts') or now))}",
+            f"waits: {job['hold']}" if job.get('hold') else '') if part)
     ran = (None if job.get('admitted_ts') is None or job.get('finished_ts') is None
            else job['finished_ts'] - job['admitted_ts'])
     code = '' if job.get('exit_code') in (None, 0) else f" · exit {job['exit_code']}"
@@ -1741,7 +1721,7 @@ def job_box(job: dict, model: Training, now: float, place: int | None = None, lo
     'headline' (the job's ``Agent: A   Task: T   Sub-task: S``; the plan's combined name is gone), 'pills' ([(text,
     colour)]: the job's state, QUEUED #n while it waits; the plan's kind; its checkout and branch), 'description',
     'facts' ([(text, colour)], one line, nothing said twice: the place and time against the estimate (``job_timing``),
-    OVERRUN in the warning colour, then the plan's start, host and pid, budget, evaluations and nice
+    OVERRUN in the warning colour, then the plan's start, host and pid, budget and evaluations
     (``plan_meta`` without its elapsed time, which the first fact says), then the time left where known), 'bar'
     (whether the plan's overall bar is drawn: only for a plan of several runs, where it says what no row does, the
     whole plan's share done and its counts; a training's, an evaluation's or a chain's one row or chain card says it
@@ -4261,25 +4241,32 @@ class FolderView(QWidget):
         self.job_card.update()
 
     def menu(self) -> QMenu | None:
-        """The right click's menu on this entry's job (``job_moves``), None when it offers nothing (no job, or a job
-        that isn't waiting).  Only the window acts on the queue; the web view stays read-only."""
-        moves = job_moves(self.job)
-        if not moves:
+        """The right click's menu on this entry's job: "Set priority" for a waiting one (``PRIORITIES``, its own ticked,
+        or any other number), None for any other job.  Only the window acts on the queue; the web view stays
+        read-only."""
+        if self.job is None or self.job.get('status') != 'queued':
             return None
         menu = QMenu(self)
-        for text, undo in moves:
-            action = menu.addAction(text)
-            if undo is None:
-                action.setEnabled(False)
-            else:
-                action.triggered.connect(lambda _checked=False, undo=undo: self.move(undo))
+        numbers = menu.addMenu('Set priority')
+        for priority, text in PRIORITIES.items():
+            action = numbers.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(self.job.get('priority') == priority)
+            action.triggered.connect(lambda _checked=False, priority=priority: self.set_priority(priority))
+        numbers.addAction('Another number…').triggered.connect(lambda _checked=False: self.ask_priority())
         return menu
 
-    def move(self, undo: bool):
-        """The menu's choice: moves this entry's job (``move_job``), then the list re-sorts at once."""
+    def ask_priority(self):
+        number, given = QInputDialog.getInt(self, 'Set priority', 'The lowest number starts first:',
+                                            self.job.get('priority') or 0, 0, jobqueue.LOWEST)
+        if given:
+            self.set_priority(number)
+
+    def set_priority(self, priority: int):
+        """The menu's choice (``set_job_priority``), then the list re-sorts at once."""
         try:
-            move_job(self.job['id'], undo)
-        except (jobqueue.MoveError, OSError, sqlite3.Error) as error:
+            set_job_priority(self.job['id'], priority)
+        except (jobline.PriorityError, OSError, sqlite3.Error) as error:
             self.owner.statusBar().showMessage(str(error), 15000)
         self.owner._scan_and_update()           # pylint: disable=protected-access
 
@@ -4303,7 +4290,8 @@ RUNPLAN_FRAME = 0.1        # seconds between redraws of the moving icons and hat
 RUNPLAN_NOW_MAX = 230      # pixels: the NOW strip's first height at most (it scrolls; the splitter moves it)
 RUNPLAN_DETAIL = 440       # pixels: the detail pane's first width, at the board's right
 JOB_LOOKS = {'queued': 'queued', 'running': 'in_progress', 'completed': 'done', 'failed': 'blocked',
-             'interrupted': 'blocked', 'timeout': 'blocked', 'dead': 'blocked', 'skipped': 'blocked',
+             'interrupted': 'blocked', 'timeout': 'blocked', jobqueue.OVER_BUDGET: 'blocked',
+             'dead': 'blocked', 'skipped': 'blocked',
              'vanished': 'blocked', 'replaced': 'blocked',
              'unreadable': 'planned'}     # a linked job's status drawn as the item look alike
 
@@ -5699,7 +5687,7 @@ class Window(QMainWindow):
         self.run_plan.wants_scan.connect(self._scan_and_update)
         self.pages.addWidget(self.run_plan)
         self.page_tabs.currentChanged.connect(self._page_changed)
-        # The queues by name, their places taken, the ignored queues' file's warning (``read_queue``).
+        # The slots, load and graphics memory, why the first job waits, the ignored file's warning (``read_queue``).
         self.queues: dict = {}
         self.queues_label = QLabel()
         self.queues_label.setWordWrap(True)
@@ -6334,7 +6322,7 @@ class WebState:
         self.first_seen: dict[str, float] = {}
         self._scanned = None
         self.jobs: list[dict] = []            # the queue's jobs as of the last scan (``read_queue``)
-        self.queues: dict = {}                # the queues by name and the ignored file's warning (``read_queue``)
+        self.queues: dict = {}                # the machine's line and the ignored file's warning (``read_queue``)
         self.plan_only: dict[str, Training] = {}   # listed jobs' plans this state reads no events of (``_jobs``)
         self._lock = threading.Lock()
         self.snapshot: dict = {}
@@ -6572,6 +6560,7 @@ main{padding:12px 16px 48px;max-width:2600px;margin:0 auto}
 #plans{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
 #queues{color:var(--muted);font-size:12.5px;margin:0 2px 10px;overflow-wrap:anywhere}
 #queues b{letter-spacing:.04em;margin-right:8px}
+#queues .qfirst{color:var(--text)}
 #queues .qwarn{color:var(--warn);font-weight:700}
 #loads{color:var(--muted);font-size:12.5px;margin:-6px 2px 10px;overflow-wrap:anywhere;
   font-variant-numeric:tabular-nums}
@@ -7083,9 +7072,10 @@ function render(state) {
     }
   }
   setText($('#machine'), state.machine || '');
-  // The queues by name with their places taken, and why the queues' file is ignored while it is (``read_queue``).
+  // The slots, load and graphics memory, why the first job waits, and why the settings file is ignored while it is.
   const queues = state.queues || {};
-  setHTML($('#queues'), queues.summary ? `<b>QUEUES</b>${esc(queues.summary)}` +
+  setHTML($('#queues'), queues.summary ? `<b>QUEUE</b>${esc(queues.summary)}` +
+    (queues.first ? `<div class="qfirst">${esc(queues.first)}</div>` : '') +
     (queues.warning ? `<div class="qwarn">${esc(queues.warning)}</div>` : '') : '');
   // The running jobs' CPU and load summed beside the machine's, and what is outside the queue (``loads_line``).
   const loads = state.loads;
@@ -7562,6 +7552,7 @@ def main(argv=None) -> int:
     except ValueError as error:
         parser.error(str(error))
     server = None
+    jobunit.stand_out('training-gui')
     loads = jobload.JobLoads()          # one sampler for the window and the web view
     if not args.no_web:
         try:

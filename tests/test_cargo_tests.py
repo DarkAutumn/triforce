@@ -92,7 +92,7 @@ def test_the_programs_run_side_by_side_each_timed_and_shown_whole(tmp_path):
                                         ('zcore', 'lib', 'zcore', 1.5, True)])
     queue = tmp_path / 'queue'          # a job of its own: the progress lands in its row
     con = jobqueue.connect(queue)
-    con.execute("INSERT INTO jobs (id, agent, status) VALUES (5, 'tester', 'running')")
+    con.execute("INSERT INTO jobs (id, agent, status, priority) VALUES (5, 'tester', 'running', 1)")
     con.close()
     done, seconds = _run(tmp_path, cargo, messages, '--jobs', '3', '--test-threads', '2',
                          TRIFORCE_JOB_ID='5', TRIFORCE_QUEUE_DIR=str(queue))

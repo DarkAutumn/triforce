@@ -25,7 +25,7 @@
 #   ppo.sh reads TAG [BASE]            TAG against BASE (the student) -> $O/reads/TAG.md: paired.py, rooms.py, and
 #                                      arm_read.py on the scopes, the fresh-arrival scopes and the doors (paired ± SE)
 #   ppo.sh pick TAG                    TAG's official fresh set against the student's, on 1000-1999 and 1300-1999
-#   ppo.sh probe RUN IT                lab.watch --probe $NAME/RUN@itIT (express)
+#   ppo.sh probe RUN IT                lab.watch --probe $NAME/RUN@itIT (priority 1)
 #   ppo.sh done RUN UNIT               wait for the training, its health and watch, then measure and arrivals
 #   ppo.sh official TAG FIRST [RUNS]   RUNS (1000) whole games from power on from seed FIRST, replays
 #   ppo.sh job SUBTASK DESC CMD...     any other command from WT
@@ -39,7 +39,7 @@
 # gen5-one/c1-768: stage 2's pick; NAME is its family, every arm a run of it); FROM (default the student's run id: the
 # run an arm loads, whose harvest it starts from; U's best winning seed); S2 (stage 2's folder: the student's official
 # sets, chains and cache2); CACHE (default $S2/data/cache2); TEACHERS (gen5-teachers); DEMOS (261214-gen11), TRAJ
-# (261214-gen14): the data line of stage 1; O (output root); AGENT (PPORun205); ITEM, EXPRESS, TIMEOUT (the queue).
+# (261214-gen14): the data line of stage 1; O (output root); AGENT (PPORun205); ITEM, SHORT (priority 1), TIMEOUT (the queue).
 # The dry run's overrides: LOAD (the stand-in), HDIR/HALL/HMODEL/HCHAIN (a stand-in harvest, its model, its chain),
 # NAME, PAR; ASET, ARUNS, DRUNS (`arrivals`' set and runs).
 set -e
@@ -59,7 +59,7 @@ mkdir -p $O/chains $O/reads $O/tasks $O/preflight/recipes $O/official $O/logs
 PY=.venv/bin/python
 T=~/git/triforce/.venv/bin/triforce
 J() { $T job run --agent $AGENT --task ${TASK:-2.0.5.0} --subtask "$1" --desc "$2" --detach \
-        ${ITEM:+--item $ITEM} ${EXPRESS:+--express} ${TIMEOUT:+--timeout $TIMEOUT} -- "${@:3}" 2>&1 | tail -3; sleep 3; }
+        ${ITEM:+--item $ITEM} ${SHORT:+--priority 1} ${TIMEOUT:+--timeout $TIMEOUT} -- "${@:3}" 2>&1 | tail -3; sleep 3; }
 one() { $PY scripts/experiments/r52_one_team.py "$1" --base 2.0.2.0; }    # s2.sh's `one`: the network in every group
 # a run's official set (FIRST = 0: the starts' games; 1000: fresh): the student's is stage 2's, an arm's our own
 official_of() { [ "$1" = $TAG0 ] && echo $S2/official/$1-$2 || echo $O/official/$1-$2; }
@@ -190,7 +190,7 @@ pick) tag=$2   # in-sample guard (M27): the arms were chosen on 1000-1299, so 13
   } > $O/reads/$tag-official.md
   echo "wrote $O/reads/$tag-official.md" ;;
 probe) R=$2; it=$(printf '%06d' $3)
-  EXPRESS=1 TIMEOUT=${TIMEOUT:-15m} J probe-$R-it$3 "PPO: lab.watch probe of $NAME/$R it$3" \
+  SHORT=1 TIMEOUT=${TIMEOUT:-15m} J probe-$R-it$3 "PPO: lab.watch probe of $NAME/$R it$3" \
     $PY -m triforce.lab.watch --probe $NAME/$R@it$it ;;
 official) tag=$2; first=$3; runs=${4:-1000}; team=$(one $NAME/$tag)
   J official-$tag-$first "PPO: $tag, whole game from power on, $runs runs, seeds $first+, replays" $PY -m triforce.cli eval-batch ppo-official-$tag-$first --team "$team" --parallel 10 --no-report --chain "route-po: --runs $runs --first-seed $first --act model --route d3first --clips on --power-on --parallel 10 --state path --replays $O/official/$tag-$first-r --output $O/official/$tag-$first-route-po.jsonl" ;;

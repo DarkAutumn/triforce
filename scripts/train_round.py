@@ -37,7 +37,7 @@ console output, and ``round.jsonl`` / ``round.log`` for the round itself (chain 
 
 Priority and turn: the round is one job of the machine's queue (``triforce job run -- .venv/bin/python
 scripts/train_round.py ...``; ``jobs.announce``: every training's steps, every evaluation's episodes, the chain's
-route steps), at the queue's priority, recorded in ``training.json`` (``nice``); its trainings, evaluations and chain
+route steps), at the job's priority; its trainings, evaluations and chain
 run inside it and inherit it.
 """
 
@@ -57,7 +57,7 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # pylint: disable=wrong-import-position
-from triforce import _native, registry
+from triforce import _native, gpu, registry
 from triforce.cli import chain_progress_events, eval_chain, meta_path
 from triforce.clips import default_mode, switches
 from triforce.evaluate import default_output, eval_event, evaluate_specialist, write_result
@@ -418,9 +418,11 @@ def main(argv=None):
         print(f"train_round: {problem}", file=sys.stderr)
         return 2
     iterations, steps_per_update = effective_schedule(args)
-    announce('round', round_work(args, names, iterations, steps_per_update), args.round)
+    # Its trainings run one after another, each held to the job's graphics memory (``gpu.hold``).
+    announce('round', round_work(args, names, iterations, steps_per_update), args.round,
+             gpu.setup('round', {'specialists': names, 'steps': steps_per_update, 'args': args.train_args},
+                       gpu.TRAIN_CODE))
     models.mkdir(parents=True, exist_ok=True)
-    args.nice = os.nice(0)
 
     log_dir = new_log_dir(args.round, args.logs_dir)
     _CONSOLE['file'] = open(log_dir / 'round.log', 'a', encoding='utf-8')  # pylint: disable=consider-using-with
@@ -429,11 +431,11 @@ def main(argv=None):
          'run_dir': str(registry.run_dir(name, args.round, models)), 'target_iterations': iterations,
          'target_steps': iterations * steps_per_update} for name in names],
                         command=[sys.executable, *sys.argv], models_dir=str(models), steps_budget=args.steps,
-                        events='round.jsonl', log='round.log', chain_runs=args.chain_runs, nice=args.nice,
+                        events='round.jsonl', log='round.log', chain_runs=args.chain_runs,
                         work=round_work(args, names, iterations, steps_per_update))
     events = EventLog(log_dir / 'round.jsonl', round=args.round)
     events.emit('start', specialists=names, steps_budget=args.steps, models_dir=str(models), log_dir=str(log_dir),
-                promote=args.promote, train_args=args.train_args, pid=os.getpid(), nice=args.nice)
+                promote=args.promote, train_args=args.train_args, pid=os.getpid())
     say(f"[round] {args.round}: {', '.join(names)}  (logs: {log_dir})")
     open_runs: dict[int, str] = {}      # plan runs still training or evaluating (index -> name)
     try:

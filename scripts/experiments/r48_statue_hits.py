@@ -1,7 +1,7 @@
 """Statue fireballs on the route (the owner, Nov 26; backlog "Statues as fake entities"): how often Link is hit by a
 statue's fireball, the hearts it costs and the deaths it causes, per room and per dungeon.
 
-    triforce job run --express --timeout 20m ... -- .venv/bin/python scripts/experiments/r48_statue_hits.py \
+    triforce job run --priority 1 --timeout 20m ... -- .venv/bin/python scripts/experiments/r48_statue_hits.py \
         --out target/statues48/stats.json LABEL=REPLAY_DIR...
 
 Each chain replay is played on the emulator frame by frame (``ReplayPlayer``; the machine alone).  A room shoots

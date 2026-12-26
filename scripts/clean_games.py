@@ -3,7 +3,7 @@ wins saved to disk, I want any deaths, stuck, or runs that cheat any item to be 
 died, stuck, or cheated items in. I want statistics at the end along with a collection of completed games").
 
     .venv/bin/python scripts/clean_games.py start OUT --team NAME [--first-seed 7000] [--runs 25000] [--chunk 2500]
-                                                  [--lanes 2] [--parallel N] [--max-room-steps 1000] [--dry-run]
+                                                  [--priority 3] [--parallel N] [--max-room-steps 1000] [--dry-run]
     .venv/bin/python scripts/clean_games.py status OUT
     .venv/bin/python scripts/clean_games.py report OUT
     .venv/bin/python scripts/clean_games.py play OUT --first SEED            (what ``start`` queues, one a chunk)
@@ -12,9 +12,9 @@ died, stuck, or cheated items in. I want statistics at the end along with a coll
     .venv/bin/python scripts/clean_games.py prove OUT STORED                 (OUT's games against ``stored``'s)
 
 ``start`` writes ``OUT/run.json`` (the team, seeds, chunks and limits) and queues every unfinished chunk that has no job
-yet, ``--lanes`` at a time (each waits for the one a lane before it: ``triforce job run --after``). **It is also how a
-run goes on** after a crash, a reboot or a stop: run it again with OUT alone. A chunk plays only the seeds it has no
-record of, so at most the games in progress are played again.
+yet, at priority 3: they run when there is room and pass nobody. **It is also how a run goes on** after a crash, a
+reboot or a stop: run it again with OUT alone. A chunk plays only the seeds it has no record of, so at most the games
+in progress are played again.
 
 A game is played from console power on (the seed's frame rule) by ``runner.Runner`` with its limits: ``stop_on_cheat``
 (it ends on the action whose record would count a cheated bomb, key or rupee) and ``max_room_steps`` (it ends stuck on
@@ -363,21 +363,21 @@ def cmd_start(args) -> int:
           f"{spec['parallel']} side by side; {len(live)} chunks in the queue, {len(waiting)} to queue")
     if not args.dry_run:
         write_json(out / 'run.json', spec)
-    lanes = list(live.values())
+    playing = list(live.values())
     for first, count in waiting:
-        lanes.append(queue(args, f'{first:05d}', lanes[-args.lanes:][:1] if len(lanes) >= args.lanes else [],
-                           f"{count} whole games of {spec['team']}, each stopped at its first cheat, seeds {first}+",
-                           'play', str(out), '--first', str(first)))
+        playing.append(queue(args, f'{first:05d}', [],
+                             f"{count} whole games of {spec['team']}, each stopped at its first cheat, seeds {first}+",
+                             'play', str(out), '--first', str(first)))
     if waiting:
-        queue(args, 'finish', lanes, f"The clean wins of {spec['runs']} games of {spec['team']} checked, and the report",
-              'finish', str(out))
+        queue(args, 'finish', playing,
+              f"The clean wins of {spec['runs']} games of {spec['team']} checked, and the report", 'finish', str(out))
     return 0
 
 
 def queue(args, name: str, after: list, what: str, *command) -> str:
     """Queues ``command`` of this script behind the jobs ``after`` (or prints it: ``--dry-run``); its job id."""
     line = [args.triforce, 'job', 'run', '--detach', '--agent', args.agent, '--task', args.task, '--subtask',
-            f'clean-{name}', '--desc', what, '--timeout', args.timeout,
+            f'clean-{name}', '--desc', what, '--timeout', args.timeout, '--priority', str(args.priority),
             *(['--after', ','.join(after)] if after else []), '--', sys.executable, str(Path(__file__).resolve()),
             *command]
     if args.dry_run:
@@ -576,7 +576,7 @@ def main(argv=None) -> int:
                        help="actions in one room that end a game stuck (default 1000)")
     start.add_argument('--parallel', type=int, default=None,
                        help=f"games side by side in a job (default {CHAIN_GAMES}, eval-chain's)")
-    start.add_argument('--lanes', type=int, default=2, help="jobs at once (default 2)")
+    start.add_argument('--priority', type=int, default=3, help="the chunks' (default 3: when there is room)")
     start.add_argument('--timeout', default='3h', help="each job's limit (default 3h); a job stopped there is resumed")
     start.add_argument('--agent', default='Run25k')
     start.add_argument('--task', default='2.0.6.0')

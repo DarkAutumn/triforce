@@ -1,7 +1,7 @@
 """Round 40 ("Every shooter"; docs/lab.md "Continuing with a new input"): the overworld teacher widened with the
 `shooter` token group acts as its source.
 
-    triforce job run --agent A --task T --subtask widen-proof --express --timeout 15m -- \\
+    triforce job run --agent A --task T --subtask widen-proof --priority 1 --timeout 15m -- \\
         .venv/bin/python scripts/experiments/r49_widen_proof.py OUT [--source RUN_DIR]
 
 1. Loads the source (default the store's `gen1-overworld/s1r2-c1`), widens it as `python -m triforce.lab.train --group

@@ -67,7 +67,7 @@ sys.path.insert(0, str(ROOT))           # `uv run` runs this in its own environm
 from PySide6.QtWidgets import QApplication  # noqa: E402  pylint: disable=wrong-import-position
 
 try:
-    from triforce import emu, emu_view  # noqa: E402  pylint: disable=wrong-import-position
+    from triforce import emu, emu_view, jobunit  # noqa: E402  pylint: disable=wrong-import-position
 except ImportError as error:              # the compiled module is not built in this checkout
     sys.exit(f"emu-zelda: cannot load the project's compiled module ({error}); build it with "
              f"`triforce job build` (new checkout: README \"Getting started\") or run `.venv/bin/python emu-zelda.py`")
@@ -144,6 +144,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.scale < 1:
         parser.error("--scale is a whole number from 1")
+    jobunit.stand_out('emu-zelda')
     try:
         session = session_of(parser, args)
     except (emu.StartError, ValueError, RuntimeError) as error:

@@ -43,7 +43,7 @@ the room (its bag, kill counters and drop cycle kept, the hearts drawn, its door
 ``entry.state``'s); never retired. Logged per room as ``room/<room>/<entry>/phase_episodes`` and
 ``phase_success_rate`` and ``phase/episodes``, ``phase/success_rate`` (``triforce.metrics``).
 
-    triforce job run --agent A --task T --subtask phase --desc 'phase starts' --express --timeout 30m -- \\
+    triforce job run --agent A --task T --subtask phase --desc 'phase starts' --priority 1 --timeout 30m -- \\
         .venv/bin/python scripts/phase_starts.py --family wallmaster@d3first [KEY ...] [--route d3first] \\
         [--trajectories DIR] [--doors GLOB ...] [--explore N] --out DIR [--json FILE]
 

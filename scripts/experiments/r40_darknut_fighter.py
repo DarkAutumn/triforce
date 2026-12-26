@@ -67,7 +67,7 @@ fighter timed by its look-ahead, then a backtracking search seeded by it where i
 decision before the hit and the next of the fighter's own choices there); the visits that leave by the exit unhit are
 written as demonstration rows (`triforce.demos`).
 
-It plays many runs: a job of the machine's queue (``jobs.require_job``: ``triforce job run ... --express --timeout
+It plays many runs: a job of the machine's queue (``jobs.require_job``: ``triforce job run ... --priority 1 --timeout
 10m -- .venv/bin/python scripts/experiments/r40_darknut_fighter.py ...``).
 """
 

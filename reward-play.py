@@ -43,7 +43,8 @@ sys.path.insert(0, str(ROOT))           # `uv run` runs this in its own environm
 from PySide6.QtWidgets import QApplication  # noqa: E402  pylint: disable=wrong-import-position
 
 try:
-    from triforce import emu, emu_view, reward_play, reward_play_view  # noqa: E402  pylint: disable=wrong-import-position
+    from triforce import emu, emu_view, jobunit, reward_play  # noqa: E402  pylint: disable=wrong-import-position
+    from triforce import reward_play_view  # noqa: E402  pylint: disable=wrong-import-position
 except ImportError as error:              # the compiled module is not built in this checkout
     sys.exit(f"reward-play: cannot load the project's compiled module ({error}); build it with `triforce job build` "
              f"(new checkout: README \"Getting started\") or run `.venv/bin/python reward-play.py`")
@@ -114,6 +115,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.scale < 1:
         parser.error("--scale is a whole number from 1")
+    jobunit.stand_out('reward-play')
     try:
         session = session_of(parser, args)
     except (emu.StartError, ValueError, RuntimeError) as error:
@@ -122,7 +124,7 @@ def main(argv=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     niceness = os.nice(0)
     if niceness > 0:
-        # The queue's jobs run niced; the game must not wait behind them (a frame late is a frame seen late).
+        # The game must not wait behind other work (a frame late is a frame seen late).
         print(f"reward-play: running at nice {niceness}, behind normal-priority work: start it from a terminal at "
               f"normal priority for even frames", file=sys.stderr, flush=True)
     pad = emu_view.Pad()

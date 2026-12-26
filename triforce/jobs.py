@@ -1,6 +1,6 @@
 """What a training or evaluation tool does about the machine's job queue (``triforce.jobqueue``, run by
-``triforce job``): nothing that waits.  The wrapper takes the job's place in line before the command starts and runs
-it at the queue's priority; the tool only
+``triforce job``): nothing that waits.  The wrapper takes the job's place in the line before the command starts; the
+tool only
 
 - tells the wrapper its work before anything loads (``announce``): asked with ``$TRIFORCE_JOB_ESTIMATE`` set (the
   wrapper's dry call), the tool checks its arguments, writes its kind and work there and exits 0 at once, so an
@@ -77,10 +77,11 @@ def queue_command(argv: Optional[list] = None) -> str:
             f"[--timeout 40m] -- {shlex.join(argv)}")
 
 
-def announce(kind: str, amounts: Optional[dict] = None, name: Optional[str] = None):
+def announce(kind: str, amounts: Optional[dict] = None, name: Optional[str] = None, card: Optional[dict] = None):
     """The start of a queued entry point, once its arguments are checked and before it loads, builds or creates
     anything: refuses (exit 2) a module that is not the build of this checkout's sources (``build.problem``, round 40);
-    in the wrapper's dry call (``$TRIFORCE_JOB_ESTIMATE``) writes ``{kind, work, name}`` there and exits 0; inside a
+    in the wrapper's dry call (``$TRIFORCE_JOB_ESTIMATE``) writes ``{kind, work, name, card}`` there and exits 0
+    (``card``: the setup its graphics memory is on record by, ``gpu.setup``; None: it uses no card); inside a
     job (``$TRIFORCE_JOB_ID``) or at a terminal returns; otherwise (``ENFORCE``) refuses with the ``triforce job run``
     form of the command (exit 2)."""
     stale = build.problem()
@@ -90,7 +91,7 @@ def announce(kind: str, amounts: Optional[dict] = None, name: Optional[str] = No
         raise SystemExit(2)
     path = os.environ.get(JOB_ESTIMATE_ENV)
     if path:
-        Path(path).write_text(json.dumps({'kind': kind, 'work': dict(amounts or {}), 'name': name}),
+        Path(path).write_text(json.dumps({'kind': kind, 'work': dict(amounts or {}), 'name': name, 'card': card}),
                               encoding='utf-8')
         sys.stdout.flush()
         sys.stderr.flush()
@@ -140,6 +141,17 @@ def flag(code: str, text: str, level: str = 'red'):
     if job is not None:
         _execute("UPDATE jobs SET flags = json_insert(coalesce(flags, '[]'), '$[#]', json(?)) WHERE id = ?",
                  (json.dumps({'level': level, 'code': code, 'text': text}), job))
+
+
+def card_short(megabytes: float, what: str):
+    """Says that this job had no room in its graphics memory for ``megabytes`` of ``what``, which stays in host memory:
+    a note on the job, and the next run of its setup is given the room (``jobqueue.recorded_need``)."""
+    flag('card-short', f"{what} ({megabytes / 1024:.1f} GB) had no room in the job's graphics memory: every update is "
+                       f"slower. The next run of this setup asks for it too, if all jobs together have that much",
+         'note')
+    job = job_id()
+    if job is not None:
+        _execute("UPDATE jobs SET card_short_mb = ? WHERE id = ?", (megabytes, job))
 
 
 def record_plan(log_dir, plan):
@@ -192,37 +204,29 @@ def report_health(record: dict):
 class Speed:
     """A training's steps a second for the queue (``jobspeed``; round40.md "Steps a second on record"): after each
     iteration ``update`` writes the job's ``speed`` (its steps so far, the last iteration's steps a second, the run's
-    mean since ``began``, the rollout's alone, and its shape: ``network``, ``games``, ``lookahead``) and returns it;
-    the job's wrapper samples and judges it.  Outside a job only the numbers are returned."""
-
-    GPU_SECONDS = 30.0          # the GPU memory is read at most this often (``nvidia-smi``, about 30 ms)
+    mean since ``began``, the rollout's alone, its shape: ``network``, ``games``, ``lookahead``, and how many
+    iterations it has done) and returns it; the job's wrapper samples and judges it.  Outside a job only the numbers
+    are returned."""
 
     def __init__(self, network: str, games: int, lookahead: Optional[str], total: Optional[float] = None,
                  began: Optional[float] = None):
         self.network, self.games, self.lookahead, self.total = network, games, lookahead, total
         self.began = time.time() if began is None else began
         self.last: Optional[tuple] = None       # (time, steps) of the last update
-        self.gpu: Optional[float] = None        # megabytes this process held on the GPU at the last reading
-        self.gpu_peak: Optional[float] = None
-        self.gpu_read = 0.0
+        self.iterations = 0
 
     def update(self, steps: float, rollout: Optional[float] = None) -> dict:
-        """``steps``: done by this run since ``began``; ``rollout``: the last rollout's steps a second alone.  The
-        report carries the GPU memory the process holds and its peak so far (``jobspeed.gpu_megabytes``)."""
+        """``steps``: done by this run since ``began``; ``rollout``: the last rollout's steps a second alone."""
         now = time.time()
         since, before = self.last if self.last is not None else (self.began, 0.0)
         self.last = (now, steps)
-        if now - self.gpu_read >= self.GPU_SECONDS:
-            self.gpu_read = now
-            self.gpu = jobspeed.gpu_megabytes()
-            if self.gpu is not None:
-                self.gpu_peak = max(self.gpu, self.gpu_peak or 0.0)
+        self.iterations += 1
         report = {'steps': steps, 'total': self.total,
                   'sps': (steps - before) / (now - since) if now > since else None,
                   'mean': steps / (now - self.began) if now > self.began else None, 'rollout': rollout,
                   'games': self.games, 'network': self.network, 'lookahead': self.lookahead,
                   'shape': jobspeed.shape(self.network, self.games, self.lookahead), 'ts': now,
-                  'gpu_mb': self.gpu, 'gpu_peak_mb': self.gpu_peak}
+                  'iterations': self.iterations}
         job = job_id()
         if job is not None:
             _execute("UPDATE jobs SET speed = ? WHERE id = ?", (json.dumps(report), job))

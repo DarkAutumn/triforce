@@ -30,7 +30,7 @@ cd $WT
 mkdir -p $O
 case $1 in
 harvest)
-  EXPRESS=1 TIMEOUT=1h $PPO job dry-harvest "PPOPrep205: dry run's stand-in harvest, gen5-teachers' 300 whole games" \
+  TIMEOUT=1h $PPO job dry-harvest "PPOPrep205: dry run's stand-in harvest, gen5-teachers' 300 whole games" \
     .venv/bin/python -m triforce.arrivals harvest --model gen5-teachers --replays $TCH-r --out $HDIR --jobs 8 ;;
 card)
   {
@@ -62,6 +62,6 @@ first)
     first U dry1-u
   } 2>&1 | tee $O/first.log ;;
 reads)
-  NAME=s2dry205-one ASET=$HDIR ARUNS=20 DRUNS=40 EXPRESS=1 TIMEOUT=30m $PPO arrivals c1-768 ;;
+  NAME=s2dry205-one ASET=$HDIR ARUNS=20 DRUNS=40 SHORT=1 TIMEOUT=30m $PPO arrivals c1-768 ;;
 *) echo "dry.sh harvest|card|first|reads" >&2; exit 2 ;;
 esac

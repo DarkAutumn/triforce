@@ -8,7 +8,7 @@
 #                                         --same-recipe-as ARM-s1 --except $P/<twin>-except.txt), each s1's end
 #                                         launching its s2 (seed 10002; the twin's s2 also --same-recipe-as ARM-s1)
 #
-# For every run: lab.watch --follow into reads/, the probes at it10, 30, 50, 70, 90 and 100 (express, one at a time
+# For every run: lab.watch --follow into reads/, the probes at it10, 30, 50, 70, 90 and 100 (priority 1, one at a time
 # across runs: flock), then `ppo.sh done` (health, watch, the 300-run chains, the fresh-arrival scopes and doors). Run
 # under nohup from anywhere, with ppo.sh's environment (WT required; FROM for U); the arms' overlays first (`ppo.sh
 # tasks ARM`: they hold --load). The arm items are never linked to jobs (2.0.4: a linked job's end checks its item
@@ -24,7 +24,7 @@ log() { echo "$(date +%H:%M:%S) $*"; }
 export WT O STUDENT NAME
 unset ITEM
 
-probes() {   # RUN: the six probes, one express job at a time across every run of the wave
+probes() {   # RUN: the six probes, one short job at a time across every run of the wave
   local r=$1 it
   for it in 10 30 50 70 90 100; do
     until [ -f $RUNS/$r/checkpoints/it$(printf %06d $it)/ckpt.pt ] || [ -f $O/logs/$r.trained ]; do sleep 60; done
