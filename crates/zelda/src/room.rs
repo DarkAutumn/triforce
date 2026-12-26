@@ -716,7 +716,7 @@ impl Room {
     }
 
     /// Whether the game lets a monster standing on a grid point at (px, py) on in `direction`
-    /// (asm:GetCollidingTileMoving): by Link's hotspot, but 16 pixels ahead of it going up or left, not 8; up and down
+    /// (asm:Tile_GetAheadOfObj): by Link's hotspot, but 16 pixels ahead of it going up or left, not 8; up and down
     /// the larger of the two tiles decides, as for him ([`Room::is_vertical_walkable`]), and no ladder lies there.
     pub fn lets_monster(&self, px: i32, py: i32, direction: Direction) -> bool {
         let (px, py) = match direction {

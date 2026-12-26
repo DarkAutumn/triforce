@@ -82,9 +82,9 @@ pub const MONSTER_FLASH_FRAMES: u32 = 0x20;
 const SHOVE_PIXELS: u32 = 0x40;
 const SHOVE_FRAMES: u32 = 1 + SHOVE_PIXELS / 4;
 
-/// A hit pushes this type: those whose update moves by asm:Walker_Move or calls asm:Obj_Shove itself (the walkers,
+/// A hit pushes this type: those whose update moves by asm:Walker_Move or calls asm:Shove_Update itself (the walkers,
 /// Dodongo among them, Leevers, Tektites, the Peahat, the ghosts, the Armos and the Wallmaster). Any other stays, the
-/// Pols Voice too, which hops by itself (asm:UpdatePolsVoice). [`push`]: how far.
+/// Pols Voice too, which hops by itself (asm:PolsVoice_Update). [`push`]: how far.
 pub fn shoved(id: u8) -> bool {
     matches!(id, 0x01..=0x10 | 0x12..=0x15 | 0x17 | 0x1A | 0x1E | 0x21 | 0x22 | 0x27 | 0x28 | 0x2A | 0x30..=0x32)
 }
@@ -597,15 +597,15 @@ fn unit(d: Direction) -> (f32, f32) {
     }
 }
 
-/// Pixels a blow made in `d` pushes `e` (asm:Obj_Shove): [`SHOVE_PIXELS`], or to the last grid point before a wall, for
+/// Pixels a blow made in `d` pushes `e` (asm:Shove_Update): [`SHOVE_PIXELS`], or to the last grid point before a wall, for
 /// the game tests the way ahead on the grid points alone, or to the room's bound. None where its type isn't pushed
 /// ([`shoved`]), something holds it, or the push is across its way between two grid points. (`x`, `y`): where it is hit,
 /// `walked` pixels (signed) from where `state` has it.
 pub fn push(state: &GameView, e: &Enemy, d: Direction, (x, y): (f32, f32), walked: i32) -> u32 {
     const STEP: u32 = 16;
     let (ram, slot) = (state.ram(), usize::from(e.index));
-    // A Goriya whose boomerang is out stands until it is back, pushed or not (asm:UpdateGoriya). A Rope stays while the
-    // clock or a stun holds it (asm:UpdateRope); every other type is pushed all the same.
+    // A Goriya whose boomerang is out stands until it is back, pushed or not (asm:Goriya_Update). A Rope stays while the
+    // clock or a stun holds it (asm:Rope_Update); every other type is pushed all the same.
     let held = match e.id {
         enemy::BLUE_GORIYA | enemy::RED_GORIYA => ram[OBJ_STATE + slot] & 0x80 != 0,
         enemy::ROPE => ram[INV_CLOCK] != 0 || ram[OBJ_STUN + slot] != 0,
@@ -628,7 +628,7 @@ pub fn push(state: &GameView, e: &Enemy, d: Direction, (x, y): (f32, f32), walke
         gone += if offset * ahead < 0 { offset.unsigned_abs() } else { STEP - offset.unsigned_abs() };
         offset = 0;
     }
-    // The room's bounds stop it on any pixel, an open doorway behind them or not (asm:BoundByRoom).
+    // The room's bounds stop it on any pixel, an open doorway behind them or not (asm:Room_BoundDir).
     let [left, right, top, bottom] = [0x346, 0x347, 0x348, 0x349].map(|at| f32::from(ram[at]));
     let room = match d.value() {
         UP => y - top + 1.0,
@@ -733,7 +733,7 @@ pub fn shot_meets(state: &GameView, grid: &Grid, p: &Press, seen: impl Fn(u8) ->
         let mut track = Track::of(state, grid, e);
         if let Some(&(_, hit, _)) = swung.iter().find(|&&(slot, _, hurts)| slot == e.index && hurts) {
             // One the swing kills is dying from then on, never tested again; a Vire or a Zol it doesn't kill flies on
-            // to the next wall and splits there (asm:UpdateZolState1_Shove): what the shot meets then isn't foreseen.
+            // to the next wall and splits there (asm:Zol_State1Slide): what the shot meets then isn't foreseen.
             let gone = hits_to_kill(state.peek(OBJ_HP + u16::from(e.index)), Part::Swing) == 1;
             if gone || matches!(e.id, enemy::VIRE | enemy::ZOL) {
                 continue;
