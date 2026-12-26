@@ -11,6 +11,7 @@
 //! Any ending that is neither a listed success nor in the specialist's/central table is an
 //! `UnclassifiedEndingError`.
 
+use crate::config::SpecialistConfig;
 use crate::rewards::{HARD_FAILURE, NEUTRAL, OUTCOMES, SOFT_FAILURE, SUCCESS};
 use indexmap::IndexMap;
 use std::collections::HashSet;
@@ -41,8 +42,8 @@ pub const CARRIER_LEFT: &str = "carrier-left";
 /// Round 43 (the owner: Manhandla and Dodongo must not leave bombs behind): a correct exit while wanted bomb drops lie
 /// in the room (`objective::bombs_left_behind`: the bag has room). Opt-in: only a task whose `endings` names it ends
 /// there (`rewards::score_step`), as the failure it gives; training only, a chain goes on (its room record counts
-/// `bomb_drop_left`). The task's `drops_left_narrow` narrows it (Dec 25, `objective::bombs_left_in_reach`): only a pack
-/// Link could walk to, with ticks for the walk and a margin, while his own bombs are 4 or fewer.
+/// `bomb_drop_left`). The task's `drops_left_narrow` narrows it (Dec 25, [`crate::left_packs`]): only a
+/// pack Link could have walked to since it fell, taken or not by then, while his own bombs are few.
 pub const DROPS_LEFT: &str = "drops-left";
 /// 2.0.5.1 (the owner, Dec 18, CaveEntry's proposal 2: "Teach the moment"): the whirlwind of a route step's play came
 /// and went without Link (`crate::rewards::whirlwind_missed`). Until then such an episode went on to a neutral
@@ -201,9 +202,9 @@ pub enum EndCondition {
     },
     /// The shared linger tracker's tail reached the limit (a bootstrapping truncation).
     NoRoomProgress { no_progress_steps: u32 },
-    /// `limit` actions in one room without damage dealt (an observed hit: on the step it lands) or taken (a
-    /// bootstrapping truncation): ends attack loops that never connect.
-    NoDamage { limit: u32, quiet: u32 },
+    /// `steps` actions in one room, or `frames` console frames of them, without damage dealt (an observed hit: on the step
+    /// it lands) or taken (a bootstrapping truncation): ends attack loops that never connect.
+    NoDamage { steps: Option<u32>, frames: Option<u64>, quiet: u32, quiet_frames: u64 },
 }
 
 impl EndCondition {
@@ -229,8 +230,8 @@ impl EndCondition {
             *position_duration = 0;
             *last_progress = 0;
             entered_rooms.clear();
-        } else if let EndCondition::NoDamage { quiet, .. } = self {
-            *quiet = 0;
+        } else if let EndCondition::NoDamage { quiet, quiet_frames, .. } = self {
+            (*quiet, *quiet_frames) = (0, 0);
         }
     }
 
@@ -315,14 +316,16 @@ impl EndCondition {
             EndCondition::NoRoomProgress { no_progress_steps } => {
                 (v.linger_tail_steps >= *no_progress_steps).then(|| NO_ROOM_PROGRESS.to_owned())
             }
-            EndCondition::NoDamage { limit, quiet } => {
+            EndCondition::NoDamage { steps, frames, quiet, quiet_frames } => {
                 let damage = v.change.health_lost > 0.0 || !v.change.observed.enemies_hit.is_empty();
                 if damage || v.change.entered_room() {
-                    *quiet = 0;
+                    (*quiet, *quiet_frames) = (0, 0);
                 } else {
                     *quiet += 1;
+                    *quiet_frames += v.change.frames as u64;
                 }
-                (*quiet >= *limit).then(|| NO_DAMAGE.to_owned())
+                let over = steps.is_some_and(|n| *quiet >= n) || frames.is_some_and(|n| *quiet_frames >= n);
+                over.then(|| NO_DAMAGE.to_owned())
             }
         }
     }
@@ -370,10 +373,28 @@ impl EndConditions {
                 no_progress_steps: n,
             },
         });
-        if let Some(limit) = no_damage_steps {
-            list.push(EndCondition::NoDamage { limit, quiet: 0 });
+        if no_damage_steps.is_some() {
+            list.push(EndCondition::NoDamage { steps: no_damage_steps, frames: None, quiet: 0, quiet_frames: 0 });
         }
         EndConditions(list)
+    }
+
+    /// `config`'s, its `no_damage_frames` among them.
+    pub fn for_config(config: &SpecialistConfig) -> EndConditions {
+        let steps = |n: Option<i64>| n.map(|n| n as u32);
+        let mut conditions = EndConditions::new(
+            &config.rooms,
+            &config.success,
+            config.one_room,
+            steps(config.no_progress_steps),
+            None,
+            config.max_steps as u32,
+        );
+        let (steps, frames) = (steps(config.no_damage_steps), config.no_damage_frames.map(|n| n as u64));
+        if steps.is_some() || frames.is_some() {
+            conditions.0.push(EndCondition::NoDamage { steps, frames, quiet: 0, quiet_frames: 0 });
+        }
+        conditions
     }
 
     pub fn clear(&mut self) {

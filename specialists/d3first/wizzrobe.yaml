@@ -33,7 +33,7 @@ reward:
 # crossed 1,332 of its 1,334 successful Dungeon 6 visits and all 1,497 of Dungeon 9's with at most 200 actions in a
 # row without damage (the chain records' no_damage_max).
 endings: {no-damage: hard-failure, max-steps: hard-failure}
-no_damage_steps: 200
+no_damage_frames: 2400                  # 2.1.0.0: in frames (`_generation.yaml`), 200 actions of 12
 # The family's file draws half its resets' hearts from the chain table; since the owner's answer to question 28 (Dec
 # 4: "the share of resets drawn from real arrivals 0.5") the generation draws that half from the refitted table
 # (_generation.yaml), so this task no longer states its own (its old reason, rounds 29-30's table, went with it). Its

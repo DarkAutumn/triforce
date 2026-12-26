@@ -15,7 +15,7 @@ use crate::end_conditions::{
     WHIRLWIND_MISSED, validate_success_kind,
 };
 use crate::heart_value::HeartValues;
-use crate::objective::NarrowDrops;
+use crate::left_packs::NarrowDrops;
 use crate::rewards::{HARD_FAILURE, OUTCOMES, SOFT_FAILURE};
 use crate::start_states::MIN_CHAIN_SAMPLES;
 use indexmap::IndexMap;
@@ -1344,6 +1344,12 @@ pub const DRAW_SETTINGS: [&str; 10] = [
     "room_low_hearts",
 ];
 
+/// The endings a task names, without the entries set to `null`.
+fn de_endings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IndexMap<String, String>, D::Error> {
+    let named = IndexMap::<String, Option<String>>::deserialize(d)?;
+    Ok(named.into_iter().filter_map(|(ending, outcome)| Some((ending, outcome?))).collect())
+}
+
 /// A value that a YAML `null` resets to its default: a file that extends another clears a map of the files before
 /// it with `key: null` ([`merge_yaml`] merges mappings key by key, so `key: {}` would keep every entry).
 fn de_null_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
@@ -1563,11 +1569,11 @@ fn default_max_steps() -> i64 {
 pub const DEFAULT_NO_DAMAGE_STEPS: i64 = 600;
 
 fn narrow_bag() -> i32 {
-    crate::objective::NARROW_BAG
+    crate::left_packs::NARROW_BAG
 }
 
 fn is_narrow_bag(v: &i32) -> bool {
-    *v == crate::objective::NARROW_BAG
+    *v == crate::left_packs::NARROW_BAG
 }
 
 fn default_no_damage_steps() -> Option<i64> {
@@ -1668,28 +1674,28 @@ pub struct SpecialistConfig {
     /// Ending -> outcome overrides of `DEFAULT_ENDINGS`'s classes. A truncation (`max-steps`, `no-damage`,
     /// `no-room-progress`) may be named only as a failure, and then ends the episode as one (round 34: a stall that
     /// reaches the budget is not paid for surviving): terminated, the terminal failure penalty, no bootstrap
-    /// (`rewards::score_step`).
-    #[serde(default)]
+    /// (`rewards::score_step`). `name: null` in a file that extends another takes that entry of the files before it out.
+    #[serde(default, deserialize_with = "de_endings")]
     pub endings: IndexMap<String, String>,
     /// `drops_left_narrow: true` (Dec 25, the narrowed `drops-left`; DROPS.md §6): the task's `drops-left` ending
-    /// (which `endings` must name) fires only for a pack Link could walk to from where he stands, with ticks for the
-    /// walk and a margin, while his own bombs are 4 or fewer (`objective::bombs_left_in_reach`). Default false: the
-    /// ending as round 43 has it; absent from the JSON (the pinned task hashes) while false.
+    /// (which `endings` must name) fires only for a pack he owed a walk to, one he could reach with ticks to spare at
+    /// some moment since it fell and did not take, while his own bombs are 4 or fewer (`crate::left_packs`). Default
+    /// false: the ending as round 43 has it; absent from the JSON (the pinned task hashes) while false.
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub drops_left_narrow: bool,
     /// `drops_left_bag: N`: the most of his own bombs Link may hold for the narrowed ending to fire, in place of 4
-    /// (`objective::NARROW_BAG`; absent from the JSON at it). Needs `drops_left_narrow`.
+    /// (`left_packs::NARROW_BAG`; absent from the JSON at it). Needs `drops_left_narrow`.
     #[serde(default = "narrow_bag", skip_serializing_if = "is_narrow_bag")]
     pub drops_left_bag: i32,
-    /// `drops_left_far: N`: a pack whose walk is longer than N tiles does not fire the narrowed ending; it costs
-    /// `drops_left_price` instead. The owner, Dec 25: one from a shot across the room may lie. None (the default, absent
+    /// `drops_left_far: N`: a pack more than N tiles' walk (8 pixels each) from Link when it fell does not fire the narrowed
+    /// ending; it costs `drops_left_price` instead. The owner, Dec 25: one from a shot across the room may lie. None (the default, absent
     /// from the JSON): any walk there are the ticks for. Needs `drops_left_narrow`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drops_left_far: Option<i32>,
     /// `drops_left_price: X`: `penalty-left-bombs`, X per such pack left while he holds one bomb more than the ending
-    /// takes (6 where `drops_left_bag` is 5), and per one beyond `drops_left_far` below that; outside the step's clamp, the room still won. The owner, Dec 25: "Less than 6
-    /// I'm ALWAYS headed back to pick it up, 6 I'm PROBABLY headed back, 7 PROBABLY not." `reward.left_drop_penalty` then
-    /// counts hearts and fairies alone. 0 (the default, absent from the JSON): off. Needs `drops_left_narrow`.
+    /// takes (6 where `drops_left_bag` is 5), and per one beyond `drops_left_far` below that; outside the step's clamp, the
+    /// room still won. The owner, Dec 25: "Less than 6 I'm ALWAYS headed back to pick it up, 6 I'm PROBABLY headed back, 7
+    /// PROBABLY not." `reward.left_drop_penalty` then counts hearts and fairies alone. 0 (the default, absent from the JSON): off. Needs `drops_left_narrow`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub drops_left_price: f64,
     #[serde(default = "default_profile")]
@@ -1722,6 +1728,10 @@ pub struct SpecialistConfig {
     /// `null` turns the no-damage cutoff off.
     #[serde(default = "default_no_damage_steps")]
     pub no_damage_steps: Option<i64>,
+    /// The same cutoff in console frames, beside the one in actions (whichever comes first): an action is anything from 4
+    /// frames to 70, and what a stall costs goes by frames. None (the default, absent from the JSON): off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_damage_frames: Option<i64>,
     #[serde(default)]
     pub route: Option<String>,
     /// `state_routes:` (phase X): the routes whose start states the family draws for its `start_states` globs and
@@ -2126,6 +2136,9 @@ impl SpecialistConfig {
         {
             return Err(fail("no_damage_steps", format!("must be in {steps:?} (null: off)")));
         }
+        if self.no_damage_frames.is_some_and(|n| !steps.contains(&n)) {
+            return Err(fail("no_damage_frames", format!("must be in {steps:?} (null: off)")));
+        }
         for (key, value) in [
             ("curriculum.fraction", self.curriculum.fraction),
             ("curriculum.threshold", self.curriculum.threshold),
@@ -2475,7 +2488,7 @@ pub const CHAIN_FROM_ROUTE_TASK: [&str; 1] = ["obs"];
 /// ledger's wall-grant rule and the aimless score. `max_steps` and `no_progress_steps`: the room's step budget and its
 /// quiet-step cutoff, as the episode had them. `one_room`: a fresh observation (history reset) on every room entry.
 /// The rest stays the family's own and is never read by a chain: `rooms` (only a reward track's), `success`,
-/// `endings`, `drops_left_narrow`, `drops_left_bag`, `drops_left_far`, `drops_left_price`, `no_damage_steps` (the chain has its own stall rule), `start_states`,
+/// `endings`, `drops_left_narrow`, `drops_left_bag`, `drops_left_far`, `drops_left_price`, `no_damage_steps`, `no_damage_frames` (the chain has its own stall rule), `start_states`,
 /// `state_routes`, `route`, `ram_randomization`, `curriculum`, `harvested_*`, `demos`, `warm_start`, `notes`.
 pub const TRAINED_FROM_ROUTE_TASK: [&str; 7] =
     ["obs", "items", "clips", "reward", "max_steps", "no_progress_steps", "one_room"];

@@ -14,6 +14,7 @@ pub mod explore;
 pub mod fight;
 pub mod heart_value;
 pub mod kept;
+pub mod left_packs;
 pub mod objective;
 pub mod observation;
 pub mod reward_track;

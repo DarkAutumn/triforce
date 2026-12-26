@@ -564,14 +564,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             None
         };
         let critic = GameplayCritic::for_config(&config)?;
-        let end_conditions = EndConditions::new(
-            &config.rooms,
-            &config.success,
-            config.one_room,
-            config.no_progress_steps.map(|n| n as u32),
-            config.no_damage_steps.map(|n| n as u32),
-            config.max_steps as u32,
-        );
+        let end_conditions = EndConditions::for_config(&config);
         Ok(SpecialistEnv {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)

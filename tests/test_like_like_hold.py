@@ -72,7 +72,7 @@ def test_no_move_is_offered_in_a_hold_and_the_sword_frees_link(seed):
 def test_the_task_names_both_stall_truncations_as_hard_failures():
     task = _native.SpecialistConfig.load(task_yaml('wizzrobe@d3first')).to_dict()
     assert {ending: task['endings'].get(ending) for ending in STALLS} == dict.fromkeys(STALLS, 'hard-failure')
-    assert task['no_damage_steps'] == 200
+    assert task['no_damage_frames'] == 2400
 
 
 def test_waiting_in_a_hold_ends_as_a_paid_failure():

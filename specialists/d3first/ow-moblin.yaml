@@ -95,5 +95,5 @@ notes: 'Moblin rooms. 0x5b, 0x5c, 0x5d and 0x4d from S on the way to D2; 0x4d fr
   zero-shot 0 of 40.'
 state_routes:
 - d3first
-# 2.1.0.0: a stall fails the room after 150 quiet actions (`_generation.yaml`); 2.0.6.1's longest here was 59.
-no_damage_steps: 150
+# 2.1.0.0: a stall fails the room after 1,800 quiet frames (`_generation.yaml`); 2.0.6.1's longest here was 59 actions.
+no_damage_frames: 1800

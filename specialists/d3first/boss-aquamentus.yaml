@@ -46,7 +46,7 @@ max_steps: 400
 endings:
   no-damage: hard-failure
   max-steps: hard-failure
-no_damage_steps: 150
+no_damage_frames: 1800                  # 2.1.0.0: in frames (`_generation.yaml`), 150 decisions of 12
 warm_start: null
 notes: Kill Aquamentus, collect the heart container, then leave east into the triforce room (0x36). The objective permits
   no correct exit before the heart is collected.

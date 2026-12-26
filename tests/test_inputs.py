@@ -439,22 +439,22 @@ BARE_EFFECTIVE = {
 #   demonstrations out; was '42a511d9110a8a6e', chained '4267dbf9a990e5cd'.
 # - every row, Dec 26 (2.1.0.0's settled changes; the owner, Dec 25 and 26; `specialists/d3first/_generation.yaml` has
 #   each one's reason): no pay for range, the three reward faults put right, a stall a failure; the packs of bombs to 5 in
-#   hand within 12 tiles (`_bomb_drops.yaml`, 21 tasks); 0x31's wrap (ow-ghini), 9:0x10's push W (wizzrobe), a missed bomb 0.50
+#   hand, judged where they fell (`_bomb_drops.yaml`, 21 tasks); 0x31's wrap (ow-ghini), 9:0x10's push W (wizzrobe), a missed bomb 0.50
 #   (boss-manhandla), 0x1e's demonstrations back (ow-tektite). A chain with an older network plays as before: its rows'
 #   first column stands.
 D3FIRST_EFFECTIVE = {
-    'boss-aquamentus': '2578d0728ef31318', 'boss-digdogger': 'd3d588ebbd70b20d', 'boss-dodongo': '927300bdff7aa280',
-    'boss-gleeok': 'f89af898c03c20e3', 'boss-gohma': 'cf787fef6cf3521e', 'boss-manhandla': '663a20407021972b',
-    'd2-rope': '1f2a224de89f437b', 'darknut': 'c1b12757306746d0', 'dodongo-crossing': 'b08ea24228aac2d1',
-    'equipment-room': '8926cec47ccd9e34', 'ganon': '4a594707a19ae940', 'gibdo': 'f9a903f8b8553002',
-    'goriya': 'cafb4a05ab4f03cb', 'lanmola': '4adeefd6592fa8bc', 'like-like': 'ff8da5f08d1988e3',
-    'moldorm': '3da0cad085621997', 'ow-boulder': '792a3284df7ba74c', 'ow-ghini': 'df6ae348a9bf92df',
-    'ow-leever': '59e0b78ced4842ad', 'ow-lynel': '58750ab2bd4e5348', 'ow-moblin': 'f1f6b6c702cf67d0',
-    'ow-octorok': 'bab5daccacbbab11', 'ow-peahat': 'f5a9131ff96a59bd', 'ow-start': 'e8be56cdc4949d71',
-    'ow-tektite': '38ac7987b37685a4', 'ow-zora': 'a04351b9e009634b', 'patra': '84c3589b74e84870',
-    'pols-voice': '88434e8baeab811e', 'stalfos-keese-gel': 'be29aaa83bbfd5ad', 'trap-room': 'd934b5bcfdc00d3a',
-    'vire': 'e4b809029bd8b6a5', 'wallmaster': '62c5dd5fdd0dbf05', 'wizzrobe': 'c72b53cec0c40e9e',
-    'zol': '0e89ad9e1ccf054d',
+    'boss-aquamentus': '7476eabc343836f6', 'boss-digdogger': 'c81bc29908599013', 'boss-dodongo': '51b403f1e16764a0',
+    'boss-gleeok': '87648f6b2632fd81', 'boss-gohma': 'f5d98c5469ea3747', 'boss-manhandla': '232ad34284a6d042',
+    'd2-rope': '27c1a3904740ee52', 'darknut': 'dc2b490596dd7049', 'dodongo-crossing': 'ef15ce22baec087e',
+    'equipment-room': 'b0008a3baddbcdb9', 'ganon': '56909f4f538ffa03', 'gibdo': '4cad5c973ece5ac0',
+    'goriya': 'f51e9c54c7713574', 'lanmola': '12e6d71f09fcf9c6', 'like-like': '95cf1c105fd953f2',
+    'moldorm': '4384b25b3afc1fb6', 'ow-boulder': '71a800189652572b', 'ow-ghini': '67e79434b5e78862',
+    'ow-leever': '0fcbf33667dea3f9', 'ow-lynel': 'cdb42e38b5bb5953', 'ow-moblin': 'f19c8a9fe0397fdd',
+    'ow-octorok': '67d8980a46563bea', 'ow-peahat': '1666663777ab54ce', 'ow-start': '9f0b1ab728d506d2',
+    'ow-tektite': '0bf97f08ac0ead2c', 'ow-zora': 'e4b55904559d645c', 'patra': '934910cefc95f37b',
+    'pols-voice': 'e33046060a95adfb', 'stalfos-keese-gel': 'f7281301fec47130', 'trap-room': '5d40d96c7b1aa789',
+    'vire': 'd60731f9da347298', 'wallmaster': 'c808625f8d6dcf67', 'wizzrobe': '7f88ec8b63388d1c',
+    'zol': 'ecf833dc5f452af9',
 }
 D3FIRST_CHAIN = {
     'boss-aquamentus': ('05715f7ac0a0bf8b', '099069174a1281ac'),
@@ -496,6 +496,8 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     require_rom()
     tasks = sorted(p.stem for p in task_files(ROOT / 'specialists' / 'd3first'))
     assert tasks == sorted(GENERATION) == sorted(SpecialistConfig.names())
+    crossed = {'boss-aquamentus', 'boss-digdogger', 'boss-gohma', 'dodongo-crossing', 'equipment-room', 'ganon', 'lanmola',
+               'moldorm', 'pols-voice'}
     for family in GENERATION:
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
         assert config.name == family
@@ -509,10 +511,11 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         # 2.0.5.1 (the owner, Dec 15): the split swing pays 0.6 V for one side and 2.0 V for both in every task
         # (`_generation.yaml`; 2.0.5.0 trained at the unwritten default, 0.85 V and 1.7 V).
         assert (config.reward.split_one_side, config.reward.split_both) == (0.6, 2.0), family
-        # 2.1.0.0 (the owner, Dec 26): a stall is a failure in every task, never cut short as a truncation again.
+        # 2.1.0.0 (the owner, Dec 26): a stall is a failure in every task but the Wallmasters', by the console's frames.
         task = config.to_dict()
-        assert task['endings']['no-damage'] == task['endings']['max-steps'] == 'hard-failure', family
-        assert task['no_damage_steps'] <= 300, family
+        stall = (task['endings'].get('no-damage'), task['endings'].get('max-steps'), task.get('no_damage_frames'))
+        cutoff = 1800 if family.startswith('ow-') or family in crossed else 1440 if family == 'boss-gleeok' else 2400
+        assert stall == ((None,) * 3 if family == 'wallmaster' else ('hard-failure', 'hard-failure', cutoff)), family
         # 2.1.0.0, no pay for range (the owner, Dec 25): a shot's hit pays the blade's 0.25, and nothing pays distance.
         reward = task['reward']
         assert reward['beam_hit_reward'] == 0.25 and not any(
@@ -572,8 +575,8 @@ def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_k
     `help_count` streak only where a room states its own drop cycle (darknut's 3:0x5b from S, 0 or 1, as before).
     Manhandla's and Dodongo's tasks end an exit that leaves their bombs lying (`drops-left`), point at the drops, and
     arm the bomb drop in training (0.75 and 0.5 of the resets). 2.1.0.0 (the owner, Dec 25): every other task whose rooms
-    dropped bombs in 2.0.6.1's 5,000 games has the narrowed ending, to 5 of his own bombs and 12 tiles away,
-    and 3 at 6 or farther (`_bomb_drops.yaml`)."""
+    dropped bombs in 2.0.6.1's 5,000 games has the narrowed ending, to 5 of his own bombs where it fell within
+    16 tiles, and 3 at 6 or farther (`_bomb_drops.yaml`)."""
     bosses = {'boss-manhandla', 'boss-dodongo'}
     none_fell = {'boss-gohma', 'dodongo-crossing', 'equipment-room', 'ganon', 'lanmola', 'ow-boulder', 'ow-ghini',
                  'ow-leever', 'ow-peahat', 'ow-start', 'pols-voice'}
@@ -588,7 +591,7 @@ def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_k
         assert ('drops-left' in task['endings']) == (family not in none_fell), family
         rule = (task.get('drops_left_narrow'), task.get('drops_left_bag'), task.get('drops_left_far'),
                 task.get('drops_left_price'))
-        assert rule == ((None,) * 4 if family in bosses | none_fell else (True, 5, 12, 3.0)), family
+        assert rule == ((None,) * 4 if family in bosses | none_fell else (True, 5, 16, 3.0)), family
     darknut = load_specialist(str(folder / 'darknut.yaml')).to_dict()['ram_randomization']
     assert {k: list(v) for k, v in darknut['room_kill_cycle'].items()} == {'(3, 0x5b, S)': [0, 1]}
     for family, share in (('boss-manhandla', 0.75), ('boss-dodongo', 0.5)):

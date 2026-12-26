@@ -109,5 +109,5 @@ notes: 'Overworld route rooms whose main threat is the single Zora and its fireb
   heart`: 15 containers; the left one is a potion and leaves no container: `missed`), out, E.'
 state_routes:
 - d3first
-# 2.1.0.0: a stall fails the room after 150 quiet actions (`_generation.yaml`); 2.0.6.1's longest here was 111.
-no_damage_steps: 150
+# 2.1.0.0: a stall fails the room after 1,800 quiet frames (`_generation.yaml`); 2.0.6.1's longest here was 111 actions.
+no_damage_frames: 1800

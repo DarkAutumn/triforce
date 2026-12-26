@@ -4088,15 +4088,47 @@ fn a_pack_left_fails_the_room_to_5_in_hand_costs_3_at_6_and_nothing_at_7() {
     }
 }
 
-/// `drops_left_far` (the owner, Dec 25: one from a shot across the room may lie): a pack whose walk is longer costs the
-/// price to 6 in hand and never fails the room; one of just that walk still does.
-#[test]
-fn a_pack_across_the_room_costs_the_price_and_fails_nothing() {
-    let across = pack(&Ram::new().with(Var::BombMax, 8), PACK_FAR, 0xFF);
-    let walk = pack_distance(&across, 4).unwrap();
+/// The narrowed rule to 5 in hand, 3 off at 6, a walk of `far` tiles at the most.
+fn owed_config(far: Option<i32>) -> SpecialistConfig {
     let mut config = drops_config(true, true);
     config.drops_left_bag = 5;
     config.drops_left_price = 3.0;
+    config.drops_left_far = far;
+    config
+}
+
+/// `states` one after another (his own bombs with each), then out E: the last step's score.
+fn walked_out(config: &SpecialistConfig, states: &[(Ram, i32)]) -> env::rewards::Scored {
+    let mut critic = GameplayCritic::for_config(config).unwrap();
+    let mut ends = EndConditions::for_config(config);
+    let held = |(ram, own): &(Ram, i32)| ram.with(Var::Bombs, *own as u8);
+    let out = (held(states.last().unwrap()).room(EAST), states.last().unwrap().1);
+    let mut scored = None;
+    for (i, before) in states.iter().enumerate() {
+        let after = states.get(i + 1).unwrap_or(&out);
+        let change = step(&held(before), &held(after), "MOVE E 8");
+        let (prev_objective, objective) = (bag_objective(before.1), bag_objective(after.1));
+        let c = Critique {
+            change: &change,
+            map: &MAP,
+            prev_objective: &prev_objective,
+            objective: &objective,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        let at = i as u64 + 1;
+        scored = Some(score_step(config, &mut critic, &mut ends, &c, 1.0, at, &change.state, &HeartContext::default()).unwrap());
+    }
+    scored.unwrap()
+}
+
+/// `drops_left_far` (the owner, Dec 25: one from a shot across the room may lie): a pack that fell farther off costs the
+/// price to 6 in hand and never fails the room; one of just that walk still does.
+#[test]
+fn a_pack_that_fell_across_the_room_costs_the_price_and_fails_nothing() {
+    let across = pack(&Ram::new().with(Var::BombMax, 8), PACK_FAR, 0xFF);
+    let walk = pack_distance(&across, 4).unwrap();
     for (far, own, ends, price) in [
         (walk - 1, 0, false, Some(-3.0)),
         (walk - 1, 5, false, Some(-3.0)),
@@ -4104,13 +4136,54 @@ fn a_pack_across_the_room_costs_the_price_and_fails_nothing() {
         (walk - 1, 7, false, None),
         (walk, 5, true, None),
     ] {
-        config.drops_left_far = Some(far);
-        let before = across.with(Var::Bombs, own as u8);
-        let scored = drops_scored(&config, &before, &before.room(EAST), own);
+        let scored = walked_out(&owed_config(Some(far)), &[(across.clone(), own)]);
         let want = if ends { env::end_conditions::DROPS_LEFT } else { EXIT_CORRECT };
         assert_eq!(scored.ending.as_deref(), Some(want), "{own} in hand, {walk} tiles, limit {far}");
         assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{own} in hand, limit {far}");
     }
+}
+
+/// A pack is judged where it fell: waited out at the door, or walked away from, it is owed as it was; taken, early or
+/// late or on the way out, it is not; a second one is owed for itself.
+#[test]
+fn a_pack_is_judged_where_it_fell_not_at_the_door() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let lies = |ticks| pack(&room, PACK_NEAR, ticks);
+    let away = |ram: &Ram| ram.with(Var::LinkX, 224).with(Var::LinkY, 141);
+    let near = pack_distance(&lies(0xFF), 1).unwrap();
+    let from_the_door = pack_distance(&away(&lies(0xFF)), 1).unwrap();
+    assert!(near < from_the_door, "{near} {from_the_door}");
+    let config = owed_config(Some(near));
+    let left = Some(env::end_conditions::DROPS_LEFT);
+    let won = Some(EXIT_CORRECT);
+    for (case, states, ending, price) in [
+        ("waited out", vec![(lies(0xFF), 1), (lies(20), 1), (room.clone(), 1)], left, None),
+        ("waited out at 6", vec![(lies(0xFF), 6), (room.clone(), 6)], won, Some(-3.0)),
+        ("walked away from", vec![(lies(0xFF), 1), (away(&lies(0xC0)), 1)], left, None),
+        ("fell while he stood at the door", vec![(away(&room), 1), (away(&lies(0xFF)), 1)], won, Some(-3.0)),
+        ("taken", vec![(lies(0xFF), 1), (room.clone(), 5)], won, None),
+        ("taken in its last ticks", vec![(lies(0xFF), 1), (lies(2), 1), (room.clone(), 5)], won, None),
+        ("one gone, one taken", vec![(lies(0xFF), 1), (room.clone(), 1), (lies(0xFF), 1), (room.clone(), 5)], left, None),
+        ("one gone, then the bag past the limit",
+            vec![(lies(0xFF), 3), (room.clone(), 3), (lies(0xFF), 3), (room.clone(), 7)], won, None),
+        ("a longer life in the same slot is another pack", vec![(lies(40), 1), (lies(0xFF), 5), (room.clone(), 5)], left, None),
+    ] {
+        let scored = walked_out(&config, &states);
+        assert_eq!(scored.ending.as_deref(), ending, "{case}");
+        assert_eq!(scored.rewards.get("penalty-left-bombs").map(|o| o.value), price, "{case}");
+    }
+}
+
+/// What he can't reach as it falls is owed from the moment he can.
+#[test]
+fn a_pack_shut_in_is_owed_once_the_way_is_open() {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let (open, shut) = (pack(&room, PACK_FAR, 0xFF), pack(&water_wall(&room), PACK_FAR, 0xFF));
+    let config = owed_config(None);
+    let gone = |ram: &Ram| (ram.clone(), 1);
+    assert_eq!(walked_out(&config, &[(shut.clone(), 1), gone(&room)]).ending.as_deref(), Some(EXIT_CORRECT));
+    let opened = walked_out(&config, &[(shut, 1), (open, 1), gone(&room)]);
+    assert_eq!(opened.ending.as_deref(), Some(env::end_conditions::DROPS_LEFT));
 }
 
 /// Under `drops_left_price` a task's `left_drop_penalty` (the Wizzrobes') is for hearts and fairies alone: a pack

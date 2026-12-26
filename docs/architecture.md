@@ -1859,7 +1859,7 @@ The executor does not replace the user's frame callback, change inputs/timing, o
 
 `reward.decay_beyond_health` (default off, absent from the JSON then; `env::fight`, docs/wand-swing-study.md 6.4) has
 every combat reward of a room decay by the health taken beyond what the first monster of each object slot came in with,
-not by the hits made. Parries then decay on their own count, as with `block_own_decay`.
+not by the hits made; what splits off a Vire or a Zol adds its own. Parries then decay on their own count, as with `block_own_decay`.
 
 `reward.quiet_enemy_penalty` (nonnegative, default 0) adds that cost per action after the shared quiet tail exceeds
 the existing room-stall grace, only while living targetable enemies remain. `critique_gameplay` requires the
@@ -2197,8 +2197,8 @@ existing nonbootstrapping behavior. Runner uses the per-visit tail for
 `stuck` instead of the flat room budget, retaining the global run cap; it resets on every room exit.
 Nearby-item shaping and the measured cutoff remain disabled in promoted configs until their experiments.
 
-`no_damage_steps` (positive or null, **default 600**) ends an episode `no-damage` after that many actions in one
-room without damage dealt (an observed enemy hit, on the step it lands) or taken: a soft-failure truncation with
+`no_damage_steps` (positive or null, **default 600**) ends an episode `no-damage` after that many actions, and
+`no_damage_frames` (default off) after that many console frames, in one room without damage dealt (an observed enemy hit, on the step it lands) or taken: a soft-failure truncation with
 `bootstrap_truncation=True`, like `no-room-progress`, so attack loops that never connect stop without a penalty.
 It is checked after the other conditions and coexists with the legacy timeout (50 still non-hitting steps →
 `stuck`). Chains use the same counter: `RoomRecord.no_damage_max` is each visit's longest such stretch, and
@@ -2209,23 +2209,24 @@ at 2N. `eval-chain` leaves it off.
 A training config may name a truncation (`max-steps`, `no-damage`, `no-room-progress`) in `endings:`, and only as a
 failure (`hard-failure` or `soft-failure`; anything else is refused): the episode then *terminates* as that failure,
 with the terminal failure penalty and no bootstrap (round 34: a boss that waits out the budget is not paid for
-surviving). 2.1.0.0's `d3first` tasks end `no-damage` and `max-steps` so, `no_damage_steps` 200 (150 on the overworld and
-in the rooms only crossed, 300 for the Wallmasters, 120 at Gleeok). Chains and evaluation classify as before.
+surviving). 2.1.0.0's `d3first` tasks but the Wallmasters' end `no-damage` and `max-steps` so, `no_damage_frames` 2,400
+(1,800 on the overworld and in the rooms only crossed, 1,440 at Gleeok). Chains and evaluation classify as before.
 A task may also name `drops-left` (round 43, Manhandla's and Dodongo's d3first tasks; only as a failure): a correct
 exit that leaves wanted bombs lying in the room (`objective::bombs_left_behind`: Link's own bombs below the bag's
 size, the drop not about to vanish) ends the episode as that failure, with no exit reward (`rewards::score_step`, the
 critic). Leaving a carrier alive where the route step says `carriers: fight` ends it `carrier-left` (a soft failure;
 `zelda::objectives::Objective::carriers_first`). Neither is a chain's: a chain goes on along the route.
 `drops_left_narrow: true` beside it (Dec 25, off by default and absent from the task's JSON while off; refused without
-`drops-left` named) narrows that ending (`objective::bombs_left_in_reach`, `~/zelda/research/reward-hunt/DROPS.md` §6):
-in the state the exit step starts from, only a pack Link can walk to from where he stands by the target rule's own
-reach test (`objective::walk_distance`), with ticks for that walk and a margin (ticks × 2 ≥ tiles × 6 + 30 frames),
-while his own bombs are 4 or fewer, or `drops_left_bag: N` or fewer where the task says so. Live monsters are not read.
+`drops-left` named) narrows that ending to the packs Link owed a walk to (`env::left_packs`,
+`~/zelda/research/reward-hunt/DROPS.md` §6). A pack is judged where it falls: it is owed from the first decision at which he
+can walk to it by the target rule's own reach test (`objective::walk_distance`) with ticks for that walk and a margin
+(ticks × 2 ≥ tiles × 6 + 30 frames), and until he takes it, also once it has gone by itself. The ending fires while his own
+bombs are 4 or fewer as he leaves, or `drops_left_bag: N` or fewer where the task says so. Live monsters are not read.
 A per-task overlay turns it on in one file: `{"endings": {"drops-left": "soft-failure"}, "drops_left_narrow": true}`.
-`drops_left_far: N` leaves out a pack whose walk is longer than N tiles. `drops_left_price` beside it (0: off) is
-`penalty-left-bombs`, outside the step's clamp, per pack in reach the ending lets by so: with one bomb more in hand than it
-takes, or beyond `drops_left_far`. 2.1.0.0's `d3first` tasks (`specialists/d3first/_bomb_drops.yaml`): the ending to 5 in hand
-and 12 tiles, 3 at 6 or farther away, nothing from 7 on.
+`drops_left_far: N` leaves out a pack that was more than N tiles' walk away when it came to be owed. `drops_left_price` beside
+it (0: off) is `penalty-left-bombs`, outside the step's clamp, per owed pack the ending lets by so: with one bomb more in hand
+than it takes, or beyond `drops_left_far`. 2.1.0.0's `d3first` tasks (`specialists/d3first/_bomb_drops.yaml`): the ending to 5
+in hand and 16 tiles, 3 at 6 or farther away, nothing from 7 on.
 A task may name `whirlwind-missed` the same way (2.0.5.1, ow-zora's d3first task, its two dock warps; only as a
 failure): the step on which the room's whirlwind has left the screen without Link (`zelda::whirlwind::missed`: summoned
 this visit, no whirlwind object left, Link not carried; `rewards::whirlwind_missed`) ends the episode as that failure,

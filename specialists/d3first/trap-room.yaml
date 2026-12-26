@@ -13,7 +13,7 @@ clips: {enabled: true, off_share: 0}     # 2.0.1.0 trains clips on only (the own
 # gives the rest of the family its share back (2.0.0.15's trap-room network crossed all 1,428 of its successful chain
 # visits with at most 23 actions in a row without damage).
 endings: {no-damage: hard-failure, max-steps: hard-failure}
-no_damage_steps: 200
+no_damage_frames: 2400                  # 2.1.0.0: in frames (`_generation.yaml`), 200 actions of 12
 # 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
 # taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
 # with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.

@@ -117,62 +117,8 @@ pub fn bombs_left_behind(state: &GameView, own_bombs: i32) -> usize {
 }
 
 /// [`bombs_left_behind`]'s packs.
-fn packs_left(state: &GameView, own_bombs: i32) -> impl Iterator<Item = &zelda::game::Item> {
+pub(crate) fn packs_left(state: &GameView, own_bombs: i32) -> impl Iterator<Item = &zelda::game::Item> {
     state.items.iter().filter(move |it| it.id == item::BOMBS && it.timer >= 16 && wanted_drop(state, own_bombs, it.id))
-}
-
-/// `drops_left_narrow` (the narrowed `drops-left`, DROPS.md §6 "The narrowest condition that is not blunt"): the most
-/// of his own bombs Link may hold for a pack left behind to count unless the task names another number
-/// (`drops_left_bag`), so that all four of it fit in the bag.
-pub const NARROW_BAG: i32 = 4;
-/// `drops_left_narrow`: the frames a pack must have left beyond Link's walk to it.
-pub const NARROW_MARGIN_FRAMES: f64 = 30.0;
-/// The frames a dropped item's lifetime tick lasts (`ITEM_TIMER` counts down every other frame).
-pub const FRAMES_PER_ITEM_TICK: f64 = 2.0;
-
-/// The narrowed form of [`bombs_left_behind`] (a task's `drops_left_narrow: true`): of its packs, those Link can walk
-/// to from where he stands by the target rule's own reach test ([`walk_distance`]), with ticks enough for that walk
-/// and a margin (ticks × [`FRAMES_PER_ITEM_TICK`] ≥ distance × `zelda::aimless::FRAMES_PER_TILE` +
-/// [`NARROW_MARGIN_FRAMES`]), as those walks in tiles. Live monsters are not read, nor how many bombs he holds beyond
-/// the bag's room for one: [`NarrowDrops`] does.
-pub fn bombs_left_in_reach(state: &GameView, objective: &Objective) -> impl Iterator<Item = i32> {
-    packs_left(state, objective.own_bombs).filter_map(move |it| {
-        let tiles: Vec<Target> = it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile).collect();
-        walk_distance(state, objective, &tiles).filter(|&d| {
-            f64::from(it.timer) * FRAMES_PER_ITEM_TICK
-                >= f64::from(d) * zelda::aimless::FRAMES_PER_TILE + NARROW_MARGIN_FRAMES
-        })
-    })
-}
-
-/// A task's narrowed `drops-left` ([`crate::config::SpecialistConfig::narrow_drops`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NarrowDrops {
-    /// `drops_left_bag`: the most of his own bombs Link holds for a pack left in reach to end the episode.
-    pub bag: i32,
-    /// `drops_left_far`: the longest walk to such a pack, in tiles; None: any he has the ticks for.
-    pub far: Option<i32>,
-}
-
-impl NarrowDrops {
-    /// Whether leaving `state`'s room ends the episode.
-    pub fn ends(self, state: &GameView, objective: &Objective) -> bool {
-        objective.own_bombs <= self.bag && bombs_left_in_reach(state, objective).any(|d| !self.beyond(d))
-    }
-
-    /// The packs `drops_left_price` charges for as Link leaves: at one bomb more than the bag every one in reach, below
-    /// that those beyond `far`.
-    pub fn priced(self, state: &GameView, objective: &Objective) -> usize {
-        if objective.own_bombs > self.bag + 1 {
-            return 0;
-        }
-        let all = objective.own_bombs > self.bag;
-        bombs_left_in_reach(state, objective).filter(|&d| all || self.beyond(d)).count()
-    }
-
-    fn beyond(self, walk: i32) -> bool {
-        self.far.is_some_and(|far| walk > far)
-    }
 }
 
 /// Whether the wanted drops come first for `objective`: the family's `reward.drops_first` (round 25) or the route

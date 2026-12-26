@@ -62,6 +62,8 @@ demos:
   files: [mined-1_45w.npz, mined-7_0dw.npz]
   groups: [1_45w, 7_0dw]
   coeff: 0.05
-# 2.1.0.0: a stall fails the room after 300 quiet actions here, not 200 (`_generation.yaml`): at 7x0d Link waits for the
-# hands. Of 2.0.6.1's 9,470 good visits 3 stood longer, 6 to 17 times the median visit (110, 204 and 299 seconds).
-no_damage_steps: 300
+# 2.1.0.0: no stall failure here, the cutoff of 600 quiet actions as it was, a truncation (`_generation.yaml` has the other
+# tasks'): in the one trial from scratch with a stall a failure (2.0.3.0's gen3-wallprobe, above) the network killed 0.3
+# Wallmasters a visit and walked back out W in 14 of 40. They come out only where Link waits for them.
+endings: {no-damage: null, max-steps: null}
+no_damage_frames: null

@@ -29,5 +29,5 @@ demos:
   files: [mined-2_3es.npz]
   groups: [2_3es]
   coeff: 0.05
-# 2.1.0.0: a stall fails the room after 150 quiet actions (`_generation.yaml`); 2.0.6.1's longest here was 79.
-no_damage_steps: 150
+# 2.1.0.0: a stall fails the room after 1,800 quiet frames (`_generation.yaml`); 2.0.6.1's longest here was 79 actions.
+no_damage_frames: 1800

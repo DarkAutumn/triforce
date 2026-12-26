@@ -37,5 +37,5 @@ demos:
     mined-0_0fc.npz, mined-0_2fs.npz, mined-0_2fcave.npz, mined-0_2fc.npz]
   groups: [0_77start, 0_77cave, 0_77c, 0_0fs, 0_0fcave, 0_0fc, 0_2fs, 0_2fcave, 0_2fc]
   coeff: 0.05
-# 2.1.0.0: a stall fails the room after 150 quiet actions (`_generation.yaml`); 2.0.6.1's longest here was 26.
-no_damage_steps: 150
+# 2.1.0.0: a stall fails the room after 1,800 quiet frames (`_generation.yaml`); 2.0.6.1's longest here was 26 actions.
+no_damage_frames: 1800

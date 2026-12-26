@@ -12,7 +12,7 @@ use crate::rewards::{
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use crate::fight::Fights;
-use crate::objective::NarrowDrops;
+use crate::left_packs::LeftPacks;
 use crate::swing_pay::{SwingPay, sword_units};
 use std::collections::{HashMap, HashSet};
 use zelda::enums::{ActionKind, AnimationKind, AnimationState, Direction, MapLocation, enemy};
@@ -335,7 +335,7 @@ pub struct GameplayCritic {
     /// `reward.left_drop_penalty`: `penalty-left-drop` per wanted drop left on the floor (positive magnitude; 0 off).
     pub left_drop_penalty: f64,
     /// `drops_left_price`: `penalty-left-bombs` per pack in reach left that the `drops-left` ending just lets by
-    /// ([`NarrowDrops::priced`]; positive magnitude; 0 off).
+    /// ([`LeftPacks::priced`]; positive magnitude; 0 off).
     pub drops_left_price: f64,
     /// `reward.weapon_bomb_miss`: what a bomb that hurt nothing costs in a `bomb_weapon` room, beside
     /// `penalty-bomb-used` (positive magnitude; 0 off): [`GameplayCritic::critique_wasted_bomb`].
@@ -356,9 +356,8 @@ pub struct GameplayCritic {
     /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
-    /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] counts only the packs Link could walk to
-    /// ([`crate::objective::bombs_left_in_reach`]) while he holds few enough of his own bombs.
-    pub narrow_drops: Option<NarrowDrops>,
+    /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] goes by the packs he owed a walk to.
+    pub left_packs: Option<LeftPacks>,
     /// `reward.keep_fairy` (2.0.4.0, W6): a kill that throws the 16th-kill fairy away pays no hit reward
     /// ([`GameplayCritic::withheld`]), and taking a fairy pays `reward-gained-fairy`
     /// ([`GameplayCritic::critique_fairy`]).
@@ -444,7 +443,7 @@ impl GameplayCritic {
             bomb_catch_min: 0,
             neutral_retreat: true,
             drops_left_ends: false,
-            narrow_drops: None,
+            left_packs: None,
             keep_fairy: false,
             cellar_keese: false,
             correct_locations: HashSet::new(),
@@ -504,7 +503,7 @@ impl GameplayCritic {
         critic.key_waste = config.reward.key_waste;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
-        critic.narrow_drops = config.narrow_drops();
+        critic.left_packs = config.narrow_drops().map(LeftPacks::new);
         critic.keep_fairy = config.reward.keep_fairy;
         critic.cellar_keese = config.reward.cellar_keese;
         critic.split_one_side = config.reward.split_one_side;
@@ -523,6 +522,9 @@ impl GameplayCritic {
         self.room_combat_counts.clear();
         if let Some(fights) = &mut self.fights {
             fights.clear();
+        }
+        if let Some(left) = &mut self.left_packs {
+            left.clear();
         }
         self.room_steps = 0;
         self.stunned_enemies.clear();
@@ -583,6 +585,18 @@ impl GameplayCritic {
         if excess <= 0 { 1.0 } else { COMBAT_DECAY_RATE.powi(excess) }
     }
 
+    /// The step, already critiqued, leaves its room with wanted bombs behind, by the task's `drops-left`: any lying in the
+    /// state before it ([`crate::objective::bombs_left_behind`]), or narrowed the packs he owed a walk to
+    /// ([`LeftPacks::ends`]).
+    pub fn leaves_bombs(&self, c: &Critique) -> bool {
+        let before = &c.change.previous;
+        before.full_location() != c.change.state.full_location()
+            && match &self.left_packs {
+                Some(left) => left.ends(),
+                None => crate::objective::bombs_left_behind(before, c.prev_objective.own_bombs) > 0,
+            }
+    }
+
     /// Adds this step's gameplay rewards (`critique_gameplay`).
     pub fn critique(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
@@ -593,6 +607,9 @@ impl GameplayCritic {
         if let Some(fights) = &mut self.fights {
             self.hit = sword_units(&change.previous);
             fights.see(&change.previous);
+        }
+        if let Some(left) = &mut self.left_packs {
+            left.step(change, c.prev_objective);
         }
         self.critique_swing(c, rewards);
         self.critique_attack(c, rewards);
@@ -1569,8 +1586,8 @@ impl GameplayCritic {
                 rewards.add(Outcome::penalty("penalty-left-drop", -self.left_drop_penalty * left as f64));
             }
         }
-        if let Some(narrow) = self.narrow_drops.filter(|_| bombs_apart) {
-            let left = narrow.priced(&change.previous, c.prev_objective);
+        if let Some(packs) = self.left_packs.as_ref().filter(|_| bombs_apart) {
+            let left = packs.priced();
             if left > 0 {
                 let price = self.drops_left_price * left as f64;
                 rewards.add(Outcome { name: PENALTY_LEFT_BOMBS, value: -price, count: left as u32 });
@@ -1578,7 +1595,7 @@ impl GameplayCritic {
         }
         // Round 43: leaving a carrier alive where the step's carriers come first pays no exit (`carrier-left`), nor
         // leaving wanted bombs lying where the task ends that (`drops-left`).
-        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c, self.narrow_drops);
+        let left_behind = self.drops_left_ends && self.leaves_bombs(c);
         if exit_taken_is_correct(c.map, change, c.prev_objective, curr)
             && !c.prev_objective.carriers_first()
             && !left_behind
