@@ -539,10 +539,10 @@ impl Ppu {
         ppu
     }
 
-    /// Return the current frame number.
     /// Master clocks in a dot: [`Ppu::clock_divider`], which never changes (`MachineState::validate`).
     pub(crate) const DIVIDER: u32 = cycle::DIVIDER_NTSC as u32;
 
+    /// Return the current frame number.
     #[inline(always)]
     #[must_use]
     pub const fn frame_number(&self) -> u32 {
@@ -2086,6 +2086,61 @@ mod tests {
 
         bus.ppu.write_oamaddr(0x11);
         assert_eq!(bus.ppu.read_oamdata(), 0x77);
+    }
+
+    /// A console in vertical blank whose `v` is $7FFF, the last address of its 15 bits, after one
+    /// write to $2007.
+    fn vram_address_past_its_end() -> Bus {
+        let mut bus = Bus::default();
+        let mut cart = Cart::empty_sized(0x4000, 0);
+        cart.mapper = crate::mapper::Nrom::load(&mut cart).unwrap();
+        bus.load_cart(cart);
+        bus.reset(ResetKind::Hard);
+        while bus.ppu.scanline != 245 {
+            bus.ppu_clock();
+        }
+        bus.write_ctrl(0x00);
+        bus.ppu.scroll.v = 0x7FFF;
+        bus.write_data(0x00);
+        bus
+    }
+
+    #[test]
+    fn vram_address_wraps_after_7fff() {
+        assert_eq!(vram_address_past_its_end().ppu.scroll.v, 0x0000);
+    }
+
+    /// Rendering takes fine Y from `v >> 12`. A carry left in bit 15 survives the pre-render line's
+    /// copy of `t`, and every background fetch then reads 8 bytes too far into the pattern table.
+    /// Both the dot loop and the span catch-up draw the picture.
+    #[test]
+    fn background_reads_its_pattern_row_after_vram_address_wraps() {
+        const DOTS: u32 = 2 * 341 * 262;
+        for spans in [false, true] {
+            let mut bus = vram_address_past_its_end();
+            // Every tile is tile 0, whose only pixels are row 3 of its low plane.
+            bus.ppu_bus_write(0x0003, 0xFF);
+            bus.ppu_bus_write(0x3F00, 0x0F);
+            bus.ppu_bus_write(0x3F01, 0x30);
+            bus.write_mask(0x0A);
+            if spans {
+                bus.ppu_clock_to(bus.ppu.master_clock + DOTS * Ppu::DIVIDER);
+            } else {
+                for _ in 0..DOTS {
+                    bus.ppu_clock();
+                }
+            }
+            let frame = bus.frame();
+            let backdrop = frame[0];
+            for (y, row) in frame.chunks(256).enumerate() {
+                let drawn = y % 8 == 3;
+                assert!(
+                    row.iter().all(|&pixel| (pixel != backdrop) == drawn),
+                    "spans {spans}, line {y}: {:?}",
+                    &row[..8]
+                );
+            }
+        }
     }
 
     /// NTSC odd frames skip the pre-render line's last dot only while rendering is enabled

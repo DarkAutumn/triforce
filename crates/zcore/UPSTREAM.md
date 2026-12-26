@@ -21,6 +21,49 @@ The two `fix:` commits are hardware fixes suitable for upstream TetaNES; the `fc
 off by default there. Every quirk was removed again in plan step 18a (below); their history is in
 `docs/decisions.md` ("FCEUmm quirks: history").
 
+## Kept in step with TetaNES
+
+The owner, Dec 25: "I'd like matching code in tetanes and this project, more or less. Ours is trimmed down, and even
+if it doesn't matter to zelda it would be good to just not have too much code drift between parts that are still
+overlapping."
+
+**The rule: a correctness fix in a shared part goes to both,** each with its test: here, and to the fork's branch
+`bugs` (`../tetanes`, `tetanes-core/`). Compare a part with `git diff --no-index`.
+
+The shared parts, meant to behave the same dot by dot and cycle by cycle with TetaNES's `fceumm_compat` off: the CPU
+and its interrupts (`cpu.rs`, `cpu/instr.rs`), OAM and DMC DMA, the PPU's registers, scroll, I/O latch, background and
+sprites (`ppu.rs`, `ppu/`), the CPU's address decode and open bus (`bus.rs`), the APU's frame counter, length
+counters and DMC reader (`apu.rs`, `apu/`), MMC1B/C (`mapper/mmc1.rs`, `mapper/m001_sxrom.rs`) and the standard
+controllers (`input.rs`).
+
+Brought in step on Dec 25:
+
+| Difference | Fixed in |
+|---|---|
+| `v` wraps in 15 bits | both |
+| The I/O latch (`aae5fa9f`, `fa207a55`) and the palette peek at `$2007` (`6a71b4a9`) | TetaNES, from here |
+
+Known and open:
+
+| Difference | Why it waits |
+|---|---|
+| **A sample byte is taken too early here.** The DMC's timer stands behind while its buffer is empty (`Dmc::next_event`), and `Bus::sample_fetched` fills the buffer without running the timer up to that cycle first. An output cycle that ended just before the byte came then finds it, takes it and asks for the next one at once: a fetch, 3 or 4 CPU cycles, that the console makes an output cycle later. Since `4b3a71b4`. | Its fix breaks one of 2,631 replays (official game 00001409 of 2.0.6.0, whose lag frames move). It waits for the version that makes the start states anew (backlog, "The console's timing, version 2"). |
+| **Reads of `$4016` or `$4017` in consecutive cycles shift the pads each time here,** where an NES-001's shift once, as TetaNES has it now. Only a DMA's repeated reads are treated so (`Bus::handle_dma`). | Zelda has no such read of its own. It waits for the same version. |
+| **A sample enabled just before the APU's cycle block ends is fetched a cycle late, in both.** On the block's last cycle `Apu::clock_due` (`clock_lazy` there) syncs and skips the enable's countdown (`Dmc::clock_init`). Mesen counts it. Found by reading (the review of Dec 25), not measured. | It would move cycles in recorded games too, so here it waits for the same version. |
+
+The first was found with both cores side by side on an official game, every instruction compared: equal for 20,025
+frames, then this. With the fix they are equal through that whole game, 467,741,542 steps.
+
+Differences meant to stay:
+
+| Difference | Why |
+|---|---|
+| `fceumm_compat` and its FQ paths | There behind a flag, off by default; removed here (plan step 18a). |
+| The frame ends at line 241 dot 1 here, at line 240 dot 0 there | Here the NMI handler runs with its own frame's inputs; every replay and golden counts frames so. TetaNES's test snapshots count them its way. |
+| A jam opcode sets `Cpu::corrupted` here | Zelda never runs one, so `ZCore::run_frame` reports it. TetaNES goes on, which a test ROM needs. |
+| PAL and Dendy, PPU warm-up, power-on RAM settings, the other boards, sound, Zapper, turbo and four players, cheats, debugger, save files | There only: Zelda needs none (the ladder below). |
+| The lazy PPU, spans and skipped lines (`ppu/span.rs`), the APU and interrupt deadlines, DMA in one step, one function per opcode, the flat `Copy` state, Zelda's code as Rust (`units.rs`) | Here only: speed. Each gives what the plain loop gives, and tests compare them. |
+
 ## Ladder
 
 Each stage was checked with `tf ladder-diff target/ladder/s1-tetanes --backend zcore` (all 11 digest

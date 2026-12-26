@@ -171,10 +171,10 @@ impl Scroll {
     }
 
     // Increment PPUADDR v by either 1 (going across) or 32 (going down)
-    // Address wraps around
+    // v has 15 bits, so the sum wraps past $7FFF: a carry into bit 15 would reach fine Y (v >> 12)
     #[inline(always)]
     pub const fn increment(&mut self, val: u16) {
-        self.v = self.v.wrapping_add(val);
+        self.v = self.v.wrapping_add(val) & 0x7FFF;
     }
 
     // Copy Coarse X from register t and add it to PPUADDR v
@@ -278,5 +278,25 @@ impl Scroll {
         self.write_latch = false;
         self.delay_v_cycles = 0;
         self.delay_v = 0x0000;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `v` has 15 bits: $7FFF + 1 is 0, whichever step $2007 uses.
+    #[test]
+    fn increment_wraps_in_15_bits() {
+        for (from, step, to) in [
+            (0x7FFF, 1, 0x0000),
+            (0x7FE5, 32, 0x0005),
+            (0x3FFF, 1, 0x4000),
+        ] {
+            let mut scroll = Scroll::new();
+            scroll.v = from;
+            scroll.increment(step);
+            assert_eq!(scroll.v, to, "${from:04X} + {step}");
+        }
     }
 }

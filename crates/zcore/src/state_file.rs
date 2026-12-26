@@ -299,7 +299,7 @@ mod tests {
     fn invalid_states_are_refused() {
         let Some(rom) = rom() else { return };
         let base = sample(&rom);
-        let mutants: [fn(&mut MachineState); 9] = [
+        let mutants: [fn(&mut MachineState); 12] = [
             |m| m.state.ppu.vblank_scanline = 1,
             |m| m.state.apu.frame_counter.step = 9,
             |m| m.state.cpu.start_cycles = 7,
@@ -310,6 +310,10 @@ mod tests {
             |m| m.state.ppu.is_visible_scanline ^= true,
             |m| m.state.ppu.mask_min_draw_bg_cycle ^= 8,
             |m| m.state.ppu.mask_min_draw_spr_cycle ^= 8,
+            // The PPU's addresses have 15 bits: rendering would take fine Y from the 16th.
+            |m| m.state.ppu.scroll.v |= 0x8000,
+            |m| m.state.ppu.scroll.t |= 0x8000,
+            |m| m.state.ppu.scroll.delay_v |= 0x8000,
         ];
         for (i, f) in mutants.iter().enumerate() {
             let mut m = base;
