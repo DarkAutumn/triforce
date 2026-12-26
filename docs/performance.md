@@ -592,8 +592,8 @@ ms: two lanes).
 them. So the sizes to 64 agree with each other within 1e-5, all equally rough, and at 128 the same row's logits lie 3e-4
 (median) and up to 2e-3 away. With a graph for 128 rows 36 of 500 official games took another turn; the old server against
 itself, one process of 40 games against four, differs in 1 of 1,449. The old server had no such limit: a run of more than
-64 games at once before Dec 26 could meet it. `tests/test_lab_nets.py` holds every size to it. TF32 stays on for now:
-without it every near tie could fall the other way.
+64 games at once before Dec 26 could meet it. `tests/test_lab_nets.py` holds every size to it. TF32 is off since ("Full
+precision" below), so a larger batch would answer alike too.
 
 **Two batches are under way at once** (`IN_FLIGHT`): while the card computes one, the thread takes and launches the next.
 It is one stream, so one set of rows on the card and one set of graphs serve both; only the host's rows and answers are
