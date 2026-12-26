@@ -20,13 +20,13 @@ demonstration: ``DIR/mined-0_31n.npz``, in place of the walks across.
 
 **push**: games of a training set that cleared 9x10 are played by their recorded decisions through the wizzrobe task,
 the RAM checked before each, up to the first decision after the last kill with the block unpushed; kept where the whole
-trip's side is W. From there the scripted push is played as the proof that the way is open. Phase kind ``push``: two
-starts in three are that moment, the third a decision on the scripted way before the push (the corridor among them).
+trip's side is W. Phase kind ``push``: that moment, and in a third of the games whose push the script can play from there a
+decision on its way before the push (the corridor among them).
 
 **demos**: the finished corpus of a rewrite (``triforce.demo_rewrite finish``, WORK/NAME) copied to ``--out`` with both
 ways in it: ``mined-0_31n.npz`` from ``--wrap`` (a ``wrap`` build), and ``mined-9_10s.npz`` made again: each kept visit's
-own decisions to the last kill, and on while a drop he will take still lies, then the scripted trip to the stairs. A
-visit whose script is hit, touches a Bubble or does not get out is left out, and so is one whose shorter side is not W.
+own decisions to the last kill, and on while a drop he will take still lies, then the scripted trip to the stairs. Where
+the Bubbles leave the script no way the fight alone is kept, and a visit whose shorter side is E is kept whole.
 ``mined-demos.json`` says so in the two steps' rows (``taught``).
 
 **The script** plays the env's own actions, each tried and taken back first (``Env.save``, ``Env.load``): of the MOVEs the one
@@ -61,7 +61,7 @@ SPEED = 1.5                             # pixels a frame
 SLACK = 3                               # frames a decision more is worth
 NEAR = 40                               # frames: this near its goal a search takes the short steps too
 PRESS = 16                              # frames of pressing before a push block moves
-GAMES_A_START = 1.8                     # games read for a start: E the shorter side in 1 of 7, no safe way in 1 of 3
+GAMES_A_START = 1.25                    # games read for a start: in 1 of 7 E is the shorter side
 EXPANSIONS = 1200                       # states a search looks on from
 WRAP_FAMILY, WRAP_DOOR, WRAP_ROWS = 'ow-ghini', '0_31n', (0x75, 0x7D, 0x85, 0x8D, 0x95, 0x9D)
 OPEN_X = 0x20                           # 0x31: the trees begin a tile E of Link here, the way S is open
@@ -427,10 +427,13 @@ def _push(task: tuple) -> dict:
             raise Off('W is not the shorter trip')
         moment, begun = env.snapshot(), int(env.snapshot().total_frames)
         way, saved = Way(env, obs), env.save()
-        push_west(way)
-        row['frames'] = int(env.snapshot().total_frames) - begun
         where, point, spot = 'clear', moment, at(ram)
-        if corridor:            # the same script again, up to a drawn decision before the push
+        try:
+            push_west(way)
+            row['frames'] = int(env.snapshot().total_frames) - begun
+        except Off as why:      # a Bubble in the way: a start all the same
+            row['script'] = str(why)
+        if corridor and 'frames' in row:        # the same script again, up to a drawn decision before the push
             env.load(saved)
             before = []
             for _, text in way.rows:
@@ -442,7 +445,7 @@ def _push(task: tuple) -> dict:
                 where, (point, spot) = 'way', random.Random(f'{draw}:{seed}').choice(before)
         write_start(Path(out) / PUSH_FAMILY, f'{ROUTE}_{PUSH_DOOR}_0~phase-push-{where}-{seed}v{index}', PUSH_DOOR, 'push', point,
                     entry, {'replay': path.name, 'seed': seed, 'visit': index, 'decision': k, 'where': where, 'link': spot,
-                            'trips': trips},
+                            'trips': trips, 'script': row.get('script', 'out')},
                     f'9x10 after its last kill, the block unpushed (scripts/taught_ways.py push): game {seed}, its arrival '
                     f'reset exactly and its {k} recorded decisions replayed, the RAM checked before each'
                     + (', then scripted moves toward the corridor' if where == 'way' else ''))
@@ -469,9 +472,9 @@ def push(args) -> int:
     work = work[:int(args.starts * GAMES_A_START)][part::parts]
     done = pooled(_push, [(*w, args.out, args.seed, i % 3 == 2) for i, w in enumerate(work)], args.jobs, 'games')
     written = [r for r in done if 'written' in r]
-    frames = [r['frames'] for r in written]
+    frames = [r['frames'] for r in written if 'frames' in r]
     return report(args.out, 'push.json', {
-        'games': len(work), 'written': len(written), 'where': dict(collections.Counter(r['where'] for r in written)),
+        'games': len(work), 'written': len(written), 'where': dict(collections.Counter(r['where'] for r in written)), 'pushed_by_script': len(frames),
         'mean_frames': sum(frames) / max(1, len(frames))}, done)
 
 
@@ -496,23 +499,26 @@ def _push_demo(task: tuple) -> dict:
             env, obs = V.reset_visit(row, ROUTE, link, True, replay['timing'])
         way = Way(env, obs)
         for action in actions:
-            if cleared(env.state.ram) and not wanted_drop(env):
+            if (cleared(env.state.ram) and not wanted_drop(env)) or (env.state.ram[ALL_DEAD] and moved(env.state.ram)):
                 break
-            if env.state.ram[ALL_DEAD] and env.state.ram[BLOCK_STATE]:
-                raise Off('pushed while a drop still lay')
             way.play(D.text_of(tuple(int(a) for a in action)))
             if way.ended:
                 raise Off('over before a scripted push')
-        trips = Block(env.state.ram).trips()
-        if not trips:
-            raise Off('no way to the block')
-        out['side'] = min(trips, key=trips.get)
-        if out['side'] != 'W':
-            raise Off('W is not the shorter trip')
-        kill, begun = len(way.rows), int(env.snapshot().total_frames)
-        push_west(way)
-        return {**out, 'rows': way.rows, 'fight': kill, 'push_frames': int(env.snapshot().total_frames) - begun,
-                'frames': int(env.snapshot().total_frames)}
+        fight = list(way.rows)
+        trips = {} if moved(env.state.ram) else Block(env.state.ram).trips()
+        if trips and min(trips, key=trips.get) != 'W':
+            for action in actions[len(fight):]:             # deep in the C: his own push E is the shorter trip
+                way.play(D.text_of(tuple(int(a) for a in action)))
+            return {**out, 'rows': way.rows, 'kept': 'whole, E the shorter side'}
+        begun = int(env.snapshot().total_frames)
+        try:
+            if not trips:
+                raise Off('pushed already')
+            push_west(way)
+        except Off:
+            return {**out, 'rows': fight, 'kept': 'the fight alone'}
+        return {**out, 'rows': way.rows, 'kept': 'the fight and the scripted push',
+                'push_frames': int(env.snapshot().total_frames) - begun}
     except (Off, V.Dropped) as why:
         return {**out, 'dropped': str(why)}
 
@@ -553,6 +559,7 @@ def demos(args) -> int:
     frames = [r['push_frames'] for r in done if 'push_frames' in r]
     return report(args.out, 'taught-ways.json', {
         'corpus': str(folder / D.CORPUS), 'visits': len(tasks), 'kept': len(ways), 'rows': total,
+        'kept_as': dict(collections.Counter(r['kept'] for r in done if 'kept' in r)),
         'mean_push_frames': sum(frames) / max(1, len(frames)), 'wrap': {k: wrapped[k] for k in ('visits', 'rows', 'mean_frames')}},
         done)
 
