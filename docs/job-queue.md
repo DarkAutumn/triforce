@@ -54,7 +54,7 @@ from before a change to the update never answers for the runs after it.
 - **A training without a record or `--vram` is refused.** Measure it in a minute or two: the same command with
   `--priority 1 --timeout 4m --vram 14G`. It is stopped after its first iterations, and its peak is on record. Queue
   the same command again without those three options; with `--resume NAME/RUN` it goes on from there.
-- A chain, an evaluation or a batch is taken to need 1.5 GB until its setup is on record, a python suite 4 GB.
+- A chain, an evaluation or a batch is taken to need 1.5 GB until its setup is on record, a python suite 4.5 GB.
 - Any other command that uses the card and doesn't say so gets a red flag, `card-undeclared`. The same command on the
   same commit is looked up from then on.
 

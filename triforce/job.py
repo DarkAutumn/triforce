@@ -84,7 +84,7 @@ TOOL_MODULES = ('triforce.train', 'triforce.evaluate', 'triforce.eval_batch', 't
                 'triforce.lab.train', 'triforce.lab.record', 'triforce.lab.bench')
 TOOL_SCRIPTS = ('train_round.py', 'full_runs.py', 'zelda-headless.py')
 SUITES = ('python', 'asm', 'check', 'rust')     # ``triforce job test``'s suites, in the order they are shown
-SUITE_MB = 4096.0                           # the python suite's graphics memory until a run of it is on record
+SUITE_MB = 4608.0                           # the python suite's, until a run is on record (4.3 GB on Dec 26)
 TEAM_ENV = 'TRIFORCE_TEAM'                  # store.TEAM_ENV: the team the test suites play (``test_steps``)
 MODELS_DIR_ENV = 'TRIFORCE_MODELS_DIR'      # registry.MODELS_DIR_ENV: a models folder, kept when the caller sets it
 # The Python suite's processes (pytest-xdist, a test to whichever is free).  Measured Nov 23 on a quiet machine

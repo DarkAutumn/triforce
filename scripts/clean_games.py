@@ -363,13 +363,13 @@ def cmd_start(args) -> int:
           f"{spec['parallel']} side by side; {len(live)} chunks in the queue, {len(waiting)} to queue")
     if not args.dry_run:
         write_json(out / 'run.json', spec)
-    chunks = list(live.values())
+    playing = list(live.values())
     for first, count in waiting:
-        chunks.append(queue(args, f'{first:05d}', [],
-                            f"{count} whole games of {spec['team']}, each stopped at its first cheat, seeds {first}+",
-                            'play', str(out), '--first', str(first)))
+        playing.append(queue(args, f'{first:05d}', [],
+                             f"{count} whole games of {spec['team']}, each stopped at its first cheat, seeds {first}+",
+                             'play', str(out), '--first', str(first)))
     if waiting:
-        queue(args, 'finish', chunks,
+        queue(args, 'finish', playing,
               f"The clean wins of {spec['runs']} games of {spec['team']} checked, and the report", 'finish', str(out))
     return 0
 

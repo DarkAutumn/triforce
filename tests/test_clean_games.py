@@ -108,7 +108,7 @@ def test_a_win_measured_a_frame_shorter_is_renamed(tool, tmp_path):
 
 
 def test_a_run_goes_on_where_its_records_end(tool, tmp_path, capsys, monkeypatch):
-    """``start`` queues the chunks with games missing, each behind the one a lane before, then ``finish``; a line a
+    """``start`` queues the chunks with games missing, then ``finish`` behind them all; a line a
     crash cut short is taken off; other settings for a run that has begun are refused."""
     monkeypatch.setattr(tool, 'live_chunks', lambda out: {})
     calls = []
@@ -121,7 +121,7 @@ def test_a_run_goes_on_where_its_records_end(tool, tmp_path, capsys, monkeypatch
     assert tool.main(['start', str(tmp_path), *options]) == 0
     jobs = calls[1:]
     after = [job[job.index('--after') + 1] if '--after' in job else None for job in jobs]
-    assert after == [None, None, '102', '103', '104', '102,103,104,105,106']
+    assert after == [None] * 5 + ['102,103,104,105,106']
     assert [job[-1] for job in jobs[:5]] == ['10', '12', '14', '16', '18'] and jobs[5][-2] == 'finish'
     games = tmp_path / 'games' / '00010.jsonl'
     games.parent.mkdir()
