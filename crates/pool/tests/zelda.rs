@@ -135,11 +135,17 @@ impl StateStore<MachineState> for TfzStore {
 
     /// The checked-in idle states (`triforce/states/power_on`); the console's second timing has none yet.
     fn power_on_idle(&self, frames: u32) -> Result<Option<MachineState>, EnvError> {
-        if ZCore::power_on(rom().ok_or_else(|| state_error("ROM not found"))?).timing() == zcore::Timing::V2 {
+        if !idle_states_are_here() {
             return Ok(None);
         }
         Ok(Some(self.load(&zelda::power_on::idle_state_name(frames))?.machine))
     }
+}
+
+/// Whether this process's consoles have saved idle states: the second timing's are written when a generation turns to
+/// it (docs/architecture.md, "The console's timing"). Without them a run idles from power on.
+fn idle_states_are_here() -> bool {
+    zcore::Timing::default() == zcore::Timing::V1
 }
 
 /// [`TfzStore`] without the idle states: a power-on run idles every frame of its delay.
@@ -1381,7 +1387,7 @@ fn a_power_on_run_replays_from_its_inputs_alone() {
     assert_eq!(slow_run, run);
     assert!(slow_replay.bytes() == replay.bytes(), "the same replay with and without the idle states");
     // The run from idle_04000 skipped the 151 frames to the file-select screen and 4000 idle frames.
-    assert_eq!(slow_emulated - emulated, 151 + 4000);
+    assert_eq!(slow_emulated - emulated, if idle_states_are_here() { 151 + 4000 } else { 0 });
     assert_eq!(slow_emulated, u64::from(replay.frames()));
 
     assert_eq!(replay.source().unwrap(), Source::PowerOn { name: "LINK".into(), delay: DELAY });
@@ -1436,7 +1442,7 @@ fn a_power_on_run_without_a_delay_waits_its_seeds_frame_rule() {
         let (_, replay) = play_chain_recorded(&mut env, &control, options, |mask, _| random_action(mask, &mut rng, None));
         assert_eq!(replay.source().unwrap(), Source::PowerOn { name: "LINK".into(), delay }, "seed {seed}");
         let skipped = u64::from(replay.frames()) - env.chain().session().nes().inner().1;
-        assert_eq!(skipped, if from_idle > 0 { 151 + from_idle } else { 0 }, "seed {seed}: from idle_{from_idle:05}");
+        assert_eq!(skipped, if from_idle > 0 && idle_states_are_here() { 151 + from_idle } else { 0 }, "seed {seed}: from idle_{from_idle:05}");
         replayed(&replay);
         // The machine on the first controllable frame, played back from the replay's inputs.
         let control = replay.events().map(|e| e.unwrap()).find(|e| e.event == Event::Control).unwrap().frame;
