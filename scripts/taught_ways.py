@@ -52,6 +52,7 @@ BOMBS, BOMB_MAX = 0x658, 0x67C
 STEPS = {'N': (0, -1), 'S': (0, 1), 'E': (1, 0), 'W': (-1, 0)}
 DURATIONS = (32, 16, 8, 4)
 SPEED = 1.5                             # pixels a frame
+SLACK = 3                               # frames
 WRAP_FAMILY, WRAP_DOOR, WRAP_ROWS = 'ow-ghini', '0_31n', (0x75, 0x7D, 0x85, 0x8D, 0x95, 0x9D)
 PUSH_FAMILY, PUSH_DOOR, PUSH_STEP, PUSH_ROOM = 'wizzrobe', '9_10s', 256, (9, 0x10, False)
 STAIRS = (26, 4)                        # the tile the pushed block's stairs come up on
@@ -85,26 +86,26 @@ class Way:
 
     def step(self, texts: list, rest) -> None:
         """Plays the action of ``texts`` that leaves the least to do: its own frames and ``rest(ram)``, the frames still
-        to walk after it (None: not this one). One that ends the episode counts only as a success."""
+        to walk after it (None: not this one); the longest of those within ``SLACK`` frames of the least, as a player
+        walks. One that ends the episode counts only as a success."""
         from triforce.demos import action_indices, legal    # pylint: disable=import-outside-toplevel
         env = self.env
         saved, before, health = env.save(), bytes(env.state.ram), float(env.state.health)
-        start, best = int(env.snapshot().total_frames), None
+        start, safe = int(env.snapshot().total_frames), []
         for text in [t for t in texts if legal(env.mask, action_indices(t))]:
             _, _, terminated, truncated, info = env.step(text)
             ram = bytes(env.state.ram)
-            if terminated or truncated:
-                left = 0 if info.get('outcome') == 'success' else None
-            else:
-                left = rest(ram)
+            ended = terminated or truncated
+            left = rest(ram) if not ended else 0 if info.get('outcome') == 'success' else None
             if left is not None and not hurt(before, ram, health, float(env.state.health)):
-                cost = int(env.snapshot().total_frames) - start + left
-                if best is None or cost < best[0]:
-                    best = (cost, text)
+                # The way out's frames hold the change of rooms: it is taken as soon as it is there.
+                frames = 0 if ended else int(env.snapshot().total_frames) - start
+                safe.append((frames + left, frames, text))
             env.load(saved)
-        if best is None:
+        if not safe:
             raise Off(f'no safe step at {at(before)}')
-        self.play(best[1])
+        least = min(safe)[0]
+        self.play(max((s for s in safe if s[0] <= least + SLACK), key=lambda s: s[1])[2])
 
     def success(self) -> bool:
         return self.ended and self.info.get('outcome') == 'success'
@@ -117,7 +118,7 @@ def moves(ways: str) -> list:
 # ------------------------------------------------------------------------------------------------ 0x31's wrap
 
 def down_to(way: Way, row: int, before_each=None) -> None:
-    """S along the W side to Y ``row``, then W to the edge where CLIP W is legal."""
+    """S along the W side to Y ``row`` (the turn W takes the last pixels to it), then W to the edge where CLIP W is legal."""
     from triforce.demos import action_indices, legal        # pylint: disable=import-outside-toplevel
     clip = action_indices('CLIP W')
     for _ in range(60):
@@ -126,7 +127,7 @@ def down_to(way: Way, row: int, before_each=None) -> None:
             return
         if before_each is not None:
             before_each(way)
-        if y != row:
+        if row - y > 6:
             way.step(moves('S'), lambda ram: (row - at(ram)[1]) / SPEED if at(ram)[1] <= row else None)
         else:
             way.step(moves('W'), lambda ram, x=x: at(ram)[0] / SPEED if at(ram)[0] < x and at(ram)[1] == row else None)
@@ -308,12 +309,14 @@ def moved(ram) -> bool:
 
 
 def walk(way: Way, dist: dict, to_the_block: bool) -> None:
-    """Along ``dist`` to its goal (``to_the_block``: with the block left where it is), or to the episode's end."""
+    """Along ``dist`` to its goal (``to_the_block``: with the block left where it is, and to within the pixels the push
+    itself takes up), or to the episode's end."""
     def rest(ram):
         left = tiles_left(dist, ram)
         return None if left is None or (to_the_block and moved(ram)) else left * 8 / SPEED
     for _ in range(80):
-        if way.ended or (to_the_block and tiles_left(dist, way.env.state.ram) == 0):
+        left = tiles_left(dist, way.env.state.ram)
+        if way.ended or (to_the_block and left is not None and left < 0.75):
             return
         way.step(moves('NSWE') + ['WAIT N 4', 'WAIT N 8'], rest)
     raise Off('80 decisions and not there')

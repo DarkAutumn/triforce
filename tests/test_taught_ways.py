@@ -25,7 +25,7 @@ def test_0x31_is_wrapped_and_its_starts_stand_on_the_way(tmp_path):
     assert 'dropped' not in done, done
     texts = [text for _, text in done['rows']]
     assert texts.count('CLIP W') == 1 and texts[-1].startswith('MOVE E') and texts[0].startswith('MOVE S')
-    assert done['frames'] < 200, "the walk across takes about 300"
+    assert done['frames'] < 230, "the walk across takes about 300"
     tracks = sorted((tmp_path / 'out' / 'ow-ghini').iterdir())
     kinds = [json.loads((t / 'trajectory.json').read_text())['source'] for t in tracks]
     assert [k['where'] for k in kinds] == ['edge', 'side']
@@ -60,4 +60,4 @@ def test_9x10s_block_is_pushed_from_the_corridor(tmp_path):
     assert min(trips, key=trips.get) == 'W' and trips['W'] < trips['E']
     ways.push_west(way)
     assert way.success() and any(text.startswith('MOVE W') for _, text in way.rows)
-    assert int(env.snapshot().total_frames) < 330
+    assert int(env.snapshot().total_frames) < 400, "the E push takes 60 more"
