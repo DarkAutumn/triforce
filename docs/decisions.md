@@ -5304,3 +5304,18 @@ can find real evidence [...] that mesen is wrong, I'd accept a mesen difference.
 chips' netlists, a console's measurement; not opinion, not another emulator. It covers the power-on phase too. The first question is
 why our record needs one empty line on Mesen 2.1.1 (`~/zelda/movie-check.md`; agent MovieCheck, with a second plan by fable). What
 changes how games play lands with the version that remakes the start states; old replays keep the old timing.
+
+## 2026-12-25 — The rod and the book are inputs of the next version's 100% network
+
+The owner: "make sure that the rod + fire (ie has the book) is part of the observation for the next version, because if it doesn't have
+that it won't learn properly." The `link` block holds `rod` and `book` today; agent SwingStudy proves they are filled and trained, and
+adds what else the choice needs (a standing fire and its time, the magic shot in flight, that both buttons would light a fire).
+
+## 2026-12-25 — Going on without the owner tonight
+
+"If something is close enough to what we talk about just do it (we will discuss later), if something is blockingly different/off the
+rails compared to what we talked about THEN wait for me." The if-this-then-that tables are in the check-in of the evening
+(`target/owner-review/CHECKIN.md`, sections 3 to 5). In short, for Mesen: a START value follows Mesen's in every case, the evidence
+written down (the lead's default; the owner may overrule until the next version trains); a RULE follows a console-verified test, else
+Mesen's. What waits for him: his route, items and bomb rules; a version landing; the first long trainings of the next version; a
+replay that would stop playing; an any% change nobody can explain; anything that leaves this computer beyond our repository.
