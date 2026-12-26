@@ -122,7 +122,8 @@ fn packs_left(state: &GameView, own_bombs: i32) -> impl Iterator<Item = &zelda::
 }
 
 /// `drops_left_narrow` (the narrowed `drops-left`, DROPS.md §6 "The narrowest condition that is not blunt"): the most
-/// of his own bombs Link may hold for a pack left behind to count, so that all four of it fit in the bag.
+/// of his own bombs Link may hold for a pack left behind to count unless the task names another number
+/// (`drops_left_bag`), so that all four of it fit in the bag.
 pub const NARROW_BAG: i32 = 4;
 /// `drops_left_narrow`: the frames a pack must have left beyond Link's walk to it.
 pub const NARROW_MARGIN_FRAMES: f64 = 30.0;
@@ -132,12 +133,9 @@ pub const FRAMES_PER_ITEM_TICK: f64 = 2.0;
 /// The narrowed form of [`bombs_left_behind`] (a task's `drops_left_narrow: true`): of its packs, those Link can walk
 /// to from where he stands by the target rule's own reach test ([`walk_distance`]), with ticks enough for that walk
 /// and a margin (ticks × [`FRAMES_PER_ITEM_TICK`] ≥ distance × `zelda::aimless::FRAMES_PER_TILE` +
-/// [`NARROW_MARGIN_FRAMES`]), and only while his own bombs (`objective.own_bombs`) are [`NARROW_BAG`] or fewer. Live
-/// monsters are not read.
+/// [`NARROW_MARGIN_FRAMES`]). Live monsters are not read, nor how many bombs he holds beyond the bag's room for one:
+/// the ending counts them up to the task's `drops_left_bag`, `drops_left_price` at one more.
 pub fn bombs_left_in_reach(state: &GameView, objective: &Objective) -> usize {
-    if objective.own_bombs > NARROW_BAG {
-        return 0;
-    }
     packs_left(state, objective.own_bombs)
         .filter(|it| {
             let tiles: Vec<Target> = it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile).collect();

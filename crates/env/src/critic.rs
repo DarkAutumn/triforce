@@ -7,7 +7,7 @@
 use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
-    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_KEY_WASTED, PENALTY_UNLANDED_CREDIT,
+    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_KEY_WASTED, PENALTY_LEFT_BOMBS, PENALTY_UNLANDED_CREDIT,
     REWARD_LARGE, REWARD_MANHANDLA_HAND, REWARD_SPLIT_SWING_HIT, REWARD_SPLIT_SWING_SECOND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
@@ -333,6 +333,12 @@ pub struct GameplayCritic {
     pub boss_ate_bomb_penalty: f64,
     /// `reward.left_drop_penalty`: `penalty-left-drop` per wanted drop left on the floor (positive magnitude; 0 off).
     pub left_drop_penalty: f64,
+    /// `drops_left_price`: `penalty-left-bombs` per pack in reach left with one bomb more in hand than the
+    /// `drops-left` ending takes (positive magnitude; 0 off).
+    pub drops_left_price: f64,
+    /// `reward.weapon_bomb_miss`: what a bomb that hurt nothing costs in a `bomb_weapon` room, beside
+    /// `penalty-bomb-used` (positive magnitude; 0 off): [`GameplayCritic::critique_wasted_bomb`].
+    pub weapon_bomb_miss: f64,
     /// `reward.sword_blocked_penalty`: `penalty-sword-blocked` per step a Bubble's touch landed in (positive
     /// magnitude; 0 off).
     pub sword_blocked_penalty: f64,
@@ -349,9 +355,9 @@ pub struct GameplayCritic {
     /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
-    /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] counts only the packs Link could walk to and take
-    /// whole ([`crate::objective::bombs_left_in_reach`]).
-    pub drops_left_narrow: bool,
+    /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] counts only the packs Link could walk to
+    /// ([`crate::objective::bombs_left_in_reach`]) while he holds this many of his own bombs or fewer.
+    pub narrow_bag: Option<i32>,
     /// `reward.keep_fairy` (2.0.4.0, W6): a kill that throws the 16th-kill fairy away pays no hit reward
     /// ([`GameplayCritic::withheld`]), and taking a fairy pays `reward-gained-fairy`
     /// ([`GameplayCritic::critique_fairy`]).
@@ -424,6 +430,8 @@ impl GameplayCritic {
             hit: 1,
             boss_ate_bomb_penalty: REWARD_MEDIUM,
             left_drop_penalty: 0.0,
+            drops_left_price: 0.0,
+            weapon_bomb_miss: 0.0,
             sword_blocked_penalty: crate::config::SWORD_BLOCKED_PENALTY,
             beam_kill_reward: crate::config::BEAM_KILL_REWARD,
             beam_timed_reward: crate::config::BEAM_TIMED_REWARD,
@@ -435,7 +443,7 @@ impl GameplayCritic {
             bomb_catch_min: 0,
             neutral_retreat: true,
             drops_left_ends: false,
-            drops_left_narrow: false,
+            narrow_bag: None,
             keep_fairy: false,
             cellar_keese: false,
             correct_locations: HashSet::new(),
@@ -478,6 +486,8 @@ impl GameplayCritic {
         critic.fixed_pickup_reward = config.reward.fixed_pickup_reward;
         critic.boss_ate_bomb_penalty = config.reward.boss_ate_bomb_penalty;
         critic.left_drop_penalty = config.reward.left_drop_penalty;
+        critic.drops_left_price = config.drops_left_price;
+        critic.weapon_bomb_miss = config.reward.weapon_bomb_miss;
         critic.sword_blocked_penalty = config.reward.sword_blocked_penalty;
         critic.beam_kill_reward = config.reward.beam_kill_reward;
         critic.beam_timed_reward = config.reward.beam_timed_reward;
@@ -493,7 +503,7 @@ impl GameplayCritic {
         critic.key_waste = config.reward.key_waste;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
-        critic.drops_left_narrow = config.drops_left_narrow;
+        critic.narrow_bag = config.narrow_bag();
         critic.keep_fairy = config.reward.keep_fairy;
         critic.cellar_keese = config.reward.cellar_keese;
         critic.split_one_side = config.reward.split_one_side;
@@ -1388,7 +1398,8 @@ impl GameplayCritic {
     /// those), the 10th damage-free kill's try. The price is a fraction of the bomb's worth to the route ahead, read
     /// when it is laid: the wall's pay while Link holds no more of his own than the route still needs
     /// (`Objective::bombs_ahead`), else 0 (no watch). A bomb still burning when Link leaves the room or dies costs
-    /// nothing.
+    /// nothing. In a `bomb_weapon` room a miss costs the task's `reward.weapon_bomb_miss` instead (0: nothing),
+    /// whatever the route needs and whoever's bomb it was: Manhandla's misses are where most granted bombs go.
     fn critique_wasted_bomb(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
@@ -1412,12 +1423,17 @@ impl GameplayCritic {
             }
         }
         let o = c.prev_objective;
-        let worth = if o.own_bombs <= o.bombs_ahead { WASTED_BOMB_SCALE * REWARD_LARGE } else { 0.0 };
+        let worth = if c.map.bomb_weapon(prev.full_location()) {
+            self.weapon_bomb_miss
+        } else if o.own_bombs <= o.bombs_ahead {
+            WASTED_BOMB_SCALE * REWARD_LARGE
+        } else {
+            0.0
+        };
         let dodongo = |e: &zelda::game::Enemy| matches!(e.id, enemy::DODONGO | enemy::DODONGO2);
         if worth > 0.0
             && change.placed_bomb()
             && change.credit.bombs().all(|p| p.credited.is_empty())
-            && !c.map.bomb_weapon(prev.full_location())
             && !prev.enemies.iter().any(dodongo)
             && !prev.next_kill_arms_drop()
             && zelda::efficacy::bomb_useful(prev)
@@ -1535,21 +1551,33 @@ impl GameplayCritic {
             return;
         }
         // Leaving wanted drops behind (round 25: Manhandla's bombs): those not about to expire (16+ lifetime ticks,
-        // about 32 frames).
+        // about 32 frames). A task with `drops_left_price` prices the bombs by that rule, and hearts and fairies here.
+        let bombs_apart = self.drops_left_price > 0.0;
         if self.left_drop_penalty > 0.0 {
             let left = change
                 .previous
                 .items
                 .iter()
-                .filter(|it| it.timer >= 16 && crate::objective::wanted_drop(&change.previous, c.prev_objective.own_bombs, it.id))
+                .filter(|it| {
+                    it.timer >= 16
+                        && !(bombs_apart && it.id == zelda::enums::item::BOMBS)
+                        && crate::objective::wanted_drop(&change.previous, c.prev_objective.own_bombs, it.id)
+                })
                 .count();
             if left > 0 {
                 rewards.add(Outcome::penalty("penalty-left-drop", -self.left_drop_penalty * left as f64));
             }
         }
+        if bombs_apart && self.narrow_bag.is_some_and(|bag| c.prev_objective.own_bombs == bag + 1) {
+            let left = crate::objective::bombs_left_in_reach(&change.previous, c.prev_objective);
+            if left > 0 {
+                let price = self.drops_left_price * left as f64;
+                rewards.add(Outcome { name: PENALTY_LEFT_BOMBS, value: -price, count: left as u32 });
+            }
+        }
         // Round 43: leaving a carrier alive where the step's carriers come first pays no exit (`carrier-left`), nor
         // leaving wanted bombs lying where the task ends that (`drops-left`).
-        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c, self.drops_left_narrow);
+        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c, self.narrow_bag);
         if exit_taken_is_correct(c.map, change, c.prev_objective, curr)
             && !c.prev_objective.carriers_first()
             && !left_behind

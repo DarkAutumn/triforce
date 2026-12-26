@@ -22,6 +22,3 @@ reward:
   # nothing else may pay a swing's hit then.
   swing_damage: 0.0625
   burn_in_reach: 1
-  beam_kill_reward: 0
-  beam_timed_reward: 0
-  beam_unfired_penalty: 0

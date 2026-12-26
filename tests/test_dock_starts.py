@@ -75,7 +75,7 @@ def test_the_task_names_the_ending_and_draws_the_dock_starts(builder):
     """ow-zora@d3first, and no other task of the generation: a missed whirlwind is a soft failure, and a share of
     the resets starts on the docks' spots; the kind is one both loaders know."""
     task = _task().to_dict()
-    assert task['endings'] == {'whirlwind-missed': 'soft-failure'}
+    assert task['endings']['whirlwind-missed'] == 'soft-failure'
     assert task['curriculum']['phase_starts'] == 0.15 and task['curriculum']['enabled']
     assert builder.PHASE == 'dock' in inputs.PHASE_KINDS
     for path in task_files(ROOT / 'specialists' / 'd3first'):
@@ -159,7 +159,7 @@ def test_dock_starts_from_real_arrivals_cover_the_cycle_and_end_as_the_task_says
     assert inputs.dock_gaps(_task(), out / 'ow-zora', REPO_STATES_DIR) == {DOORS[0x55][0]: spans[0x55] // 4}
     off = _task().replace(curriculum={**_task().to_dict()['curriculum'], 'phase_starts': 0.0})
     assert inputs.dock_gaps(off, out / 'ow-zora', REPO_STATES_DIR) == {}
-    assert inputs.dock_gaps(_task().replace(endings={}), out / 'ow-zora', REPO_STATES_DIR) == {}
+    assert inputs.dock_gaps(_task().replace(endings={'drops-left': 'soft-failure'}), out / 'ow-zora', REPO_STATES_DIR) == {}
     assert inputs.dock_gaps(_task(), tmp_path / 'none', REPO_STATES_DIR) == {door: 0 for door, _ in DOORS.values()}
     # The curriculum draws them: at a phase share of 1 every reset stands on a spot with RECORDER offered, both docks
     # drawn. Played at once (and again where a hit cut the plays short) the episode ends `exit-correct`, carried, or

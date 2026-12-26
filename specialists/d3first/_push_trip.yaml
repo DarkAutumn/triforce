@@ -1,7 +1,0 @@
-# The push block pushed from the side that makes the whole trip shortest (the lead, Dec 26, on RoomSearch's 9:0x10; docs/
-# architecture.md "The push block's side"). Off: 2.0.6.0's pinned tasks do not list it, and untrained it loses 26 frames
-# at 9:0x10 by it (docs/experiments/backlog.md "9:0x10's block pushed W from the corridor"). An arm's file says
-# `extends: [<family>.yaml, _push_trip.yaml]`; to train a generation with it, `push_trip: true` goes into
-# `_generation.yaml`'s `reward:`. Not a task (no family is named `_push_trip`).
-reward:
-  push_trip: true

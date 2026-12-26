@@ -1,0 +1,16 @@
+# A bomb pack left lying (2.1.0.0; the owner, Dec 25: "Less than 6 I'm ALWAYS headed back to pick it up, 6 I'm PROBABLY
+# headed back, 7 PROBABLY not"; Dec 26, accepting 2.0.6.1's form of it). Not a task: every d3first task whose rooms drop
+# bombs in play lists it in `extends:` after `_generation.yaml`, but Manhandla's and Dodongo's, which have had their own
+# rule since round 43 (any pack left fails, whatever the distance) and keep it.
+#
+# Leaving by the right exit while a pack lies that he could still walk to (the ticks for the walk and 30 frames more):
+#   0 to 5 of his own bombs   the room is failed (`drops-left`, training only: a chain goes on)
+#   6                         3 off the step, the room still won
+#   7, 8                      nothing
+# 2.0.6.1 failed it to 4, in goriya's and Digdogger's rooms alone, over 100 iterations from 2.0.6.0's network: packs
+# taken in 7x1a and 7x29 went from 8-10% to 90%, at 1x44 and 2x5e to 48-77% only. At a price of 3 without the failure the
+# Wizzrobe rooms took 84%. `left_drop_penalty` counts hearts and fairies alone beside `drops_left_price`.
+endings: {drops-left: soft-failure}
+drops_left_narrow: true
+drops_left_bag: 5
+drops_left_price: 3.0

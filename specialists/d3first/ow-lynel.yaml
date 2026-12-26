@@ -2,7 +2,7 @@
 # N->W on the way from Level 7 (post-d7), and (round 45, the lead, Nov 26: the walked route's every Lynel door is a
 # seed) Death Mountain's 0x05 E, 0x06 E, 0x07 S, 0x22 and 0x32 W; no harvested handoffs (the family's are 0x0a's, a
 # d2first room).
-extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
+extends: [_generation.yaml, _bomb_drops.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: ow-lynel
 rooms: ['(0, 0x0a)', '(0, 0x0a, cave)', '(0, 0x50)', '(0, 0x60)', '(0, 0x32)', '(0, 0x22)', '(0, 0x07)', '(0, 0x06)', '(0, 0x05)']
 start_states: ['0_50*_[0-9]', '0_60*_[0-9]', '0_05*_[0-9]', '0_06*_[0-9]', '0_07*_[0-9]', '0_22*_[0-9]', '0_32*_[0-9]']
@@ -53,3 +53,5 @@ demos:
     mined-0_06e.npz, mined-0_05e.npz]
   groups: [0_50e, 0_60n, 0_32w, 0_22s, 0_22c, 0_07s, 0_06e, 0_05e]
   coeff: 0.05
+# 2.1.0.0: a stall fails the room after 150 quiet actions (`_generation.yaml`); 2.0.6.1's longest here was 45.
+no_damage_steps: 150

@@ -2,12 +2,15 @@
 # (specialists/wizzrobe.yaml, which today's team and d2first read unchanged) on d3first's states alone, with the
 # generation's switches (_generation.yaml) (its `warm_start: like-like` is off: from scratch). The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
-extends: [../wizzrobe.yaml, _generation.yaml, _heart_price.yaml]
+extends: [../wizzrobe.yaml, _generation.yaml, _bomb_drops.yaml, _heart_price.yaml]
 state_routes: [d3first]
 # 2.0.3.0 (no red ring): 9x17 and 9x07, the ring stretch's rooms, left d3first; they stay tagged for a Link who
 # strays (routes.yaml `families:`), without start states.
 start_states: ['6_78*_[0-9]', '6_38*_[0-9]', '6_28*_[0-9]', '6_29*_[0-9]', '6_3a*_[0-9]', '6_2c*_[0-9]', '9_15*_[0-9]',
                '9_05*_[0-9]', '9_20*_[0-9]', '9_10*_[0-9]', '9_31*_[0-9]', '9_30*_[0-9]', '9_04*_[0-9]']
+# 9x10 after its last kill, the block unpushed and W the shorter trip (2.1.0.0; Lessons, `scripts/taught_ways.py push`):
+# `reward.push_trip` below, practised where it is chosen.
+curriculum: {phase_starts: 0.08, phase_kinds: [push]}
 items: {candle: false}   # round 40 (Switch40): CANDLE off (fire cannot hurt a Wizzrobe or a Bubble); BOOMERANG off with
                          # the generation's (2.0.5.0, _generation.yaml), no longer on for 6:0x38's Like-Likes
 reward:
@@ -16,7 +19,12 @@ reward:
   # floor when Link leaves costs 3.0 (`penalty-left-drop`), for 6:0x78's bombs (a visit, dropped / taken: c1-768 0.171
   # / 0.024 of 799 visits, u-s1 0.096 / 0.025 of 811; ~/git/triforce-gen48/target/ppo/reads/union-read.md). It was a
   # PPO overlay only; from 2.0.5.0 the teacher learns it from the start.
+  # 2.1.0.0: the bombs are `_bomb_drops.yaml`'s now (failed to 5 in hand, 3.0 at 6), and this counts hearts and fairies.
   left_drop_penalty: 3.0
+  # 2.1.0.0 (RoomSearch and Ox1e, Dec 26): 9x10's block is pushed W from the corridor, not E from inside its C, which
+  # shuts the corridor to the stairs: 343 frames from the last kill to the stairs against 396. Untrained the network
+  # still pushes E and loses 26 frames, so it is taught from the start. The family's other pushes move 3 frames at most.
+  push_trip: true
 # A stall is a failure (Wizz50, Nov 27; trap-room's and boss-gleeok's rule): held by a Like-Like no shot or touch
 # reaches Link, and with the 600-step no-damage truncation bootstrapped gen1-others/s1r4 learned to sit in the hold:
 # iterations whose 6:0x38 / 6:0x3a episodes held a 550-step quiet stretch, 0-6 / 0-27 of each 300 before iteration

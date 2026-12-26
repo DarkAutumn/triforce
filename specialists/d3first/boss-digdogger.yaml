@@ -5,7 +5,7 @@
 # a curriculum only because its worktree had no tracks; round 45 (the lead, Nov 26): a teacher from scratch trains
 # with the walked doors' tracks (Tracks45). The lab reads this file for the key f"{family}@d3first"
 # (lab.collect.task_yaml).
-extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
+extends: [_generation.yaml, _bomb_drops.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: boss-digdogger
 rooms:
 - (5, 0x24)
@@ -67,3 +67,5 @@ demos:
   files: [mined-5_24e.npz, mined-7_39s.npz, mined-7_1cw.npz]
   groups: [5_24e, 7_39s, 7_1cw]
   coeff: 0.05
+# 2.1.0.0: a stall fails the room after 150 quiet actions (`_generation.yaml`); 2.0.6.1's longest here was 89.
+no_damage_steps: 150

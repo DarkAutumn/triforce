@@ -5,7 +5,12 @@
 extends: [../ow-ghini.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
 start_states: ['0_31*_[0-9]', '0_21*_[0-9]']   # no d3first state enters 0:0x40 or 0:0x41
-# clips: {wrap_ways: true}   # 0x31 N -> E by the screen wrap (game.yaml `wrap_way`): off until the owner says yes (Dec 25)
+# 2.1.0.0: 0x31 N -> E by the screen wrap (game.yaml `wrap_way`; the owner, Dec 26: "Yes."). 2.0.6.1's network was offered
+# it on every row and took it in none of 1,000 visits: it walks across, as its demonstrations did, so it must be taught.
+clips: {wrap_ways: true}
+# Where the wrap is learned (Lessons, `scripts/taught_ways.py wrap`): a fifth of the resets start on 0x31's W side and W
+# edge, on the way to it, so that 0x31 from N gets about a third of the task's resets.
+curriculum: {phase_starts: 0.2, phase_kinds: [wrap]}
 # 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
 # taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
 # with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
@@ -13,3 +18,5 @@ demos:
   files: [mined-0_31r.npz, mined-0_21s.npz, mined-0_21cave.npz, mined-0_21c.npz, mined-0_31n.npz]
   groups: [0_31r, 0_21s, 0_21cave, 0_21c, 0_31n]
   coeff: 0.05
+# 2.1.0.0: a stall fails the room after 150 quiet actions (`_generation.yaml`); 2.0.6.1's longest here was 25.
+no_damage_steps: 150

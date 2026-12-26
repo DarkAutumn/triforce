@@ -369,6 +369,11 @@ pub struct RewardConfig {
     /// leaves the room (positive magnitude; 0 = off).
     #[serde(default)]
     pub left_drop_penalty: f64,
+    /// What a bomb whose blast hurt nothing costs in a room whose weapon is the bomb (game.yaml `bomb_weapon`), beside
+    /// `penalty-bomb-used`'s 0.25: `penalty-bomb-wasted`, which leaves those rooms out otherwise. Every such bomb, a
+    /// granted one too (positive magnitude; 0 = off, absent from the JSON).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub weapon_bomb_miss: f64,
     /// Dropped hearts and fairies alone are PBRS targets while Link is below max health (round 25: the overworld
     /// families, where `item_targets`' rupees and bombs pulled Link into fights); `item_targets` includes them.
     #[serde(default, deserialize_with = "de_bool")]
@@ -540,6 +545,7 @@ impl Default for RewardConfig {
             item_targets: false,
             drops_first: false,
             left_drop_penalty: 0.0,
+            weapon_bomb_miss: 0.0,
             heal_targets: false,
             boss_ate_bomb_penalty: 0.5,
             sword_blocked_penalty: SWORD_BLOCKED_PENALTY,
@@ -1555,6 +1561,14 @@ fn default_max_steps() -> i64 {
 /// wanders; every `stuck` visit did (round 10 §6).
 pub const DEFAULT_NO_DAMAGE_STEPS: i64 = 600;
 
+fn narrow_bag() -> i32 {
+    crate::objective::NARROW_BAG
+}
+
+fn is_narrow_bag(v: &i32) -> bool {
+    *v == crate::objective::NARROW_BAG
+}
+
 fn default_no_damage_steps() -> Option<i64> {
     Some(DEFAULT_NO_DAMAGE_STEPS)
 }
@@ -1662,6 +1676,16 @@ pub struct SpecialistConfig {
     /// ending as round 43 has it; absent from the JSON (the pinned task hashes) while false.
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub drops_left_narrow: bool,
+    /// `drops_left_bag: N`: the most of his own bombs Link may hold for the narrowed ending to fire, in place of 4
+    /// (`objective::NARROW_BAG`; absent from the JSON at it). Needs `drops_left_narrow`.
+    #[serde(default = "narrow_bag", skip_serializing_if = "is_narrow_bag")]
+    pub drops_left_bag: i32,
+    /// `drops_left_price: X`: `penalty-left-bombs`, X per such pack left while he holds one bomb more than the ending
+    /// takes (6 where `drops_left_bag` is 5), outside the step's clamp, the room still won. The owner, Dec 25: "Less than 6
+    /// I'm ALWAYS headed back to pick it up, 6 I'm PROBABLY headed back, 7 PROBABLY not." `reward.left_drop_penalty` then
+    /// counts hearts and fairies alone. 0 (the default, absent from the JSON): off. Needs `drops_left_narrow`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub drops_left_price: f64,
     #[serde(default = "default_profile")]
     pub reward_profile: String,
     #[serde(default)]
@@ -1890,6 +1914,11 @@ impl SpecialistConfig {
         config.validated(&source, map)
     }
 
+    /// `drops_left_narrow`'s number of bombs (`drops_left_bag`); None: the ending as round 43 has it, or none.
+    pub fn narrow_bag(&self) -> Option<i32> {
+        self.drops_left_narrow.then_some(self.drops_left_bag)
+    }
+
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::to_value(self).expect("config serializes")
     }
@@ -1968,6 +1997,18 @@ impl SpecialistConfig {
                 format!("narrows the {DROPS_LEFT:?} ending, which endings must name (as a failure)"),
             ));
         }
+        if !self.drops_left_narrow && !is_narrow_bag(&self.drops_left_bag) {
+            return Err(fail("drops_left_bag", "is drops_left_narrow's number: set it too".into()));
+        }
+        if !(0..=15).contains(&self.drops_left_bag) {
+            return Err(fail("drops_left_bag", format!("must be in 0..=15 (the bag), got {}", self.drops_left_bag)));
+        }
+        if self.drops_left_price > 0.0 && !self.drops_left_narrow {
+            return Err(fail(
+                "drops_left_price",
+                "prices a pack left at one bomb more than drops_left_narrow's ending takes: set that too".into(),
+            ));
+        }
         if !REWARD_PROFILES.contains(&self.reward_profile.as_str()) {
             return Err(fail(
                 "reward_profile",
@@ -1978,6 +2019,8 @@ impl SpecialistConfig {
             ("reward.block_reward", self.reward.block_reward),
             ("reward.quiet_enemy_penalty", self.reward.quiet_enemy_penalty),
             ("reward.boss_ate_bomb_penalty", self.reward.boss_ate_bomb_penalty),
+            ("drops_left_price", self.drops_left_price),
+            ("reward.weapon_bomb_miss", self.reward.weapon_bomb_miss),
             ("reward.aimless_penalty", self.reward.aimless_penalty),
             ("reward.chase_penalty", self.reward.chase_penalty),
             ("reward.exposed_attack_penalty", self.reward.exposed_attack_penalty),
@@ -2423,7 +2466,7 @@ pub const CHAIN_FROM_ROUTE_TASK: [&str; 1] = ["obs"];
 /// ledger's wall-grant rule and the aimless score. `max_steps` and `no_progress_steps`: the room's step budget and its
 /// quiet-step cutoff, as the episode had them. `one_room`: a fresh observation (history reset) on every room entry.
 /// The rest stays the family's own and is never read by a chain: `rooms` (only a reward track's), `success`,
-/// `endings`, `drops_left_narrow`, `no_damage_steps` (the chain has its own stall rule), `start_states`,
+/// `endings`, `drops_left_narrow`, `drops_left_bag`, `drops_left_price`, `no_damage_steps` (the chain has its own stall rule), `start_states`,
 /// `state_routes`, `route`, `ram_randomization`, `curriculum`, `harvested_*`, `demos`, `warm_start`, `notes`.
 pub const TRAINED_FROM_ROUTE_TASK: [&str; 7] =
     ["obs", "items", "clips", "reward", "max_steps", "no_progress_steps", "one_room"];
@@ -3206,6 +3249,20 @@ mod tests {
         let on = minimal("drops_left_narrow: true\nendings: {drops-left: soft-failure}").unwrap();
         assert!(on.drops_left_narrow);
         assert_eq!(on.to_json()["drops_left_narrow"], serde_json::json!(true));
+        // Its number and the price one bomb above it: absent at their defaults, refused without the narrowed ending.
+        assert_eq!(on.narrow_bag(), Some(4));
+        assert!(on.to_json().get("drops_left_bag").is_none() && on.to_json().get("drops_left_price").is_none());
+        let to_5 = "drops_left_narrow: true\nendings: {drops-left: soft-failure}\ndrops_left_bag: 5\ndrops_left_price: 3";
+        let to_5 = minimal(to_5).unwrap();
+        assert_eq!((to_5.narrow_bag(), to_5.drops_left_price), (Some(5), 3.0));
+        assert_eq!((off.narrow_bag(), off.drops_left_bag), (None, 4));
+        for (bad, key) in [
+            ("drops_left_bag: 5", "drops_left_bag"),
+            ("drops_left_narrow: true\nendings: {drops-left: soft-failure}\ndrops_left_bag: 16", "drops_left_bag"),
+            ("drops_left_price: 3", "drops_left_price"),
+        ] {
+            assert!(minimal(bad).unwrap_err().0.contains(key), "{bad}");
+        }
         assert_eq!(SpecialistConfig::from_json(on.to_json(), Some(&GameMap::builtin())).unwrap(), on);
 
         let dir = tempfile::tempdir().unwrap();

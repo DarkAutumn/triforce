@@ -29,6 +29,10 @@ reward:
   drops_first: true
   left_drop_penalty: 3.0
   exit_health_weight: 1.0
+  # 2.1.0.0 (the plan, Dec 25): a bomb that hurts nothing costs 0.50 in all, not the 0.25 every bomb laid costs: in the
+  # median win 3.6 of the 5.4 laid at 3x4d hit nothing, and 19% of all granted bombs go there. 0.50 is what a spoiled bomb
+  # nets elsewhere; one that lands on a hand still pays 0.75 for it, so laying bombs into his path stays worth it.
+  weapon_bomb_miss: 0.25
 obs:
   objective: true
   target: true

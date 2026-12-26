@@ -4055,3 +4055,80 @@ fn drops_left_narrow_fires_only_for_a_pack_he_could_walk_to_and_take_whole() {
     let near = pack(&Ram::new().with(Var::BombMax, 8), PACK_NEAR, 0xFF);
     assert_eq!(drops_scored(&narrow, &near, &near, 0).ending, None);
 }
+
+/// `drops_left_bag: 5` and `drops_left_price: 3` (the owner, Dec 25: "Less than 6 I'm ALWAYS headed back to pick
+/// it up, 6 I'm PROBABLY headed back, 7 PROBABLY not"): a pack in reach left behind fails the room at 0 to 5 of his own
+/// bombs, costs 3 at 6 with the room still won, and nothing at 7. Out of reach or without the ticks it costs nothing at
+/// any count.
+#[test]
+fn a_pack_left_fails_the_room_to_5_in_hand_costs_3_at_6_and_nothing_at_7() {
+    let mut config = drops_config(true, true);
+    config.drops_left_bag = 5;
+    config.drops_left_price = 3.0;
+    let room = Ram::new().with(Var::BombMax, 8);
+    let walled = water_wall(&room);
+    let (near, far) = (pack(&room, PACK_NEAR, 0xFF), pack(&walled, PACK_FAR, 0xFF));
+    let leave = |before: &Ram, own: i32| {
+        let before = before.with(Var::Bombs, own as u8);
+        drops_scored(&config, &before, &before.room(EAST), own)
+    };
+    for own in 0..=8 {
+        let scored = leave(&near, own);
+        let want = if own <= 5 { env::end_conditions::DROPS_LEFT } else { EXIT_CORRECT };
+        assert_eq!(scored.ending.as_deref(), Some(want), "{own}");
+        let price = scored.rewards.get("penalty-left-bombs").map(|o| o.value);
+        assert_eq!(price, (own == 6).then_some(-3.0), "{own}");
+        // The price is the whole 3 off the step, not what the clamp leaves of it.
+        if own == 6 {
+            assert!(approx(leave(&near, 7).rewards.value() - scored.rewards.value(), 3.0));
+        }
+        let scored = leave(&far, own);
+        assert_eq!(scored.ending.as_deref(), Some(EXIT_CORRECT), "out of reach at {own}");
+        assert!(!scored.rewards.contains("penalty-left-bombs"), "out of reach at {own}");
+    }
+}
+
+/// Under `drops_left_price` a task's `left_drop_penalty` (the Wizzrobes') is for hearts and fairies alone: a pack
+/// is never charged twice, and at 7 in hand not at all.
+#[test]
+fn the_bomb_price_takes_the_packs_out_of_the_left_drop_penalty() {
+    let near = pack(&Ram::new().with(Var::BombMax, 8), PACK_NEAR, 0xFF);
+    for (price, own, want) in [(0.0, 7, true), (3.0, 7, false), (3.0, 6, false), (3.0, 3, false)] {
+        let mut config = drops_config(true, true);
+        config.drops_left_bag = 5;
+        config.reward.left_drop_penalty = 3.0;
+        config.drops_left_price = price;
+        let before = near.with(Var::Bombs, own as u8);
+        let scored = drops_scored(&config, &before, &before.room(EAST), own);
+        assert_eq!(scored.rewards.contains("penalty-left-drop"), want, "price {price}, {own} in hand");
+    }
+}
+
+/// `reward.weapon_bomb_miss` (Manhandla's task, 0.25): a bomb that hurt nothing in a `bomb_weapon` room costs it beside
+/// `penalty-bomb-used`, 0.50 in all, whatever the route needs ahead; one that hurt something costs its use alone; a bomb
+/// in any other room keeps the route's price.
+#[test]
+fn a_missed_bomb_in_a_bomb_weapon_room_costs_the_tasks_price() {
+    let manhandla = MapLocation::new(3, 0x4d, false);
+    assert!(MAP.bomb_weapon(manhandla));
+    let mut room = Ram::new().with(Var::Bombs, 3).room(manhandla);
+    room.enemy(3, enemy::MANHANDLA, 40, 60);
+    let at = |r: &Ram, state: u8| r.with(Var::BombOrFlameAnimation, state).with(Var::Bombs, 2);
+    let paid = |room: &Ram, ahead: i32, hurt: bool| -> f64 {
+        let mut c = critic();
+        c.weapon_bomb_miss = 0.25;
+        let o = Objective { own_bombs: 3, bombs_ahead: ahead, ..objective(&[EAST]) };
+        let mut end = step(&at(room, 0x13), &at(room, 0x14), "WAIT 8");
+        if hurt {
+            end.observed.blast_bombs = zelda::ledger::weapon_bit(zelda::ledger::BOMB_1);
+        }
+        let steps = [step(room, &at(room, 0x12), "BOMB N"), step(&at(room, 0x12), &at(room, 0x13), "WAIT 8"), end];
+        steps.iter().map(|change| critique_with(&mut c, change, &o, None, 0).value()).sum()
+    };
+    assert!(approx(paid(&room, 5, false), -0.5));
+    assert!(approx(paid(&room, 0, false), -0.5), "the route needs no more bombs");
+    assert!(approx(paid(&room, 5, true), -0.25));
+    let mut other = Ram::new().with(Var::Bombs, 3);
+    other.enemy(3, enemy::STALFOS, 40, 60);
+    assert!(approx(paid(&other, 0, false), -0.25), "no bomb_weapon room");
+}

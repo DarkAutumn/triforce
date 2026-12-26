@@ -47,6 +47,8 @@ pub const REWARD_MANHANDLA_HAND: &str = "reward-manhandla-hand";
 /// 2.0.4.0, W1 (`crate::critic::WASTED_BOMB_SCALE`): a weapon bomb whose blast hurt nothing, priced by what a bomb is
 /// worth to the route ahead.
 pub const PENALTY_BOMB_WASTED: &str = "penalty-bomb-wasted";
+/// `drops_left_price`: outside the step's clamp, where the exit's own +1 would swallow a third of it.
+pub const PENALTY_LEFT_BOMBS: &str = "penalty-left-bombs";
 /// 2.0.4.0 (KeyWaste, `reward.key_waste`): a key spent on a locked door that is not the route's way out of the room.
 pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
 /// The split swing's pay (action schema 5, docs/split-swing-design.md 2.5; `reward.split_one_side` and
@@ -90,6 +92,7 @@ pub fn is_unclamped(name: &str) -> bool {
             | PENALTY_UNLANDED_CREDIT
             | PENALTY_BOMB_SPOILED
             | PENALTY_BOMB_WASTED
+            | PENALTY_LEFT_BOMBS
             | PENALTY_KEY_WASTED
             | REWARD_MANHANDLA_HAND
             | REWARD_SPLIT_SWING_SECOND
@@ -103,7 +106,7 @@ pub fn is_unclamped(name: &str) -> bool {
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 86] = [
+pub const REWARD_TERMS: [&str; 87] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -190,6 +193,7 @@ pub const REWARD_TERMS: [&str; 86] = [
     PENALTY_SWING_DAMAGE,
     REWARD_SWING_SETTLED,
     PENALTY_SWING_SETTLED,
+    PENALTY_LEFT_BOMBS,
 ];
 
 /// A named reward (value >= 0, name `reward*`) or penalty (value <= 0, name `penalty*`).
@@ -448,7 +452,7 @@ pub fn score_step(
     // (with `drops_left_narrow`, only packs he could walk to and take whole).
     if ending.as_deref() == Some(EXIT_CORRECT)
         && config.endings.contains_key(DROPS_LEFT)
-        && drops_left(c, config.drops_left_narrow)
+        && drops_left(c, config.narrow_bag())
     {
         ending = Some(DROPS_LEFT.to_owned());
     }
@@ -586,15 +590,17 @@ pub fn price_predictions(
 pub const PRICED_SUBSET_ENTRIES: usize = 6;
 
 /// The step leaves its room with wanted bomb drops lying behind ([`crate::objective::bombs_left_behind`] of the state
-/// before the exit, with the bag as that state's objective counted it); `narrow` (the task's `drops_left_narrow`):
-/// only those [`crate::objective::bombs_left_in_reach`] counts, by that state's objective.
-pub fn drops_left(c: &Critique, narrow: bool) -> bool {
+/// before the exit, with the bag as that state's objective counted it); `narrow_bag` (the task's `drops_left_narrow`,
+/// [`SpecialistConfig::narrow_bag`]): only those [`crate::objective::bombs_left_in_reach`] counts, by that state's
+/// objective, while Link holds that many of his own or fewer.
+pub fn drops_left(c: &Critique, narrow_bag: Option<i32>) -> bool {
     let before = &c.change.previous;
     before.full_location() != c.change.state.full_location()
-        && if narrow {
-            crate::objective::bombs_left_in_reach(before, c.prev_objective) > 0
-        } else {
-            crate::objective::bombs_left_behind(before, c.prev_objective.own_bombs) > 0
+        && match narrow_bag {
+            Some(bag) => {
+                c.prev_objective.own_bombs <= bag && crate::objective::bombs_left_in_reach(before, c.prev_objective) > 0
+            }
+            None => crate::objective::bombs_left_behind(before, c.prev_objective.own_bombs) > 0,
         }
 }
 
