@@ -9,9 +9,10 @@ import torch
 from triforce import _native
 from triforce.lab.record import hit_label, settled
 from triforce.rollout_buffer import RolloutBuffer
+from triforce.zelda_enums import ActionKind
 
 from .conftest import REPO_STATES_DIR, require_state
-from .networks import random_network
+from .networks import random_network, scripted
 
 NEVER = float('-inf')
 
@@ -30,7 +31,7 @@ def test_only_a_visit_that_ended_well_teaches_and_no_wrong_door_is_fed():
 
 def test_a_shard_waits_for_the_end_of_its_visits():
     def shard(jobs, ended):
-        return {'job': torch.tensor(jobs)}, [{'job': j, 'info': {'outcome': o}} for j, o in ended]
+        return {'job': torch.tensor(jobs)}, [{'job': j, 'info': {'outcome': o, 'start_state': f's{j}'}} for j, o in ended]
     given = [shard([1, 1, 2], [(1, 'success')]), shard([2, 2, 3], []),
              shard([2, 3, 4], [(2, 'soft-failure'), (3, 'success')])]
     taken = []
@@ -43,7 +44,10 @@ def test_a_shard_waits_for_the_end_of_its_visits():
     first, events = next(out)
     assert len(taken) == 3, "visit 2 is open until the third shard"
     assert first['visit_won'].tolist() == [True, True, False] and events[0]['job'] == 1
-    assert [batch['visit_won'].tolist() for batch, _ in out] == [[False, False, True], [False, True, False]]
+    assert first['visit_start'] == ['s1', 's1', 's2'], "visit 2's start, from the third shard"
+    rest = [batch for batch, _ in out]
+    assert [batch['visit_won'].tolist() for batch in rest] == [[False, False, True], [False, True, False]]
+    assert rest[1]['visit_start'] == ['s2', 's3', None]
 
 
 def _rollout(tmp_path, name, aid=None, steps=64):
@@ -60,6 +64,10 @@ def _rollout(tmp_path, name, aid=None, steps=64):
 
 def test_labelling_judges_the_teachers_actions_and_leaves_the_play_alone(tmp_path):
     aid = {'aid': 'hits:16:4:0.25:8:16', 'act': False, 'plain': [], 'teacher': random_network(3).to_native()}
+    certain = _rollout(tmp_path, 'certain', {**aid, 'teacher': scripted('WAIT 8').to_native()})
+    joints = torch.nn.functional.one_hot(certain.actions @ torch.tensor([32, 4, 1]), 352).bool()
+    others = (certain.hit_judged & ~joints).nonzero()[:, 2]
+    assert len(others) and (others // 32 == ActionKind.WAIT).all(), "a sure teacher's one action, and the student's own"
     plain, labelled = _rollout(tmp_path, 'plain'), _rollout(tmp_path, 'labelled', aid)
     for name in ('actions', 'logp_ent_val', 'rewards', 'frames', 'health_lost', 'dones', 'masks'):
         assert torch.equal(getattr(plain, name), getattr(labelled, name)), name

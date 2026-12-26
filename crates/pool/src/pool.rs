@@ -1005,7 +1005,7 @@ fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
         };
         let mut vetoes = None;
         if let Some(aid) = spoil {
-            let judged = spoil_aid(
+            vetoes = spoil_aid(
                 env,
                 id,
                 actor,
@@ -1016,8 +1016,6 @@ fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
                 (&mut action, &mut decision),
                 &mut spoil_scratch,
             )?;
-            vetoes = judged.map(|(verdict, _)| verdict);
-            out.spoil.push(judged.unwrap_or_default());
         }
         if let Some(aid) = hits {
             out.hit.push(hit_aid(
@@ -1028,10 +1026,13 @@ fn run_rollout<E: PoolEnv, Ac: Actor<E::Action>, P: Planner<E>>(
                 slot,
                 situation,
                 aid,
-                vetoes.map(|v| (v, &spoil_scratch.candidates[..])),
+                vetoes.as_mut().map(|(v, _)| (v, &spoil_scratch.candidates[..])),
                 (&mut action, &mut decision),
                 &mut hit_scratch,
             )?);
+        }
+        if spoil.is_some() {
+            out.spoil.push(vetoes.unwrap_or_default());
         }
         out.job.push(slot.job);
         out.step.push(slot.step);
@@ -1253,7 +1254,7 @@ impl<A, S> HitScratch<A, S> {
 /// - the drawn `action`; refused, and the teacher acting: the first of the actor's alternatives that isn't, isn't
 ///   vetoed and leaves the room only to where the draw itself went.
 ///
-/// `vetoed`: the spoil aid's verdict at this decision, and its candidates.
+/// `vetoed`: the spoil aid's verdict at this decision, which what is judged here goes into too, and its candidates.
 #[allow(clippy::too_many_arguments)]
 fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
     env: &mut E,
@@ -1263,7 +1264,7 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
     slot: &Staged,
     situation: Situation,
     aid: &HitRollout<Ac>,
-    mut vetoed: Option<(SpoilVerdict, &[(E::Action, u8)])>,
+    mut vetoed: Option<(&mut SpoilVerdict, &[(E::Action, u8)])>,
     (action, decision): (&mut E::Action, &mut Decision),
     s: &mut HitScratch<E::Action, Ac::Scratch>,
 ) -> Res<HitRow<E::Action>, E> {
@@ -1304,8 +1305,8 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
             stays += f64::from(*p);
         }
     }
-    let edits = stays > HIT_LEAST && row.judged.iter().any(|v| v.refused == Some(true));
-    if edits {
+    row.edits = stays > HIT_LEAST && row.judged.iter().any(|v| v.refused == Some(true));
+    if row.edits {
         for (a, p) in &s.legal[next..] {
             if unjudged < WRONG_LEFT * stays {
                 break;
@@ -1324,7 +1325,7 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
         return Ok(row);
     }
     if !aid.act {
-        s.patience.replaced += u32::from(edits);
+        s.patience.replaced += u32::from(row.edits);
         return Ok(row);
     }
     s.alternatives.clear();

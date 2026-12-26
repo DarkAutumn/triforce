@@ -668,7 +668,7 @@ fn rollout_array<'py, T: numpy::Element>(
 }
 
 /// The `EnvPool.rollout` buffer keys (`obs` holds one per observation key).
-const ROLLOUT_KEYS: [&str; 38] = [
+const ROLLOUT_KEYS: [&str; 39] = [
     "obs",
     "starts",
     "actions",
@@ -705,6 +705,7 @@ const ROLLOUT_KEYS: [&str; 38] = [
     "hit_judged",
     "hit_refused",
     "hit_wrong",
+    "hit_edits",
     "hit_replaced",
     "hit_frames",
 ];
@@ -805,11 +806,12 @@ struct RolloutOut<'py> {
     spoil_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
     spoil_left: Option<PyReadwriteArrayDyn<'py, f32>>,
     /// The hit aid's verdicts ([`HitRollout`]; a teacher aid: docs/rust-actor.md "The hit aid"): per row the joint
-    /// actions it judged, those it refused and those that left the room by a wrong way, whether the actor's draw was
-    /// replaced, and the frames its trials emulated.
+    /// actions it judged, those it refused and those that left the room by a wrong way, whether the label is one to
+    /// edit, whether the actor's draw was replaced, and the frames its trials emulated.
     hit_judged: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_refused: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_wrong: Option<PyReadwriteArrayDyn<'py, bool>>,
+    hit_edits: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_replaced: Option<PyReadwriteArrayDyn<'py, bool>>,
     hit_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
 }
@@ -996,6 +998,7 @@ impl<'py> RolloutOut<'py> {
             hit_judged: rollout_array(out, "hit_judged", &[n, steps, JOINT])?,
             hit_refused: rollout_array(out, "hit_refused", &[n, steps, JOINT])?,
             hit_wrong: rollout_array(out, "hit_wrong", &[n, steps, JOINT])?,
+            hit_edits: rollout_array(out, "hit_edits", &[n, steps])?,
             hit_replaced: rollout_array(out, "hit_replaced", &[n, steps])?,
             hit_frames: rollout_array(out, "hit_frames", &[n, steps])?,
         })
@@ -1126,6 +1129,10 @@ impl<'py> RolloutOut<'py> {
                         dst[joint_index(v.action)] = true;
                     }
                 }
+            }
+            if let Some(a) = self.hit_edits.as_mut() {
+                let flat: Vec<bool> = (0..steps).map(|t| r.hit.get(t).is_some_and(|h| h.edits)).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
             }
             if let Some(a) = self.hit_replaced.as_mut() {
                 let flat: Vec<bool> = (0..steps).map(|t| r.hit.get(t).is_some_and(|h| h.replaced)).collect();
@@ -1446,7 +1453,7 @@ impl PyEnvPool {
     /// in_cave)], 'teacher': policy}`: every decision outside the `plain` rooms is judged for the labels, the likeliest
     /// actions of `teacher` (None: of the policy acting) first (`pool::rollout::HitRollout`): `hit_judged`,
     /// `hit_refused` and `hit_wrong` `[n, steps, 352]` bool over the joint actions (judged for hits; refused; out of the
-    /// room by a wrong way) and `hit_frames` `[n, steps]` int64; with `act` a refused draw is replaced as a play's is
+    /// room by a wrong way), `hit_edits` `[n, steps]` bool (the label is one to edit) and `hit_frames` `[n, steps]` int64; with `act` a refused draw is replaced as a play's is
     /// (`hit_replaced` `[n, steps]` bool). It comes after `spoil_aid`. Neither goes with `search`.
     #[pyo3(signature = (policies, steps, out, deterministic=false, search=None, tried=None, spoil_aid=None, hit_aid=None))]
     #[allow(clippy::too_many_arguments)]

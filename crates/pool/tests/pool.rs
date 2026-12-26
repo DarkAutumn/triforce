@@ -842,21 +842,21 @@ fn refused_and_wrong(r: &EnvRollout<i64>) -> Vec<(Vec<i64>, Vec<i64>)> {
 #[test]
 fn the_hit_aid_labels_a_rollout_and_swaps_the_teachers_draws() {
     let probs = [0.9, 0.0599, 0.03, 0.01, 0.0001];
-    let cfg = Config { touching: vec![0], leaving: vec![(2, 8), (4, 7)], wrong: vec![7], ..Config::default() };
+    let cfg = Config { touching: vec![0, 1], leaving: vec![(2, 8), (4, 7)], wrong: vec![7], ..Config::default() };
     let plain = pool(2, 1, 5, cfg.clone()).rollout(24, ranked(Some(probs))).unwrap();
     let label = pool(2, 1, 5, cfg.clone()).rollout_aided(24, ranked(Some(probs)), None, None, hits(false, None, vec![])).unwrap();
     let act = pool(2, 1, 5, cfg.clone()).rollout_aided(24, ranked(Some(probs)), None, None, hits(true, None, vec![])).unwrap();
     for ((_, p), (_, l)) in plain.iter().zip(&label) {
         assert_eq!(p.actions, l.actions, "labelling plays as before");
-        assert!(refused_and_wrong(l).iter().all(|row| *row == (vec![0], vec![4])), "{:?}", refused_and_wrong(l));
+        assert!(refused_and_wrong(l).iter().all(|row| *row == (vec![0, 1], vec![4])), "{:?}", refused_and_wrong(l));
         assert!(l.hit.iter().all(|row| !row.replaced));
     }
     let swapped: Vec<i64> = act
         .iter()
         .flat_map(|(_, a)| a.actions.iter().zip(&a.hit).filter(|(_, row)| row.replaced).map(|(&action, _)| action))
         .collect();
-    assert!(!swapped.is_empty() && swapped.iter().all(|&a| a == 1), "{swapped:?}");
-    assert!(act.iter().all(|(_, a)| a.actions.iter().all(|&x| x != 0)));
+    assert!(!swapped.is_empty() && swapped.iter().all(|&a| a == 3), "not 2, a way out: {swapped:?}");
+    assert!(act.iter().all(|(_, a)| a.actions.iter().all(|&x| x > 1)));
     // A room left plain is not looked at.
     let off = pool(2, 1, 5, cfg).rollout_aided(8, ranked(Some(probs)), None, None, hits(true, None, vec![1])).unwrap();
     assert!(off.iter().all(|(_, r)| r.hit.iter().all(|row| row.judged.is_empty() && row.frames == 0)));
@@ -879,9 +879,10 @@ fn the_hit_aid_judges_the_labelling_teachers_actions() {
         assert_eq!(judged(&row, 2).unwrap().refused, Some(true));
         assert!(judged(&row, 4).unwrap().wrong);
     }
-    for row in rows([0.0, 0.01, 0.98, 0.0, 0.01]) {
+    for row in rows([0.0, 0.005, 0.99, 0.0, 0.005]) {
         assert_eq!(judged(&row, 2).unwrap().refused, Some(true));
-        assert!(judged(&row, 1).is_none_or(|v| v.refused.is_some()), "no scan: {row:?}");
+        // Action 4 is judged only where the student drew it: no scan for ways out (which judges no hits).
+        assert!(!row.edits && judged(&row, 4).is_none_or(|v| v.refused.is_some()), "{row:?}");
     }
 }
 

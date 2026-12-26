@@ -128,7 +128,8 @@ def shard_arrays(batch: dict) -> dict:
     if 'hit_refused' in batch:
         judged = batch['hit_judged']
         left = torch.where(judged, 0.0, joint.float().exp()).sum(dim=1)
-        joint, mass = hit_label(joint, batch['hit_refused'], batch['hit_wrong'], batch['visit_won'])
+        joint, mass = hit_label(joint, batch['hit_refused'], batch['hit_wrong'],
+                                batch['visit_won'] & batch['hit_edits'])
         arrays.update(hit_mass=mass.numpy().astype(np.float16), hit_left=left.numpy().astype(np.float16),
                       hit_replaced=batch['hit_replaced'].numpy(), visit_won=batch['visit_won'].numpy(),
                       hit_refused=np.packbits(batch['hit_refused'].numpy(), axis=1),
@@ -172,29 +173,31 @@ def spoil_label(joint: torch.Tensor, vetoed: torch.Tensor) -> tuple[torch.Tensor
 
 
 def hit_label(joint: torch.Tensor, refused: torch.Tensor, wrong: torch.Tensor,
-              won: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """The hit aid's edit of a teacher's labels (``refuse_label``): ``refused`` and ``wrong`` ``[n, 352]`` bool, ``won``
-    ``[n]`` bool. A row is edited only in a visit that ended well and where an action was refused, and then every way
-    out of the room but the objective's goes too: scaling up what is left must not feed a wrong door (T1: the aid's
+              teaches: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The hit aid's edit of a teacher's labels (``refuse_label``): ``refused`` and ``wrong`` ``[n, 352]`` bool, ``teaches``
+    ``[n]`` bool: the visit ended well and the row is one to edit (its wrong ways out were looked for). Where an action
+    was refused there, every way out of the room but the objective's goes too: scaling up what is left must not feed a wrong door (T1: the aid's
     lost runs were wrong exits after a run of refusals beside one)."""
-    edits = won & (refused & torch.isfinite(joint)).any(dim=1)
+    edits = teaches & (refused & torch.isfinite(joint)).any(dim=1)
     return refuse_label(joint, (refused | wrong) & edits.unsqueeze(1))
 
 
 def settled(shards):
     """``rollout_shards``' pairs under the hit aid, each held back until every visit in it has ended, with
-    ``visit_won`` ``[n]`` (the visit ended in success) in the batch. A visit still open when the recording ends
-    hasn't."""
-    waiting, won = deque(), {}
+    ``visit_won`` ``[n]`` (the visit ended in success) and ``visit_start`` (a list: its start state) in the batch. A
+    visit still open when the recording ends hasn't ended well, and its start is None."""
+    waiting, ended = deque(), {}
 
     def done(batch, episodes):
-        batch['visit_won'] = torch.tensor([won.get(job, False) for job in batch['job'].tolist()], dtype=torch.bool)
+        ends = [ended.get(job, (None, False)) for job in batch['job'].tolist()]
+        batch['visit_start'] = [start for start, _ in ends]
+        batch['visit_won'] = torch.tensor([won for _, won in ends], dtype=torch.bool)
         return batch, episodes
 
     for batch, episodes in shards:
-        won.update({e['job']: e['info']['outcome'] == 'success' for e in episodes})
+        ended.update({e['job']: (e['info']['start_state'], e['info']['outcome'] == 'success') for e in episodes})
         waiting.append((batch, episodes))
-        while waiting and all(job in won for job in waiting[0][0]['job'].unique().tolist()):
+        while waiting and all(job in ended for job in waiting[0][0]['job'].unique().tolist()):
             yield done(*waiting.popleft())
     while waiting:
         yield done(*waiting.popleft())

@@ -231,7 +231,7 @@ default) the aid edits the teacher's labels as the spoil aid does (`docs/spoil-a
 - **Silent as in a play:** after N refused draws without progress, counted from the rollout's start at the earliest.
 - **Rooms left plain** (`--hit-aid-plain`): 7x0d and 7x2a, where it made the teachers slower and hardly spared a hit.
 - **Count before training on it:** `meta.json`'s `visits` (every recording's: door, ending, visits) and `hit_aid.doors`
-  (rows, refused, edited, the probability of a wrong way out before and after). A door whose visits end in `exit-wrong` more
+  (rows, refused, edited, and kept: refused, but the teacher had 2% or less for anything else). A door whose visits end in `exit-wrong` more
   often than in a recording without the aid is recorded without it.
 
 **The stall signal of `escape` and `relax`** is the env's linger count (`zelda::linger`,

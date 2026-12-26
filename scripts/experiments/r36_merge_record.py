@@ -76,8 +76,7 @@ probability taken out, the frames its windows emulated).
 
 ``--hit-aid`` (off by default) is the hit aid, another teacher aid (docs/rust-actor.md "In a recording"): the actions
 that cost a hit are taken out of the teacher's labels in visits that end well and, the teacher acting, out of its draws,
-in every room but ``--hit-aid-plain``'s. ``meta.json``'s ``hit_aid`` counts the rows by door, and the probability the
-edited rows gave a wrong way out before and after the edit; ``visits``, in every recording, the visits that ended by door
+in every room but ``--hit-aid-plain``'s. ``meta.json``'s ``hit_aid`` counts the rows by door (``count_hits``); ``visits``, in every recording, the visits that ended by door
 and ending. **Compare those with a recording without the aid before anything trains on it:** a door whose visits end in
 ``exit-wrong`` more often is recorded without it."""
 
@@ -279,7 +278,6 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
     # teacher's probability taken out, the most left unjudged on a row, the frames its windows emulated.
     aid = {'judged': 0, 'edited': 0, 'replaced': 0, 'mass': 0.0, 'left_max': 0.0, 'frames': 0}
     visits: dict = {}       # door -> ending -> the visits that ended so
-    door_of_job: dict = {}
     hit_doors: dict = {}
     try:
         network = teachers.networks[key] if student is None else student
@@ -289,8 +287,7 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
             for event in events:
                 name = str(event['info'].get('start_state', '?'))
                 used[name] = used.get(name, 0) + 1
-                door = door_of_job[event['job']] = door_of(name)[0]
-                endings = visits.setdefault(door, {})
+                endings = visits.setdefault(door_of(name)[0], {})
                 endings[event['info']['ending']] = endings.get(event['info']['ending'], 0) + 1
             arrays = shard_arrays(batch)
             np.savez_compressed(out / f'shard-{shard:04d}.npz', **arrays)
@@ -304,7 +301,7 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
                 aid['left_max'] = max(aid['left_max'], float(batch['spoil_left'].max()))
                 aid['frames'] += int(batch['spoil_frames'].sum())
             if hit_aid:
-                count_hits(hit_doors, door_of_job, batch, arrays)
+                count_hits(hit_doors, batch, arrays)
     finally:
         collector.close()
     return {'key': key, 'rows': rows, 'seconds': round(time.time() - began, 1), 'last_rollout_episodes': episodes,
@@ -314,25 +311,26 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
             'hit_aid': {**collector.hit_aid, 'doors': dict(sorted(hit_doors.items()))} if hit_aid else None}
 
 
-def count_hits(doors: dict, door_of_job: dict, batch: dict, arrays: dict):
+def count_hits(doors: dict, batch: dict, arrays: dict):
     """Adds a shard's rows under the hit aid to ``doors``: door ('': a visit still open at the recording's end) -> its
-    rows, those of visits that ended well, those with a refused action, edited and replaced, the frames of the trials,
-    and over the edited rows the probability taken out and that of a wrong way out, the teacher's and the label's."""
-    jobs, place = np.unique(batch['job'].numpy(), return_inverse=True)
-    names = np.array([door_of_job.get(int(job), '') for job in jobs])[place]
-    wrong = batch['hit_wrong'].numpy()
-    edited = arrays['hit_mass'] > 0
-    ways = {name: np.where(wrong, np.exp(joint), 0.0).sum(axis=1) * edited for name, joint in
-            (('wrong_teacher', batch['teacher_joint'].numpy()), ('wrong_label', arrays['teacher_joint']))}
-    columns = {'rows': np.ones(len(names)), 'won': arrays['visit_won'],
-               'refused': batch['hit_refused'].numpy().any(axis=1), 'edited': edited, 'replaced': arrays['hit_replaced'], 'frames': batch['hit_frames'].numpy(),
-               'mass': arrays['hit_mass'].astype(np.float64), **ways}
+    ``rows``, those of visits that ``won``, those with a ``refused`` action, ``edited``, ``replaced``, and ``kept`` (won,
+    unedited, and the teacher more likely than not to do what was refused: its label still teaches the hit), the trials'
+    ``frames``, and the teacher's probability on what an edit took out (``mass``), on the refused actions of the kept rows
+    (``kept_mass``) and on wrong ways out over the edited (``wrong``: none of it is left in the label)."""
+    doors_of = {start: '' if start is None else door_of(start)[0] for start in set(batch['visit_start'])}
+    names = np.array([doors_of[start] for start in batch['visit_start']])
+    refused, teacher = batch['hit_refused'].numpy(), np.exp(batch['teacher_joint'].numpy())
+    edited, any_refused = arrays['hit_mass'] > 0, refused.any(axis=1)
+    on_refused = np.where(refused, teacher, 0).sum(axis=1)
+    kept = arrays['visit_won'] & ~edited & (on_refused > 0.5)
+    columns = {'rows': np.ones(len(names), int), 'won': arrays['visit_won'], 'refused': any_refused, 'edited': edited,
+               'replaced': arrays['hit_replaced'], 'kept': kept, 'frames': batch['hit_frames'].numpy(),
+               'mass': arrays['hit_mass'].astype(np.float64), 'kept_mass': on_refused * kept,
+               'wrong': np.where(batch['hit_wrong'].numpy(), teacher, 0).sum(axis=1) * edited}
     for door in np.unique(names):
-        rows = names == door
         counts = doors.setdefault(str(door), dict.fromkeys(columns, 0))
         for column, values in columns.items():
-            total = float(values[rows].sum())
-            counts[column] += total if column in ('mass', *ways) else int(total)
+            counts[column] += values[names == door].sum().item()
 
 
 def main(argv=None):

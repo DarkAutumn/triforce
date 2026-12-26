@@ -113,6 +113,8 @@ pub struct HitRollout<Ac> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HitRow<A> {
     pub judged: Vec<HitVerdict<A>>,
+    /// The label is one to edit: something likely was refused, enough may stay, and the rest was tried for wrong ways out.
+    pub edits: bool,
     /// The actor's draw was swapped.
     pub replaced: bool,
     /// Frames its trials emulated.
@@ -121,7 +123,7 @@ pub struct HitRow<A> {
 
 impl<A> Default for HitRow<A> {
     fn default() -> Self {
-        HitRow { judged: Vec::new(), replaced: false, frames: 0 }
+        HitRow { judged: Vec::new(), edits: false, replaced: false, frames: 0 }
     }
 }
 
