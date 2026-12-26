@@ -612,6 +612,7 @@ the magic key, which any% never does.
 | `treasure` | 3 |
 | `objective` | 3 |
 | `clear` | 2 |
+| `rules` (0x2d's `bombs: required`: any% bombs no wall there) | 1 |
 
 A step is counted under each thing that keeps it apart.
 
