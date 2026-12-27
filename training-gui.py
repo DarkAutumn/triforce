@@ -1799,6 +1799,8 @@ def row_bar_label(run: Run, status: str, shown: float) -> str:
         done, total = run.eval_done()
         if run.kind == 'report':
             return 'report'
+        if run.unit == 'decisions' and total:
+            return f'{shown:.0%}'
         noun = {'runs': 'runs', 'episodes': 'eval'}.get(run.unit, '')
         return f'{noun} {done}/{total}'.strip() if total else 'evaluating'
     if status == 'starting':
@@ -1816,7 +1818,7 @@ def row_numbers(run: Run, status: str) -> str:
     unit = run.unit
     done, total = run.eval_done()
     if status == 'evaluating':
-        return f"{done} / {total} {unit}"
+        return f"{fmt_amount(done)} / {fmt_amount(total)} {unit}"
     total = run.eval_episodes() or total
     return f"{total} {unit}" if total else unit
 
@@ -1841,7 +1843,7 @@ def row_phase(run: Run, status: str, now: float) -> str:
         if not total:
             return 'eval starting'
         noun = 'eval ' if run.unit == 'episodes' else ''
-        return f"{noun}{done}/{total} {run.unit} · {fmt_duration(since)}"
+        return f"{noun}{fmt_amount(done)}/{fmt_amount(total)} {run.unit} · {fmt_duration(since)}"
     if status == 'ok':
         return f"done · {iters} · {fmt_duration(duration)}"
     if status == 'early':
@@ -1854,15 +1856,17 @@ def row_phase(run: Run, status: str, now: float) -> str:
 
 
 def row_rate(run: Run, status: str, now: float) -> str:
-    """A run row's speed line: steps/second and time left, or the evaluation's success so far."""
+    """A run row's speed line: steps/second and time left, or the evaluation's success so far (its speed where it
+    has none: a recording) and time left."""
     sps = run.sps()
     if status == 'training':
         eta = run.eta(now)
         parts = [f"{sps:,.0f} sps" if sps else '', f"{fmt_duration(eta)} left" if eta is not None else '']
         return ' · '.join(part for part in parts if part)
-    if status == 'evaluating' and running_rate(run) is not None:
-        eta = run.eval_eta(now)
-        parts = [f"success {fmt_pct(running_rate(run))}", f"{fmt_duration(eta)} left" if eta is not None else '']
+    if status == 'evaluating':
+        eta, rate = run.eval_eta(now), running_rate(run)
+        parts = [f"success {fmt_pct(rate)}" if rate is not None else run_speed(run, status),
+                 f"{fmt_duration(eta)} left" if eta is not None else '']
         return ' · '.join(part for part in parts if part)
     if run.kind:
         return batch_headline(run, compact=True) if status in FINISHED else ''
@@ -6067,13 +6071,15 @@ def log_tail(path: Path | None, lines: int = WEB_LOG_LINES) -> list[str]:
 
 
 def run_speed(run: Run, status: str) -> str:
-    """A run's throughput: steps/second while it trains (and once trained), an evaluation's episodes (a chain's
-    runs, in runs a second) per second while it evaluates or once it has."""
+    """A run's throughput: steps/second while it trains (and once trained) or records, an evaluation's episodes (a
+    chain's runs, in runs a second) per second while it evaluates or once it has."""
     start, progress, _ = run._eval_events()
     if (run.kind or status == 'evaluating') and start and progress:
         done, seconds = progress.get('done') or 0, progress['ts'] - start['ts']
         if run.chain_start is not None:
             return fmt_rate(done / seconds, 'runs') if done > 0 and seconds > 0 else ''
+        if run.unit == 'decisions':         # a recording's: a decision is a training's step
+            return f"{done / seconds:,.0f} sps" if done > 0 and seconds > 0 else ''
         return fmt_episode_rate(done, seconds)
     sps = run.sps() if not run.kind else None
     return f"{sps:,.0f} sps" if sps else ''
