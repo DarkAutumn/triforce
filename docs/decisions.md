@@ -5459,3 +5459,12 @@ own training, mostly any%'s habits (ox1e W, 2x4e N) and Dungeon 8's 8x1e. Its ar
 3. **Pay by damage only from the rod on** (`swing_damage_with_rod`, `hundred` only). Trial T6, goriya with the wooden sword on any%: more hits in both seeds
    (+0.48, +0.28 a round of its 18 doors), wins and time without a common sign. So any% keeps the settled pay; with the rod in hand he chooses between weapons
    and the pay has something to say. A trial of four short trainings at Dungeon 7's Goriya doors settles it before 100%'s teachers train.
+
+## 2026-12-26 — The planner's choices are not learned: 9x10's teaching trial failed (`~/zelda/reverse-c-trial.md`)
+
+300 visits of 9x10, a planner's choices as labels (it plays the room in 18.2 s with 0.18 hits), four twins of a student on two seeds each, judged on 32
+unused arrivals. The taught student was **1.66 ± 0.35 s slower** than the plain one and hit more (1.68 against 1.39). In the fight it matched the planner in
+4% of the unseen decisions where he left the student's move; with the room clear in 75%: it took over the push from the east (74% of visits, 3% before), not
+the fighting. So: no planner's labels in 2.1.0.0's data, and none recorded for 3x4d and 4x13. The push from the east is taught in Wizzrobe's own training
+(its starts and objective, already in the tasks). Touches of the Bubbles fell only with labels that refuse a touch (0.34 ± 0.13 a visit), which is the hit
+aid's way; its trial goes on. Not known: whether near-equal moves, hidden memory or too few visits are the cause.
