@@ -477,7 +477,10 @@ class MultiCollector:
     network trained acts) or 'teacher' (each family's teacher acts; ``teachers`` needed).  ``spoil_aid``: the spoil
     aid, a teacher aid for stage 2's recordings and never the full model's (``docs/spoil-aid.md``): every decision
     with a live weapon bomb is judged (``EnvPool.rollout(spoil_aid=...)``), and with the teacher acting its vetoed
-    draws are replaced ('act'; a student acting keeps its own, 'label'). ``lean``: the lean update's level
+    draws are replaced ('act'; a student acting keeps its own, 'label'). ``hit_aid``: the hit aid's settings
+    (docs/rust-actor.md "The hit aid"; ``{'aid': 'hits:K:S:R:A:N', 'plain': [(level, room, in_cave)]}``), a teacher aid
+    for the same recordings: the family's teacher's likeliest actions are judged at every decision, whoever acts, and
+    with the teacher acting a refused draw is replaced. ``lean``: the lean update's level
     (``triforce.lean``), ``reads`` the observation blocks the student and the teachers that run read, ``pinned`` the
     rollouts in page-locked memory, ``keep_aux`` the auxiliary outputs the recompute keeps for ``held_out`` (at level
     2)."""
@@ -486,12 +489,16 @@ class MultiCollector:
                  seed: int, states_dir=None, curricula: Optional[dict] = None,
                  teachers: Optional[Teachers] = None, actor: str = 'student', tried: Optional[dict] = None,
                  chunk_length: int = 16, sampler: Optional['NeedSampler'] = None, spoil_aid: bool = False,
-                 lean: int = 0, reads: frozenset = frozenset(), pinned: bool = False, keep_aux: tuple = ()):
+                 lean: int = 0, reads: frozenset = frozenset(), pinned: bool = False, keep_aux: tuple = (),
+                 hit_aid: Optional[dict] = None):
         # pylint: disable=too-many-arguments
         if actor not in ('student', 'teacher') or (actor == 'teacher' and teachers is None):
             raise ValueError(f"actor {actor!r}: 'student', or 'teacher' with teachers")
         self.lean, self.reads, self.keep_aux = lean, reads, keep_aux
+        if hit_aid is not None and teachers is None:
+            raise ValueError('hit_aid judges the teachers\' labels: teachers needed')
         self.spoil_aid = ('act' if actor == 'teacher' else 'label') if spoil_aid else None
+        self.hit_aid = None if hit_aid is None else {**hit_aid, 'act': actor == 'teacher'}
         self.families = families
         self.keys = [f.key for f in families]
         self.teachers = teachers
@@ -508,7 +515,7 @@ class MultiCollector:
             self.pools.append(pool)
             self.collectors.append(Collector(pool, steps_per_env, gamma, lam, budget=family.config.max_steps,
                                              tried=tried, chunk_length=chunk_length, spoil_aid=self.spoil_aid,
-                                             pinned=pinned))
+                                             pinned=pinned, hit_aid=self.hit_aid))
         self.steps_per_env = steps_per_env
         self.tried = tried
         self.chunk_length = chunk_length
@@ -553,12 +560,16 @@ class MultiCollector:
         extra = {} if self.tried is None else {'tried': self.tried}
         if self.spoil_aid is not None:
             extra['spoil_aid'] = self.spoil_aid
+        extras = [extra] * len(self.families)
+        if self.hit_aid is not None:        # the student acting, the teacher says which actions to judge
+            extras = [{**extra, 'hit_aid': {**self.hit_aid, 'teacher': None if student is None
+                                            else self.teachers.native(f.key)}} for f in self.families]
         self._ended = [None] * len(self.collectors)
 
         def run(collector, index, policy, position):
             try:
                 collector.pool.rollout([policy], collector._buffers[index].memory_length,  # pylint: disable=protected-access
-                                       collector._views[index], **extra)  # pylint: disable=protected-access
+                                       collector._views[index], **extras[position])  # pylint: disable=protected-access
             except BaseException as err:  # pylint: disable=broad-exception-caught
                 self._errors.append(err)
             self._ended[position] = time.time()

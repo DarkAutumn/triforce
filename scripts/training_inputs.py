@@ -292,11 +292,12 @@ def table_says(tree: Path, named: set) -> str:
     return (f"; fitted from {fitted}" if fitted else '') + ''.join(f"; **{problem}**" for problem in problems)
 
 
-def tree_rows(path: str) -> dict:
+def tree_rows(path: str, data: dict) -> dict:
+    """``data``: the snapshots the launch will name (``--data``); without one a task reads the store's current."""
     tree = require_running(path)
     from triforce import paths   # pylint: disable=import-outside-toplevel
     from triforce.lab import groups                          # pylint: disable=import-outside-toplevel
-    from triforce.lab.collect import room_task, route_only, task_yaml   # pylint: disable=import-outside-toplevel
+    from triforce.lab.collect import demos_folder, room_task, route_only, task_yaml, with_data   # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
     names = sorted(p.stem for p in (tree / 'triforce/states').glob('*.state'))
     records = json.loads((tree / 'triforce/states/entry_states.json').read_text())
@@ -311,7 +312,7 @@ def tree_rows(path: str) -> dict:
     entries += [(key, str(tree / group.tasks[key]) if key in group.tasks else task_yaml(key))
                 for group in loaded for key in group.members if groups.member_room(key)]
     for key, yaml in entries:
-        task = load_specialist(yaml)
+        task = with_data(load_specialist(yaml), data)
         config = room_task(route_only(task.replace(curriculum={'enabled': False}), ROUTE), key,
                            [key, *beside.get(key, ())])
         effective = task.to_dict()
@@ -335,7 +336,8 @@ def tree_rows(path: str) -> dict:
         })
     head = git('rev-parse', 'HEAD', check=False, repo=tree).strip()
     return {'run': f'tree:{path}', 'commit': head[:8], 'network': '(groups.yaml network:)',
-            'chain_hp': table_age('HEAD', repo=tree) + table_says(tree, named), 'demos': str(paths.data_dir('demos')),
+            'chain_hp': table_age('HEAD', repo=tree) + table_says(tree, named), 
+            'demos': str(demos_folder(data) or paths.data_dir('demos')),
             'tasks': tasks, 'teachers': [], 'rehearse': '(the command line)', 'mode': '–', 'health': '–'}
 
 
@@ -402,13 +404,16 @@ def main(argv=None) -> int:
     parser.add_argument('--preset', action='append', default=[], choices=sorted(PRESETS))
     parser.add_argument('--run', action='append', default=[], metavar='NAME/RUN')
     parser.add_argument('--tree', action='append', default=[], metavar='PATH', help="the running checkout (.)")
+    parser.add_argument('--data', action='append', default=[], metavar='KIND=NAME',
+                        help="read a tree's tasks from this store snapshot, as the launch will (lab.train --data)")
     parser.add_argument('--plays', action='append', default=[], metavar='KEY[=TASK_YAML]')
     parser.add_argument('--out', default=None)
     args = parser.parse_args(argv)
     health = Health()
     rows = [store_rows(ref, health) for preset in args.preset for ref in PRESETS[preset]]
     rows += [store_rows(ref, health) for ref in args.run]
-    rows += [tree_rows(path) for path in args.tree]
+    from triforce.lab.collect import data_options            # pylint: disable=import-outside-toplevel
+    rows += [tree_rows(path, data_options(args.data)) for path in args.tree]
     play_rows = [row for spec in args.plays for row in plays(spec)]
     given = sys.argv[1:] if argv is None else argv
     shown = [a for i, a in enumerate(given) if a != '--out' and (i == 0 or given[i - 1] != '--out')]

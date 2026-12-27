@@ -311,8 +311,8 @@ def running_checkout() -> Path:
     return Path(triforce.__file__).resolve().parent.parent
 
 
-def tree_tasks(path: str, families):
-    """The checkout's tasks as they would train now (``lab.collect``: the route part's yaml, the route's states), and
+def tree_tasks(path: str, families, data: dict):
+    """The checkout's tasks as they would train now, from the snapshots ``data`` names (``--data``) (``lab.collect``: the route part's yaml, the route's states), and
     its room teachers' (``triforce/groups.yaml``'s room members: the group's task file), each cut by ``room_task`` as
     ``lab.train --group`` cuts it (a room member to its room, a family member without the rooms other teachers hold)."""
     if Path(path).resolve() != running_checkout():
@@ -320,7 +320,7 @@ def tree_tasks(path: str, families):
                          f"checkout's own venv from inside it (tree:.)")
     from triforce import registry                            # pylint: disable=import-outside-toplevel
     from triforce.lab import groups                          # pylint: disable=import-outside-toplevel
-    from triforce.lab.collect import room_task, route_only, task_yaml   # pylint: disable=import-outside-toplevel
+    from triforce.lab.collect import room_task, route_only, task_yaml, with_data   # pylint: disable=import-outside-toplevel
     from triforce.paths import ROOT                          # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
     rooms = {key: str(ROOT / group.tasks[key]) if key in group.tasks else task_yaml(key)
@@ -331,7 +331,7 @@ def tree_tasks(path: str, families):
                     if not p.stem.startswith('_')] + list(rooms)
     code = Code(tree=path)
     for key in map(registry.canonical_policy, families):
-        config = load_specialist(rooms.get(key) or task_yaml(key))
+        config = with_data(load_specialist(rooms.get(key) or task_yaml(key)), data)
         config = route_only(config.replace(curriculum={'enabled': False}), ROUTE)
         config = room_task(config, key, [key, *beside.get(key, ())])
         yield key, config.to_dict(), code, None, f'tree:{path}'
@@ -480,7 +480,8 @@ def start_rules(key: str, effective: dict) -> tuple:
                          f"than {MIN_CHAIN_SAMPLES} arrivals, so its reason ({hidden['reason'] or 'none given'}) no "
                          f"longer describes the task's starts")
     if (effective.get('harvested_fraction') or 0) > 0 and missing is None:
-        folder = Path(load_specialist(task_yaml(key)).harvested_dir()).parent
+        task = load_specialist(task_yaml(key)).replace(harvested_snapshot=effective.get('harvested_snapshot'))
+        folder = Path(task.harvested_dir()).parent
         problems = harvest_problems(folder, harvest_model(effective), effective.get('state_routes'))
         errors += [f"- {key}: harvested_fraction {effective['harvested_fraction']}: {problem}" for problem in problems]
         manifest = read_manifest(folder)
@@ -493,6 +494,7 @@ def start_rules(key: str, effective: dict) -> tuple:
 
 def build(args) -> tuple:
     """(the report's markdown, the start-rule errors of the running checkout's task files)."""
+    from triforce.lab.collect import data_options            # pylint: disable=import-outside-toplevel
     from triforce._native import Game, route_steps   # pylint: disable=import-outside-toplevel
     steps = {s['index']: s for s in route_steps(ROUTE)}
     by_door = {door_of_step(s): s for s in steps.values()}
@@ -522,7 +524,7 @@ def build(args) -> tuple:
     families = defaultdict(list)       # key -> [(label, effective, code, counts, source)]
     for label, spec in train:
         kind, _, rest = spec.partition(':')
-        source = store_tasks(rest, cache) if kind == 'store' else tree_tasks(rest, args.family)
+        source = store_tasks(rest, cache) if kind == 'store' else tree_tasks(rest, args.family, data_options(args.data))
         for key, effective, code, counts, name in source:
             if args.family and key not in args.family:
                 continue
@@ -670,6 +672,8 @@ def main(argv=None) -> int:
     rep = sub.add_parser('report', help="the table, every family of the sources")
     rep.add_argument('--preset', action='append', default=[], choices=sorted(SHIPS))
     rep.add_argument('--train', action='append', default=[], metavar='LABEL=store:RUN,...|tree:PATH')
+    rep.add_argument('--data', action='append', default=[], metavar='KIND=NAME',
+                     help="read a tree's tasks from this store snapshot, as the launch will (lab.train --data)")
     rep.add_argument('--arrivals', action='append', default=[],
                      metavar='LABEL=FILE,...|LABEL=preset:VERSION|LABEL=whole:VERSION')
     rep.add_argument('--family', nargs='*', default=[], metavar='KEY', help="only these policy keys")

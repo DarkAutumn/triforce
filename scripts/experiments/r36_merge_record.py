@@ -72,7 +72,13 @@ the lead, Dec 22): on a decision with a live weapon bomb, the swings the spoil c
 probability 0 in the teacher's labels (the rest renormalised) and, the teacher acting, are not drawn; the student's
 observation and mask are unchanged. Shards mark the rows edited (``lab.record.shard_arrays``: ``spoil_vetoed``,
 ``spoil_mass``, ``spoil_replaced``); ``meta.json``'s ``spoil_aid`` counts them (rows judged, edited, replaced, the
-probability taken out, the frames its windows emulated)."""
+probability taken out, the frames its windows emulated).
+
+``--hit-aid`` (off by default) is the hit aid, another teacher aid (docs/rust-actor.md "In a recording"): the actions
+that cost a hit are taken out of the teacher's labels in visits that end well and, the teacher acting, out of its draws,
+in every room but ``--hit-aid-plain``'s. ``meta.json``'s ``hit_aid`` counts the rows by door (``count_hits``); ``visits``, in every recording, the visits that ended by door
+and ending. **Compare those with a recording without the aid before anything trains on it:** a door whose visits end in
+``exit-wrong`` more often is recorded without it."""
 
 import argparse
 import json
@@ -93,7 +99,8 @@ from triforce.lab.collect import (Family, MultiCollector, Teachers, check_room_s
                                   room_task, task_yaml)
 from triforce.lab.health import Unhealthy, check_allowed, check_teachers
 from triforce.lab.recipe import SWITCH_KEYS, network_reads
-from triforce.lab.record import rollout_shards, shard_arrays
+from triforce.lab.record import hit_aid_arguments, hit_options, rollout_shards, settled, shard_arrays
+from triforce.lab.teacher.records import door_of
 from triforce.lab.train import parse_try_others
 from triforce.specialist import load_specialist
 from triforce.train import resolve_warm_start
@@ -257,24 +264,31 @@ def switches_off(network, config) -> list[str]:
 
 
 def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, teachers: Teachers, envs: int,
-           student=None, tried=None, spoil_aid: bool = False) -> dict:
+           student=None, tried=None, spoil_aid: bool = False, hit_aid: dict | None = None) -> dict:
+    # pylint: disable=too-many-locals
     out.mkdir(parents=True, exist_ok=True)
     began = time.time()
     collector = MultiCollector([Family(key, config, envs)], out / 'run', STEPS_PER_ENV,
                                0.99, 0.95, seed=seed, states_dir=states_dir, teachers=teachers,
-                               actor='teacher' if student is None else 'student', tried=tried, spoil_aid=spoil_aid)
+                               actor='teacher' if student is None else 'student', tried=tried, spoil_aid=spoil_aid,
+                               hit_aid=hit_aid)
     rows = episodes = 0
     used: dict = {}
     # The spoil aid's count (a teacher aid, docs/spoil-aid.md): rows judged, rows edited, draws replaced, the
     # teacher's probability taken out, the most left unjudged on a row, the frames its windows emulated.
     aid = {'judged': 0, 'edited': 0, 'replaced': 0, 'mass': 0.0, 'left_max': 0.0, 'frames': 0}
+    visits: dict = {}       # door -> ending -> the visits that ended so
+    hit_doors: dict = {}
     try:
         network = teachers.networks[key] if student is None else student
         # The next rollout plays while a shard is written (``lab.record.rollout_shards``, Perf56).
-        for shard, (batch, events) in enumerate(rollout_shards(collector, network, teachers.device, rollouts)):
+        shards = rollout_shards(collector, network, teachers.device, rollouts)
+        for shard, (batch, events) in enumerate(settled(shards) if hit_aid else shards):
             for event in events:
                 name = str(event['info'].get('start_state', '?'))
                 used[name] = used.get(name, 0) + 1
+                endings = visits.setdefault(door_of(name)[0], {})
+                endings[event['info']['ending']] = endings.get(event['info']['ending'], 0) + 1
             arrays = shard_arrays(batch)
             np.savez_compressed(out / f'shard-{shard:04d}.npz', **arrays)
             rows += batch['masks'].shape[0]
@@ -286,11 +300,44 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
                 aid['mass'] += float(arrays['spoil_mass'].astype(np.float64).sum())
                 aid['left_max'] = max(aid['left_max'], float(batch['spoil_left'].max()))
                 aid['frames'] += int(batch['spoil_frames'].sum())
+            if hit_aid:
+                count_hits(hit_doors, batch, arrays)
     finally:
         collector.close()
     return {'key': key, 'rows': rows, 'seconds': round(time.time() - began, 1), 'last_rollout_episodes': episodes,
             'seed': seed, 'start_states_used': dict(sorted(used.items())),
-            'spoil_aid': {'mode': collector.spoil_aid, **aid} if spoil_aid else None}
+            'spoil_aid': {'mode': collector.spoil_aid, **aid} if spoil_aid else None,
+            'visits': dict(sorted(visits.items())),
+            'hit_aid': {**collector.hit_aid, 'doors': dict(sorted(hit_doors.items()))} if hit_aid else None}
+
+
+def count_hits(doors: dict, batch: dict, arrays: dict):
+    """Adds a shard's rows under the hit aid to ``doors``: door ('': a visit still open at the recording's end) -> its
+    ``rows``, those of visits that ``won``, those with a ``refused`` action, ``edited``, ``replaced``, and ``kept`` (won,
+    unedited, and the teacher more likely than not to do what was refused: its label still teaches the hit), ``sure``
+    (edited, and 2% or less of the teacher was left: its clean actions alone; ``sure_actions``: how many, ``sure_bits``:
+    -log2 of its probability on them), ``thin`` (won, and left alone for having one clean action under 0.1% only), the trials'
+    ``frames``, and the teacher's probability on what an edit took out (``mass``), on the refused actions of the kept rows
+    (``kept_mass``) and on wrong ways out over the edited (``wrong``: none of it is left in the label)."""
+    doors_of = {start: '' if start is None else door_of(start)[0] for start in set(batch['visit_start'])}
+    names = np.array([doors_of[start] for start in batch['visit_start']])
+    refused, teacher = batch['hit_refused'].numpy(), np.exp(batch['teacher_joint'].numpy())
+    edited, any_refused = arrays['hit_mass'] > 0, refused.any(axis=1)
+    on_refused = np.where(refused, teacher, 0).sum(axis=1)
+    kept = arrays['visit_won'] & ~edited & (on_refused > 0.5)
+    columns = {'rows': np.ones(len(names), int), 'won': arrays['visit_won'], 'refused': any_refused, 'edited': edited,
+               'replaced': arrays['hit_replaced'], 'kept': kept,
+               'thin': arrays['visit_won'] & ~edited & batch['hit_sure'].numpy() & batch['hit_clean'].numpy().any(axis=1),
+               'sure': arrays['hit_sure'],
+               'sure_actions': np.isfinite(arrays['teacher_joint']).sum(axis=1) * arrays['hit_sure'],
+               'sure_bits': -np.log2(np.maximum(arrays['hit_kept'], 1e-30)).astype(np.float64) * arrays['hit_sure'],
+               'frames': batch['hit_frames'].numpy(),
+               'mass': arrays['hit_mass'].astype(np.float64), 'kept_mass': on_refused * kept,
+               'wrong': np.where(batch['hit_wrong'].numpy(), teacher, 0).sum(axis=1) * edited}
+    for door in np.unique(names):
+        counts = doors.setdefault(str(door), dict.fromkeys(columns, 0))
+        for column, values in columns.items():
+            counts[column] += values[names == door].sum().item()
 
 
 def main(argv=None):
@@ -326,6 +373,7 @@ def main(argv=None):
                         help="the spoil aid, a teacher aid (docs/spoil-aid.md; off by default): with a live weapon "
                              "bomb the swings that would spoil it are taken out of the teacher's labels and, the "
                              "teacher acting, out of its draws; shards mark the rows edited, meta.json counts them")
+    hit_aid_arguments(parser)
     parser.add_argument('--state-route', default=None, metavar='ROUTE',
                         help="resets on this route's states alone (lab.collect.route_only), entries only its harvest "
                              "(default: the --group's route)")
@@ -339,6 +387,7 @@ def main(argv=None):
                              "(triforce.lab.health); recorded in meta.json")
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
+    hit_aid = hit_options(args)
     states_dir = Path(_native.paths()['states_dir'])
     root = registry.models_root(None)
     keys, yamls, chosen = requested_keys(args.keys, args.group)
@@ -444,7 +493,7 @@ def main(argv=None):
             if not (target / 'meta.json').is_file():
                 teachers = Teachers([key], args.device, root, {key: str(teacher_files[key])})
                 meta = record(key, config, sdir, target, rollouts, seed, teachers, args.parallel, student, tried,
-                              args.spoil_aid)
+                              args.spoil_aid, hit_aid)
                 foreign = foreign_starts(meta['start_states_used'], args.state_route) if args.state_route else []
                 if foreign:
                     raise SystemExit(f"{key} {source}: {len(foreign)} start states outside {args.state_route}'s "

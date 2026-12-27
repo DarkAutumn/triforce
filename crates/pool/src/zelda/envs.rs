@@ -9,7 +9,7 @@ use crate::control::EnvControl;
 use crate::jobs::Jobs;
 use crate::layout::{ObsLayout, ObsRow};
 use crate::pool::{Decided, EnvInit, Outcome, PoolEnv, SearchEnv, Start};
-use crate::rollout::{Decision, Situation, SpoilVerdict, Trial};
+use crate::rollout::{Decision, Exit, Situation, SpoilVerdict, Trial};
 use env::chain::{ChainEnv, ChainStatus, RoomRecord, Route, RunResult};
 use env::config::{GameData, SpecialistConfig};
 use env::end_conditions::{DEATH, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, STUCK};
@@ -81,12 +81,17 @@ fn link_health<M: Nes>(session: &Session<M>) -> Option<(f32, f32)> {
     session.try_state().map(|s| (s.health() as f32, s.max_health() as f32))
 }
 
-/// [`PoolEnv::trial`] on `session` ([`Session::trial`]: back to exactly where it stood, a recording cut back to it,
-/// nothing published); `future`: the game's random numbers redrawn first at a natural phase drawn from this key
+/// A room's number to the pool ([`PoolEnv::room`], [`Exit::room`]).
+pub fn room_number(room: zelda::MapLocation) -> u32 {
+    u32::from_be_bytes([0, room.level, room.value, room.in_cave as u8])
+}
+
+/// [`PoolEnv::trial`] on `session`, its ways out judged by `objective` ([`Session::trial_toward`]: back to exactly
+/// where it stood, a recording cut back to it, nothing published); `future`: the game's random numbers redrawn first at a natural phase drawn from this key
 /// (`zelda::rng::draw_phase`, as a search's future); `ahead`: how far the hit aid follows the action, for which no way
 /// out after it and a Wallmaster's grab count as lost too. A masked action counts as lost (never taken).
 fn trial<M: Nes>(
-    session: &mut Session<M>,
+    (session, objective): (&mut Session<M>, Option<&zelda::objectives::Objective>),
     action: &ZeldaAction,
     future: Option<u64>,
     ahead: Option<u32>,
@@ -97,11 +102,11 @@ fn trial<M: Nes>(
         return Ok(Some(Trial { lost: true, blocked: false, left: None, frames: 0 }));
     }
     let phase = future.map(|key| zelda::rng::draw_phase(&mut ChaCha8Rng::seed_from_u64(key)));
-    let outcome = session.trial(action, phase, ahead.unwrap_or(0))?;
+    let outcome = session.trial_toward(action, phase, ahead.unwrap_or(0), objective)?;
     Ok(Some(Trial {
         lost: outcome.lost() || outcome.caught || ahead.is_some() && outcome.wallmastered,
         blocked: outcome.blocked,
-        left: outcome.left.map(|to| u32::from_be_bytes([0, to.level, to.value, to.in_cave as u8])),
+        left: outcome.left.map(|to| Exit { room: room_number(to), wrong: outcome.wrong_exit }),
         frames: outcome.frames,
     }))
 }
@@ -584,9 +589,13 @@ where
         }
     }
 
+    fn room(&self) -> Option<u32> {
+        self.env.session().try_state().map(|s| room_number(s.full_location()))
+    }
+
     /// Training's look-ahead labels for actions not taken (`TryOthers`): the same trial as an evaluation's.
     fn trial(&mut self, action: &ZeldaAction, future: Option<u64>, ahead: Option<u32>) -> Result<Option<Trial>, EnvError> {
-        trial(self.env.session_mut(), action, future, ahead)
+        trial(self.env.session_and_objective(), action, future, ahead)
     }
 
     fn decided(&mut self, d: &Decided<'_, ZeldaAction>) {
@@ -793,7 +802,7 @@ where
     }
 
     fn trial(&mut self, action: &ZeldaAction, future: Option<u64>, ahead: Option<u32>) -> Result<Option<Trial>, EnvError> {
-        trial(self.env.session_mut(), action, future, ahead)
+        trial(self.env.session_and_objective(), action, future, ahead)
     }
 
     fn decided(&mut self, d: &Decided<'_, ZeldaAction>) {
@@ -1185,7 +1194,7 @@ where
                     .into(),
             ));
         }
-        trial(self.chain.session_mut(), action, future, None)
+        trial((self.chain.session_mut(), None), action, future, None)
     }
 
     fn decided(&mut self, d: &Decided<'_, ZeldaAction>) {
@@ -1310,6 +1319,14 @@ where
             TaskEnv::Train(e) => e.situation(),
             TaskEnv::Eval(e) => e.situation(),
             TaskEnv::Chain(e) => e.situation(),
+        }
+    }
+
+    fn room(&self) -> Option<u32> {
+        match self {
+            TaskEnv::Train(e) => e.room(),
+            TaskEnv::Eval(e) => e.room(),
+            TaskEnv::Chain(e) => e.room(),
         }
     }
 

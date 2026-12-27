@@ -302,6 +302,25 @@ impl Actor<ZeldaAction> for PolicyActor {
         Ok(true)
     }
 
+    fn legal(
+        &self,
+        obs: &ObsData,
+        policy: i64,
+        s: &mut ActorScratch,
+        out: &mut Vec<(ZeldaAction, f32)>,
+    ) -> Result<bool, String> {
+        let p = self.policy(policy)?;
+        let net = &self.policies[p];
+        let mut vectors: [&[f32]; MAX_VECTORS] = [&[]; MAX_VECTORS];
+        let input = input(self, p, obs, &mut vectors);
+        let n = net.joint_size();
+        s.joint.resize(n, 0.0);
+        net.joint_log_probs(&input, &mut s.scratches[p], &mut s.joint[..n]).map_err(|e| e.0)?;
+        let legal = s.joint[..n].iter().enumerate().filter(|(_, lp)| lp.is_finite());
+        out.extend(legal.map(|(i, lp)| (net.joint_action(i).map(|v| v as i64), lp.exp())));
+        Ok(true)
+    }
+
     /// Ranked as the decision's own rule ranks: argmax by the policy's joint log-prob, a draw by ln q + the Gumbel
     /// noise of the decision's key (the order in which Gumbel-argmax would have drawn them). `first`'s record: its
     /// joint index, log-prob and rank among the legal joint actions by the policy's log-prob.
