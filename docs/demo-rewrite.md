@@ -47,7 +47,7 @@ than the original visit; only against the best finisher so far. The original's f
 3. **No bomb that hits nothing:** each bomb Link lays hurts a monster, opens a route wall, or is swallowed by a
    Dodongo or stuns him (§1.3).
 4. **No damage**, and every other visit criterion (`visit_index`, version 3: a refused treasure taken fails, §5).
-5. **The median finish of those the search found** (until 2.1.0.0 the fastest); its frames against the original's recorded (at, under or over).
+5. **The fastest finish the search found;** its frames against the original's recorded (at, under or over).
 
 **Aids for demonstrations only.** The masks and corrections here build demonstrations; the full model never sees
 them (no mask, no engine correction at play or in training). The rows a corrected visit writes are the env's own
@@ -59,7 +59,7 @@ observation and mask (the task's), with the action the aids let through.
    actions; every recorded swing judged, every bomb followed to its end. A visit needs a rewrite when it holds a wrong
    swing, a missed bomb or a swing that spoiled a bomb. Progress: replays inspected.
 2. `rewalk`: every visit needing a rewrite played to its first defect, then a segment-wise beam search with the
-   student from there, every decision of every branch put through the aids (§2), no damage, the median finish kept (until 2.1.0.0 the fastest).
+   student from there, every decision of every branch put through the aids (§2), no damage, fastest finish kept.
    Progress: visits rewalked.
 3. `finish`: every fixed visit replayed and checked again; the base mined corpus with each such room's file rebuilt
    (its clean visits and its fixed ones), a manifest beside it, installed as a demos snapshot. Progress: visits
@@ -346,22 +346,20 @@ For each visit needing a rewrite (`rewalk_visit`):
      after every step: the aids make both rare, the realised record decides); **on a step that refuses its treasure,
      the room's item-taken flag rising (`refused-taken`**, FableDemoDesign P2: else each such finisher would be paid in
      full and then rejected by the verification); whose mask leaves nothing (`stuck`); past the bound (`pruned`).
-   - **The bound**: twice the frames of the fastest verified finisher (a line that lost its way). Never the original's
-     frames (the owner, Dec 17): a bomb or spoil correction can change the whole fight, and the original's time may not
-     be reachable. Before a finisher exists a branch runs to its segment's end; the env's own episode limit is the cap.
+   - **The bound** (the owner, Dec 17): one frame under the fastest verified finisher. **Not the original's frames:** a
+     bomb or spoil correction can change the whole fight, and the original's time may not be reachable. Before a
+     finisher exists a branch runs to its segment's end; the env's own episode limit is the cap.
    - **Verified as found**: a branch at the exit is played again from the entry state in a fresh episode with every
      frame recorded (`replay_rows`); the replay must observe each row's state as the search did, allow each action,
      end on the same frame; every swing is judged as it is played (`Aids.right_swing`, a wrong one fails); then the
      defects of the bomb record (`audit_rows`: no missed bomb, no bomb spoiled by a swing) and the visit criteria
-     (`record_failures` and `VisitJudge`, version 3). Only a verified finisher counts.
+     (`record_failures` and `VisitJudge`, version 3). Only a verified finisher counts and bounds.
    - **Keeping**: the best `--keep` (4) survivors of a segment by reward so far plus the student's value, then fewest
      frames; two branches at the same machine are one. **Restarts**: a segment whose branches were all discarded
      (none pruned, none finished) is played again from the same nodes with new draws (the student's argmax line not
      again), at most `--restarts` (4) times a visit.
-   - **The median**: passes go on until `--finishers` (8) lines are verified, and the one at the median of their frames
-     is kept (2.1.0.0, the lead, Dec 26). Until then the fastest of all lines was (each pass bounded by the best so
-     far, two passes in a row without a faster one the end): at 6x38 the best of some 500 branches a visit, on
-     the exact machine whose luck the search could see. With no finisher until the budget is spent, `HOPELESS` (3) passes in a
+   - **Fastest**: passes go on past the first finisher, each bounded by the best so far, until `--patience` (2)
+     passes in a row find nothing faster; with no finisher until the budget is spent, `HOPELESS` (3) passes in a
      row in which no branch survives a segment, or `--unqualified-stop` (8) finishers that all failed the criteria (a
      drop left, say: the student's habit there, each paid with a replay; FableDemoImpl P2). A retry round raises it:
      2.0.5.0's first rewalk left 11 visits so, 8 of them for a bomb drop left (7x29, 7x1a, 1x23, 5x65), and a bigger
