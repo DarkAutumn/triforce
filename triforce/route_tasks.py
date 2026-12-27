@@ -173,6 +173,8 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     if curriculum.get('phase_starts'):
         lines += [f"  # {base}'s phase starts are moments of its own doors and games; its teacher, which this route's goes on from,",
                   "  # has practised them.", "  phase_starts: 0"]
+    if curriculum.get('phase_kinds'):
+        lines.append("  phase_kinds: []")
     if family in UNTRACKED:
         reasons = UNTRACKED[family]
         lines += textwrap.wrap("No track, so trained from the door alone: " + '; '.join(f"{door}: {why}" for door, why in reasons.items()) + ".",

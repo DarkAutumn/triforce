@@ -33,12 +33,14 @@ import tempfile
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import Optional
 
 ROUTE = 'd3first'
 
 
-def tracks_of(key: str) -> tuple:
-    """(the task's yaml, its curriculum stages, the route's tracks of its curriculum folder) for a policy key; no
+def tracks_of(key: str, trajectories: Optional[str] = None) -> tuple:
+    """(the task's yaml, its curriculum stages, the key's route's tracks of its curriculum folder, or of the one under
+    ``trajectories``: a folder not installed yet) for a policy key; no
     tracks when its curriculum is off. Phase tracks (2.0.4.0, T4: one point inside the room, no stages) are not
     probed: their point is a recorded path's, which finished the room from it (``scripts/phase_starts.py``)."""
     from triforce import paths                                # pylint: disable=import-outside-toplevel
@@ -49,12 +51,14 @@ def tracks_of(key: str) -> tuple:
     curriculum = config.get('curriculum') or {}
     if not curriculum.get('enabled'):
         return yaml, 0, []
-    source = Path(curriculum.get('trajectories') or paths.data_dir('trajectories') / config['name'])
+    source = Path(trajectories) / config['name'] if trajectories else \
+        Path(curriculum.get('trajectories') or paths.data_dir('trajectories') / config['name'])
+    route = key.partition('@')[2] or ROUTE
     found = []
     for meta in sorted(source.glob('*/trajectory.json')):
         data = json.loads(meta.read_text())
         start = Path(data.get('start_state', '')).stem
-        if start.startswith(f'{ROUTE}_') and data.get('phase') is None:
+        if start.startswith(f'{route}_') and data.get('phase') is None:
             found.append(str(meta.parent))
     return yaml, int(curriculum.get('stages') or 10), found
 
@@ -68,7 +72,7 @@ def probe(job: tuple) -> dict:
     actions = json.loads((track / 'trajectory.json').read_text())['actions']
     length = len(actions)
     stride = max(1, math.ceil(length / stages))
-    config = load_specialist(yaml)
+    config = load_specialist(yaml).replace(harvested_fraction=0.0)      # every start is the track's
     success = set(config.to_dict().get('success') or [])
     work = Path(tempfile.mkdtemp(prefix='track-probe-'))
     (work / 'tracks').mkdir()
@@ -113,6 +117,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--family', nargs='*', default=[], metavar='KEY',
                         help=f"policy keys (default: every specialists/{ROUTE}/*.yaml task with a curriculum)")
+    parser.add_argument('--trajectories', help="probe the tracks of this folder, <DIR>/<family>/<track>, in place of the checkout's")
     parser.add_argument('--seeds', type=int, default=2)
     parser.add_argument('--parallel', type=int, default=8)
     parser.add_argument('--out', default=None, help="write the markdown here (default: stdout)")
@@ -125,7 +130,7 @@ def main(argv=None) -> int:
                            if not p.stem.startswith('_')]
     jobs = []
     for key in keys:
-        yaml, stages, tracks = tracks_of(key)
+        yaml, stages, tracks = tracks_of(key, args.trajectories)
         jobs += [(key, yaml, t, stages, args.seeds) for t in tracks]
     by_key = defaultdict(list)
     with ProcessPoolExecutor(max_workers=args.parallel) as pool:

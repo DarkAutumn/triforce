@@ -21,3 +21,8 @@ reward:
   burn_in_reach: 1
   swing_damage_with_rod: true
   decay_beyond_health: true
+curriculum:
+  # d3first's phase starts are moments of its own doors and games; its teacher, which this route's goes on from,
+  # has practised them.
+  phase_starts: 0
+  phase_kinds: []
