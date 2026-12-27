@@ -237,7 +237,7 @@ no side hit is the plain miss. A predicted beam hit counts for the side the beam
 `penalty-exposed-attack` read the beam's way (`beams::shot_direction`: the action's direction, the opposite when
 the turn never landed by frame 12). `history` sets `duration_1` beside `kind_SWORD`/`kind_BEAMS` for a split.
 
-**Swings by their damage** (docs/wand-swing-study.md 5; off in every `d3first` task): `reward: {swing_damage: 0.0625,
+**Swings by their damage** (docs/wand-swing-study.md 5; off in every task: any%'s since trial T6, the 100% route's since T7): `reward: {swing_damage: 0.0625,
 burn_in_reach: 1}` pays SWORD, BEAMS and the wand's swings by the health they take, a full hit 0.25 with any sword, four
 times that where a boss can be hurt (Patra once her children are gone), never decayed there or with a worm
 (`env::swing_pay`: `reward-swing-damage`, outside the clamp, not halved by a hit), in place of `reward-hit` and the
@@ -248,14 +248,14 @@ swing's shot and fire keep an account in the ledger (`Prediction::swing`), whate
 both are over (`reward-swing-settled`, `penalty-swing-settled`), scaled up by the discount since. `burn_in_reach` is
 what a burn on a monster within the blade's reach from where Link fired costs, in blade hits; it has no default. A task
 that leaves it out, or that also pays `beam_kill_reward`, `beam_timed_reward`, `beam_unfired_penalty`, `orbiter_hit` or
-`clump_spot.kill`, is refused. With `swing_damage_with_rod: true` (the 100% tasks) all of this, and `decay_beyond_health`
+`clump_spot.kill`, is refused. With `swing_damage_with_rod: true` all of this, and `decay_beyond_health`
 with it, holds only in an episode, or a chain's room, that starts with the magic rod held
 (`SpecialistConfig::pays_by_damage`); elsewhere the task pays as if it named neither, by those terms, which it may then
 name. `Session::swing_wand` plays the wand by itself or with the sword outside the mask's rules:
 the studies' control.
 
 **The magic wand in the swing** (100% alone; docs/wand-action.md): `items: {wand: true}` (default false and not written
-then; needs `reward.swing_damage`) offers SWORD's and BEAMS' third-head forms WAND and WAND-SPLIT, A and B on one frame
+then; on either pay) offers SWORD's and BEAMS' third-head forms WAND and WAND-SPLIT, A and B on one frame
 (`Session::set_wand_forms`, `zelda::wand::allow_forms`; every refusal named, `wand::refusal`); while a Bubble's touch
 blocks the sword they are offered without the plain forms and swing the wand alone. The task's observations have two more
 keys, `wand` and `entity_wand` (`env::wand_obs`, after `OBS_SPEC`'s), and its files are written under action schema 6 and

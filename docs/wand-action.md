@@ -40,7 +40,7 @@ is the one any% has. With the sword blocked, A and B play what B alone plays, ev
 
 | What | Any% | 100% |
 |---|---|---|
-| Switch | absent | `items: {wand: true}`, which needs `reward.swing_damage` (the 100% tasks: from the rod on, `swing_damage_with_rod`) |
+| Switch | absent | `items: {wand: true}`, on the settled pay (trial T7) |
 | Network | 11 kinds, 4 slots, 17 keys | the same, two more keys, one small head |
 | Schemas written | action 5, observation 14 | action 6, observation 15 |
 | Replays, checkpoints, demonstrations | as before | name the four forms |

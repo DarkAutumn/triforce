@@ -637,7 +637,7 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         own = load_specialist(str(path)).to_dict()
         theirs = load_specialist(str(ROOT / 'specialists' / 'd3first' / path.name)).to_dict()
         differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
-        assert {'state_routes', 'arrivals_from'} <= differing, family
+        assert {'state_routes', 'arrivals_from'} <= differing and ('reward' in differing) == (family in route_tasks.HEART_PRICED), family
         assert differing <= {'state_routes', 'arrivals_from', 'ram_randomization', 'reward', 'rooms', 'start_states',
                              'items', 'curriculum'}, (family, differing)
         # Phase starts are moments of d3first's own doors and games; a door without a track is declared.
@@ -654,13 +654,15 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         assert own['ram_randomization'] == {**theirs['ram_randomization'], 'bombs_to_bag': True}, family
         assert own['harvested_fraction'] == theirs['harvested_fraction'], family
         assert (own['ram_randomization']['chain_hp'], own['ram_randomization']['chain_bombs']) == (0.5, 0.8), family
-        # The reward: a swing paid by its damage where he holds the rod (docs/wand-swing-study.md 7; trial T6), by
-        # d3first's own terms before it; every other term d3first's, the heart price too (the route's table is flat).
-        assert {key: own['reward'][key] for key in route_tasks.SWING_PAY} == {
-            'swing_damage': 0.0625, 'burn_in_reach': 1, 'swing_damage_with_rod': True, 'decay_beyond_health': True}, family
-        swing = set(route_tasks.SWING_PAY)
-        assert {key: value for key, value in own['reward'].items() if key not in swing} \
-            == {key: value for key, value in theirs['reward'].items() if key not in swing}, family
+        # The reward is d3first's, the settled pay with the wand in hand too (trial T7), but for the families whose
+        # hearts this route prices, by d3first's one rule (the route's table is flat).
+        priced = {'heart_value'} if family in route_tasks.HEART_PRICED else set()
+        assert {key: value for key, value in own['reward'].items() if key not in priced} \
+            == {key: value for key, value in theirs['reward'].items() if key not in priced}, family
+        if priced:
+            rule = {'exit': True, 'potential': 20, 'cap': 1, 'min_per_heart': 0.6}
+            assert {k: v for k, v in own['reward']['heart_value'].items() if v} == rule, family
+            assert not any(theirs['reward']['heart_value'].get(k) for k in rule if k != 'cap'), family
         # The rooms: each tagged with the family on the route's own map, every room of the route's steps of the
         # family among them, and a start-state glob for each room added.
         assert all(_native.specialist_for(room, 'hundred') == family for room in own['rooms']), family

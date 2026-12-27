@@ -13,16 +13,16 @@ every family its steps name, and this writes them all, each:
 - ``rooms:`` the base task's rooms as far as the route's own map tags them with the family, and beyond those the rooms
   of the route's steps and any other its own game.yaml entries (``routes: [<route>]``) give the family; ``start_states:`` the base task's globs
   of the rooms a walk of the route enters and one for each such room they do not cover;
-- ``items: {wand: true}``: the magic wand in the swing (docs/wand-action.md), offered once Link holds the rod, and with it
-  the pay that prices a swing by its damage (``SWING_PAY``), where he holds the rod; at the doors before it the base
-  task's own terms pay, as in the network it starts from;
+- ``items: {wand: true}``: the magic wand in the swing (docs/wand-action.md), offered once Link holds the rod. Its
+  swings, like every other, are on the base task's settled pay (trial T7, Dec 26: paid by their damage, he was 4 to 5
+  seconds slower over Level 7's Goriya doors and threw more bombs);
 - ``candle: true`` beside it where the route burns a tree in a room of the family (a step out by the ``cave`` of a room
   whose game.yaml entrance is ``how: burn``) and the base task leaves the candle off: ``d3first`` burns only 0x6d's;
 - ``arrivals_from:`` the relay's model (``ARRIVALS``): the shares of real hearts, bombs and harvested arrivals are the
   base task's, drawn from the route's own table and harvest. The doors of the plain way, which no clip game enters, are
   declared by the table (``provenance.mapping.unfitted``). ``inputs.check_route_tables`` refuses a training of a task
   whose route has no arrival table;
-- the heart price is the base task's, from the route's own table (``triforce/heart_value.<namespace>.json``: flat, 0.6 a
+- the heart price is the base task's (and that of ``HEART_PRICED``'s families), from the route's own table (``triforce/heart_value.<namespace>.json``: flat, 0.6 a
   heart everywhere, until the route's own network has games to fit it from).
 
 Run it after any change to the route's steps or own rooms; ``--check`` writes nothing and exits 1 if a file would
@@ -53,10 +53,9 @@ ARRIVALS = 'relay-2.0.6.1'
 UNTRACKED: Dict[str, Dict[str, str]] = {}
 # A `start_states` glob of one room's door states (`3_4b*_[0-9]`); anything else (`start`) is kept as it is.
 ROOM_GLOB = re.compile(r'\d_[0-9a-f]{2}')
-# What a unit of a swing's damage pays, and what a burn costs where the blade could have reached (docs/wand-swing-study.md
-# 7: the owner and the lead, Dec 25), with the room's decay by health; from the rod on alone (trial T6, Dec 26: with the
-# wooden sword, all this route has until then but for 15 doors, the pay by damage only cost hits).
-SWING_PAY = {'swing_damage': 0.0625, 'burn_in_reach': 1, 'swing_damage_with_rod': True, 'decay_beyond_health': True}
+# The families whose hearts this route prices though the base route's task doesn't, and why; the price is the base's own
+# (``specialists/<base>/_heart_price.yaml``).
+HEART_PRICED = {'boss-gohma': "8x1e's Blue Gohma costs the relay 3.5 hearts a visit, for want of which the rooms behind it are lost"}
 
 
 def room_text(room) -> str:
@@ -159,13 +158,11 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     lines += [f"# The hearts and bombs of triforce/chain_hp.{namespace}.json and the harvested arrivals (the draws are {base}'s).",
               f"arrivals_from: {ARRIVALS}",
               "# This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).",
-              "ram_randomization: {bombs_to_bag: true}",
-              "reward:",
-              "  # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),",
-              "  # and nothing else pays its hit; at the doors before it, d3first's own terms pay."]
-    lines += [f"  {key}: {str(value).lower() if isinstance(value, bool) else format(value, 'g')}" for key, value in SWING_PAY.items()]
-    if (theirs['reward'].get('clump_spot') or {}).get('kill'):
-        lines.append("  clump_spot: {kill: 0}")
+              "ram_randomization: {bombs_to_bag: true}"]
+    if family in HEART_PRICED:
+        price = yaml.safe_load(open(os.path.join(SPECIALISTS_DIR, base, '_heart_price.yaml'), encoding='utf-8'))['reward']['heart_value']
+        lines += ["reward:", f"  # {HEART_PRICED[family]}.",
+                  "  heart_value: {" + ', '.join(f"{key}: {str(value).lower()}" for key, value in price.items()) + "}"]
     curriculum = theirs.get('curriculum') or {}
     if curriculum.get('phase_starts') or family in UNTRACKED:
         lines.append("curriculum:")

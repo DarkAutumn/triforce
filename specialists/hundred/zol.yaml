@@ -11,10 +11,3 @@ items: {wand: true}
 arrivals_from: relay-2.0.6.1
 # This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).
 ram_randomization: {bombs_to_bag: true}
-reward:
-  # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),
-  # and nothing else pays its hit; at the doors before it, d3first's own terms pay.
-  swing_damage: 0.0625
-  burn_in_reach: 1
-  swing_damage_with_rod: true
-  decay_beyond_health: true

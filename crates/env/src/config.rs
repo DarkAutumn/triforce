@@ -2094,12 +2094,6 @@ impl SpecialistConfig {
                 ),
             ));
         }
-        if self.items.wand && self.reward.swing_damage <= 0.0 {
-            return Err(fail(
-                "items.wand",
-                "needs reward.swing_damage: the wand's swings are paid by the damage they do (docs/wand-swing-study.md)".into(),
-            ));
-        }
         if self.reward.swing_damage_with_rod && self.reward.swing_damage <= 0.0 {
             return Err(fail("reward.swing_damage_with_rod", "says where reward.swing_damage pays: name that too".into()));
         }

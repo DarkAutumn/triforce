@@ -5468,3 +5468,25 @@ unused arrivals. The taught student was **1.66 ± 0.35 s slower** than the plain
 the fighting. So: no planner's labels in 2.1.0.0's data, and none recorded for 3x4d and 4x13. The push from the east is taught in Wizzrobe's own training
 (its starts and objective, already in the tasks). Touches of the Bubbles fell only with labels that refuse a touch (0.34 ± 0.13 a visit), which is the hit
 aid's way; its trial goes on. Not known: whether near-equal moves, hidden memory or too few visits are the cause.
+
+## 2026-12-26 — 100% trains on the settled pay, the wand too: trial T7 (the lead's; `~/zelda/research/next-version/t7`)
+
+Its rule 3 of the relay's entry above ("pay by damage only from the rod on") is taken back. T7: 100%'s Goriyas at Level 7's 14 doors, magic sword and rod in
+hand, 300 rounds on from 2.0.6.0's Goriya teacher, hearts at the flat price, two seeds, 12,600 visits each from the relay's arrivals.
+
+| Damage less settled, over the 14 doors | Seed 4101 | Seed 4102 |
+|---|---:|---:|
+| Wins, points summed | +0.1 ± 0.2 | -0.2 ± 0.2 |
+| Hits | +0.12 ± 0.07 | +0.12 ± 0.07 |
+| Hits at 7x1b | +0.17 ± 0.04 | +0.39 ± 0.04 |
+| Hearts | -0.19 ± 0.11 | +0.46 ± 0.10 |
+| Frames | +228 ± 13 | +282 ± 12 |
+
+- **By the trial's own rule the damage pay would have stayed** (hits not worse by 2 SE in both seeds, no door's wins by 2.5 SE); the rule had not asked about
+  time. Wins are level and the owner judges by wins, then time: 4 to 5 seconds slower in both seeds, at two doors. At 7x49 he throws 3.1 and 2.1 bombs
+  instead of 0.9 and 0.7, before the walls that need them; at 7x1a, a clip room, he swings the wand (about 80 frames) where the sword does (15).
+- The settled arm swings the wand where it pays, six times a visit at 7x49. So a task may offer the wand on the settled pay; the damage pay stays in the
+  code, off everywhere.
+- Two seeds, Goriyas only: Darknuts and Wizzrobes were not tried.
+- **Hearts on `hundred`:** 0.6 each, flat (`heart_value.hundred.json`), until its own network has games to fit a table from; for the Gohmas too, whose any%
+  task prices none: 8x1e costs 3.5 hearts, for want of which the rooms behind it are lost. Watched at 100 and 300 rounds: that he still shoots.

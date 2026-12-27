@@ -498,6 +498,9 @@ of the sword he holds. So a finite fight is paid whole, however weak the sword.
   the settled pay, two seeds. Hits a visit, damage less settled, summed over 18 doors: +0.48 ± 0.09 and +0.28 ± 0.09; time turned round between
   the seeds. Any% stays on the settled pay, and the 100% tasks pay by damage only from the magic rod on
   (`reward.swing_damage_with_rod`), where he has sword, wand and split to choose from.
+- **Trial T7 (Dec 26):** 100%'s Goriyas of Level 7 with the magic sword and the rod, the same two pays, two seeds. Wins and hits level (+0.12 ± 0.07
+  hits in both), but by damage +228 ± 13 and +282 ± 12 frames slower over the 14 doors, with two to three bombs thrown at 7x49 instead of one.
+  So the 100% tasks are on the settled pay too and no task pays by damage; the wand is swung all the same (docs/decisions.md).
 
 ## 7. Decided (the owner and the lead, Dec 25)
 

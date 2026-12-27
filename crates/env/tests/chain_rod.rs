@@ -9,6 +9,7 @@ use env::{EnvError, StateStore};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 use std::path::Path;
+use std::sync::Arc;
 use zcore::{MachineState, ZCore};
 use zelda::{Action, SessionSnapshot, Var};
 
@@ -57,7 +58,12 @@ fn the_pay_changes_in_the_first_room_he_enters_with_the_rod() {
     let mut chain = ChainEnv::new(data.clone(), ZCore::power_on(rom), Files, route);
     for family in data.families.keys() {
         if let Ok(config) = data.chain_specialist(family, "hundred", true) {
-            chain.configs.insert(family.clone(), config);
+            // No task has this pay since trial T7: it is named here.
+            let mut config = (*config).clone();
+            config.reward.swing_damage = 0.0625;
+            config.reward.burn_in_reach = Some(1.0);
+            config.reward.swing_damage_with_rod = true;
+            chain.configs.insert(family.clone(), Arc::new(config));
         }
     }
     chain.set_rewards(true);
