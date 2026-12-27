@@ -3120,11 +3120,9 @@ fn heart_value_of_hundred_is_a_line_hearts_won_back_and_carried_out_count() {
     let (room, next) = (&values.steps[255], &values.steps[256]);
     assert_eq!((room.room.as_str(), room.entry.as_str(), next.room.as_str()), ("8:0x1e", "S", "8:0x1f"));
     let heart = HeartContext { values: Some(values), step: Some(255), next: Some(256), clips: true };
-    let mut moved = step(&hearts_of_14(5.0), &hearts_of_14(3.5), "MOVE E 8");
-    (moved.health_lost, moved.observed.health_lost) = (1.5, 1.5);
-    assert!(approx(heart_terms(&score(&config, &moved, &heart).rewards), -1.5));
-    let mut healed = step(&hearts_of_14(3.5), &hearts_of_14(4.5), "MOVE E 8");
-    (healed.health_gained, healed.observed.health_gained) = (1.0, 1.0);
+    let hit = step(&hearts_of_14(5.0), &hearts_of_14(3.5), "MOVE E 8");
+    assert!(approx(heart_terms(&score(&config, &hit, &heart).rewards), -1.5));
+    let healed = step(&hearts_of_14(3.5), &hearts_of_14(4.5), "MOVE E 8");
     assert!(approx(heart_terms(&score(&config, &healed, &heart).rewards), 1.0));
     let left = |h: f64| heart.exit_fraction(h).unwrap();
     assert!(approx(20.0 * (left(14.0) - left(3.0)), 11.0));
