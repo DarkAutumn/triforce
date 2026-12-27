@@ -558,7 +558,7 @@ class Taking(Leaning):
     probs = {'MOVE E 16': 0.5, 'MOVE N 16': 0.5}
 
 
-KNOBS = {'branches': 8, 'keep': 3, 'restarts': 2, 'patience': 40, 'budget_frames': 20_000, 'wall': 30.0,
+KNOBS = {'branches': 8, 'keep': 3, 'restarts': 2, 'finishers': 40, 'budget_frames': 20_000, 'wall': 30.0,
          'segment_frames': 480, 'act': 'sample', 'unqualified_stop': 8}
 
 
@@ -570,16 +570,20 @@ def search(policy, baseline=90, verify=lambda node: None, script=None, env=None,
     return search_.run(root, script)
 
 
-def test_the_search_takes_the_fewest_frames_finisher_and_discards_hit_branches():
+def test_the_search_keeps_its_median_finisher_and_discards_hit_branches():
     finishers, tally = search(Leaning())
     assert finishers, tally
     assert finishers[0].frames == 30                 # fast three times: the student's greedy line is 90
+    assert len(finishers) == 40 and [f.frames for f in finishers] == sorted(f.frames for f in finishers)
+    # The luckiest line of 40 is not the one a demonstration shows (2.1.0.0): the median is.
+    assert S.typical(finishers) is finishers[19] and S.typical(finishers).frames > 30
+    assert S.typical(finishers[:1]) is finishers[0]
     assert tally['hit'] > 0
     for f in finishers:                              # no finisher went through a hurt step
         assert all(a != HURT for _, a in f.all_rows())
 
 
-def test_the_fastest_finisher_found_is_kept_even_over_the_original():
+def test_a_finisher_counts_even_over_the_original():
     """The owner, Dec 17: the rewritten visit MAY be slower than the original; no branch is cut against the
     original's frames (25 here, under the best line's 30), only against the best finisher so far."""
     finishers, tally = search(Leaning(), baseline=25)
@@ -587,7 +591,7 @@ def test_the_fastest_finisher_found_is_kept_even_over_the_original():
     assert all(f.frames >= 30 for f in finishers) and tally['hopeless'] == 0
 
 
-def test_a_finisher_that_fails_the_criteria_never_bounds_the_search():
+def test_a_finisher_that_fails_the_criteria_never_counts():
     """Every line under 70 frames leaves a drop (say): a valid 70 is still found, the faster ones not kept."""
     def verify(node):
         return None if node.frames >= 70 else {'reason': 'heal-drop'}
@@ -633,7 +637,8 @@ def test_a_branch_whose_bomb_misses_or_spoils_is_discarded():
                       ({'missed': False, 'spoiled_by_swing': True}, 'bomb-spoiled')):
         finishers, tally = search(Bombing(), env=Scripted(ends))
         assert tally[how] > 0, tally
-        assert finishers and all(a != BOMB for f in finishers for _, a in f.all_rows())
+        # (one laid on the last step has no end here; `verify` judges those)
+        assert finishers and all(a != BOMB for f in finishers for _, a in f.all_rows()[:-1])
 
 
 def test_a_branch_that_takes_a_refused_treasure_is_discarded():

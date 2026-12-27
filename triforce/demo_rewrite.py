@@ -5,7 +5,7 @@ visit spoils a bomb with a swing, takes the wrong swing (plain against split), o
     python -m triforce.demo_rewrite scan SAMPLE --name NAME [--jobs N] [--limit N] [--rooms ROOM ...]
                                      [--rewalk-left STEP ...]
     python -m triforce.demo_rewrite rewalk --name NAME --student TEAM [--jobs N] [--branches B] [--keep K]
-                                       [--restarts R] [--patience P] [--budget-frames F] [--wall S]
+                                       [--restarts R] [--finishers N] [--budget-frames F] [--wall S]
                                        [--segment-frames F] [--act MODE] [--limit N] [--rooms ROOM ...]
                                        [--retry REASON ...] [--trace] [--estimate]
     python -m triforce.demo_rewrite finish --name NAME --base DEMOS [--install] [--min-fixed F] [--force] [--jobs N]
@@ -32,9 +32,9 @@ version 3) played again through today's env from its entry state with its record
 
 **Pass 2, rewalk** (one job; progress: visits rewalked): each visit with a defect played to its first one, then a
 segment-wise beam search with the student from there (``Search``), every decision through the aids; a branch hit,
-failed, with a missed or spoiled bomb, or taking a refused treasure is discarded; the fastest verified finisher wins
-(``verify``: the replay, the visit criteria and the defects again), slower than the original or not (the owner,
-Dec 17: "MAY be slower than the original, but [...] as fast as we could get to with those threads").
+failed, with a missed or spoiled bomb, or taking a refused treasure is discarded; of the first ``--finishers`` verified ones (``verify``: the replay, the visit criteria
+and the defects again) the one at the median of their frames is kept, slower than the original or not (2.1.0.0, the
+lead, Dec 26: the fastest of hundreds of lines is as fast as the luck it was picked for; until then the fastest).
 
 **finish** (one job; progress: visits rechecked): every fixed visit replayed and checked again (``recheck``), then
 the base demonstrations with each rewritten route step's file rebuilt and ``demo-rewrite.json`` (the manifest); with
@@ -63,6 +63,8 @@ import numpy as np
 from . import jobs, paths
 from . import visit_index as V
 
+visit_key = V.visit_key
+
 KIND = 'demo-rewrite'
 PLAN = 'plan.json'
 SCAN_LEDGER = 'scan.jsonl'
@@ -83,7 +85,7 @@ OPPOSITE = {'N': 'S', 'S': 'N', 'W': 'E', 'E': 'W'}
 RAM_SIZE = 0x2800                   # a recorded frame: RAM then PRG-RAM (``Env.take_frames``)
 # unqualified_stop: finishers failing the criteria, none passing, before a visit stops (`unqualified`); a retry round
 # raises it (a drop left by every line so far may be picked up, or not dropped, on another).
-DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 240.0,
+DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'finishers': 8, 'budget_frames': 150_000, 'wall': 240.0,
             'segment_frames': 480, 'act': 'student', 'unqualified_stop': 8}
 HOPELESS = 3                        # passes in a row with no branch surviving a segment end a visit with no finisher
 EXCEPTION = 'exception'             # an item's status when it raised: done again by the next run, blocking finish
@@ -217,10 +219,6 @@ def sample_tasks(sample: Path, route: str, rooms: Optional[set] = None) -> list:
 
 def game_key(row: dict) -> str:
     return f"{row['set']}/{row['seed']}"
-
-
-def visit_key(row: dict) -> str:
-    return f"{row['set']}/{row['seed']}/{row['index']}"
 
 
 def rows_name(key: str) -> str:
@@ -557,6 +555,13 @@ def latest_visits(lines: list) -> dict:
     return {f"{line['key']}/{v['index']}": (line, v) for line in lines for v in line['visits']}
 
 
+def defective(folder) -> frozenset:
+    """The visits a work folder's scan found a defect in (``visit_key``): what ``visit_index sample --scanned`` holds to
+    half of a step's sample."""
+    return frozenset(key for key, (_, v) in latest_visits(Ledger(Path(folder) / SCAN_LEDGER).lines()).items()
+                     if v.get('defects'))
+
+
 def check_version(plan: dict) -> None:
     """Refuses a work folder judged by another version of the swing rule (``zelda::swing_check::VERSION``) or of the
     visit criteria, scanned without the converter's RAM check (before Dec 17's issue 1), or whose sample file changed
@@ -759,8 +764,12 @@ class Search:
         self.taken_in = False
 
     def bound(self) -> Optional[int]:
-        """The most frames a branch may take: one under the fastest verified finisher; None before there is one."""
-        return min(f.frames for f in self.finishers) - 1 if self.finishers else None
+        """The most frames a branch may take: twice the fastest verified finisher's (a line that lost its way); None
+        before there is one."""
+        return 2 * min(f.frames for f in self.finishers) if self.finishers else None
+
+    def enough(self) -> bool:
+        return len(self.finishers) >= self.knobs['finishers']
 
     def used(self) -> int:
         return self.spent + self.aids.frames
@@ -922,9 +931,8 @@ class Search:
     def run(self, root: Node, script: Optional[list] = None) -> tuple[list, Counter]:
         """Beam passes from ``root`` (each segment by segment: ``branches`` branches over the frontier, siblings'
         first actions all different, the best ``keep`` survivors by reward so far plus the student's value the next
-        frontier; every branch of a segment discarded: the segment again, at most ``restarts`` times), every branch
-        bounded by the fastest verified finisher, until the budget is spent or, once a finisher exists, ``patience``
-        passes in a row find none faster; with none, until ``HOPELESS`` passes in a row in which no branch survives a
+        frontier; every branch of a segment discarded: the segment again, at most ``restarts`` times), until the
+        budget is spent or ``finishers`` lines are verified; with none, until ``HOPELESS`` passes in a row in which no branch survives a
         segment (``tally['hopeless']``). The verified finishers, fewest frames first, and the tally."""
         if self.refuses:
             self.env.load(root.state)
@@ -932,20 +940,20 @@ class Search:
         if script is not None:
             self.tail(root, script)
         root.greedy = True
-        idle = dead = 0
+        dead = 0
         restarting = False
-        while not self.over() and not self.given_up() and not (self.finishers and idle >= self.knobs['patience']):
+        while not self.over() and not self.given_up() and not self.enough():
             if not self.finishers and dead >= HOPELESS:
                 self.tally['hopeless'] = 1
                 break
-            best, frontier, alive = self.bound(), [root], False
-            while frontier and not self.over() and not self.given_up():
+            frontier, alive = [root], False
+            while frontier and not self.over() and not self.given_up() and not self.enough():
                 per = max(1, self.knobs['branches'] // len(frontier))
                 children, seen, ended = [], set(), Counter()
                 for node in frontier:
                     firsts: set = set()
                     for b in range(per):
-                        if self.over():
+                        if self.over() or self.enough():
                             break
                         # The student's own line once a segment: a restart draws again instead.
                         greedy = node.greedy and b == 0 and not restarting
@@ -987,9 +995,6 @@ class Search:
             root.greedy = False                              # the student's own line: the first pass only
             self.tally['passes'] += 1
             dead = 0 if alive else dead + 1
-            if self.finishers:
-                now = self.bound()
-                idle = 0 if best is None or now < best else idle + 1
         self.tally.update({f'aid:{k}': v for k, v in self.aids.tally.items()})
         self.tally['over_budget'] = int(self.over())
         self.tally['over_wall'] = int(time.monotonic() >= self.deadline)
@@ -997,6 +1002,12 @@ class Search:
         self.tally['frames_spent'] = self.used()
         self.tally['aid_frames'] = self.aids.frames
         return sorted(self.finishers, key=lambda f: f.frames), self.tally
+
+
+def typical(finishers: list) -> Node:
+    """The finisher kept: the one at the median of the verified lines' frames (``finishers``: fewest first; the faster of
+    the middle two)."""
+    return finishers[(len(finishers) - 1) // 2]
 
 
 def audit_rows(env, aids: Aids) -> Optional[str]:
@@ -1141,7 +1152,7 @@ def rewalk_visit(task: tuple) -> dict:
             out['search'] = dict(tally)
             out['finishers'] = [f.frames for f in finishers]
             if finishers:
-                f = finishers[0]
+                f = typical(finishers)
                 arrays = verified[id(f)]
                 write_npz(Path(rows_dir) / rows_name(key), arrays)
                 notes = f.all_notes()
@@ -1153,7 +1164,7 @@ def rewalk_visit(task: tuple) -> dict:
                 out['status'] = ('over-budget' if tally['over_budget'] else 'no-safe-branch' if tally['hopeless']
                                  else 'unqualified' if tally['unqualified'] else 'no-safe-branch')
             if trace_dir:
-                chosen = finishers[0] if finishers else None
+                chosen = typical(finishers) if finishers else None
                 write_trace(Path(trace_dir) / f"{key.replace('/', '-')}.json", out, search, chosen, root)
     except V.Dropped as drop:
         out.update(status=drop.reason, detail=drop.detail)
@@ -1735,8 +1746,8 @@ def main(argv=None) -> int:
     p.add_argument('--act', default=DEFAULTS['act'],
                    help="how branches draw the student's actions: an act mode (sample, temperature:T, ...), or "
                         "'student': each slot's own (the team's, as its official games drew)")
-    p.add_argument('--patience', type=int, default=DEFAULTS['patience'],
-                   help='passes in a row with no faster finisher before a visit stops early')
+    p.add_argument('--finishers', type=int, default=DEFAULTS['finishers'],
+                   help='verified lines before a visit stops; the one at the median of their frames is kept')
     p.add_argument('--unqualified-stop', dest='unqualified_stop', type=int, default=DEFAULTS['unqualified_stop'],
                    help='finishers failing the visit criteria, none passing, before a visit stops (unqualified)')
     p.add_argument('--limit', type=int, default=None, help='rewalk this many visits in all (a dry run)')

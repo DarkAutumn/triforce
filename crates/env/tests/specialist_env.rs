@@ -2104,12 +2104,13 @@ fn track_point_env(nes: ZCore, dir: &std::path::Path, seed: &str, point: &[(Var,
 }
 
 /// Round 43 (Tracks45; the lead: "a track start keeps its own mid-room state"): a curriculum start past its track's
-/// first point draws only the hearts. 3:0x5b's first pass, a point after the kill (cycle 1): every reset keeps cycle 1
+/// first point draws only the hearts and the bag. 3:0x5b's first pass, a point after the kill (cycle 1): every reset keeps cycle 1
 /// (the seed's `room_kill_cycle` would draw 0 half the time), no carrier is lit, the step is a plain crossing (no
-/// `carriers: fight` second kill) and its N exit ends `exit-correct`, never `carrier-left`. 3:0x59 from N, a point
-/// mid-fight with 6 bombs (the seed's `room_bomb_counts` would draw 4 or 8): every reset keeps 6.
+/// `carriers: fight` second kill) and its N exit ends `exit-correct`, never `carrier-left`.
+/// 2.1.0.0 (the lead, Dec 26): the bag is what an arrival brings less what the track laid. 3:0x59 from N, a point
+/// mid-fight 2 bombs after its first: the bags differ from reset to reset, and the room's entry facts are always 2 more.
 #[test]
-fn a_track_point_keeps_its_own_cycle_bag_and_counters() {
+fn a_track_point_keeps_its_own_cycle_and_counters_and_draws_its_bag() {
     let Some(nes) = open_core() else { return };
     let dir = tempfile::tempdir().unwrap();
     let point = [(Var::WorldKillCycle, 1), (Var::HelpDropCount, 3), (Var::HelpDropValue, 0), (Var::KillStreak, 3)];
@@ -2127,11 +2128,19 @@ fn a_track_point_keeps_its_own_cycle_bag_and_counters() {
     }
     assert!(endings.iter().all(|e| e.as_deref() != Some("carrier-left")), "{endings:?}");
     assert!(endings.iter().any(|e| e.as_deref() == Some("exit-correct")), "{endings:?}");
-    let mut env = track_point_env(release(env), &dir.path().join("b"), "d3first_3_59n_0", &[(Var::Bombs, 6)]);
-    for seed in 0..12 {
+    let mut s = session(release(env));
+    load(&mut s, "d3first_3_59n_0", LoadOptions::default());
+    let brought = u8::try_from(s.state().bombs()).unwrap();
+    let point = [(Var::Bombs, brought - 2)];
+    let mut env = track_point_env(s.into_nes(), &dir.path().join("b"), "d3first_3_59n_0", &point);
+    let mut bags = std::collections::BTreeSet::new();
+    for seed in 0..40 {
         env.reset(Some(seed), None).unwrap();
-        assert_eq!(state(&env).bombs(), 6, "seed {seed}: the track point's bag");
+        let held = state(&env).bombs();
+        assert_eq!(env.entry_facts().map(|f| f.0), Some(held + 2), "seed {seed}: 2 laid since the door");
+        bags.insert(held);
     }
+    assert!(bags.len() > 3, "the door's arrivals: {bags:?}");
     release(env);
 }
 

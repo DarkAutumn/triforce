@@ -231,13 +231,13 @@ def _door():
     crossed = [_row(s, 380 + s % 40, bombs=6) for s in range(150)]
     fought = [_row(1000 + s, 900 + 15 * s, bombs=2) for s in range(30)]
     for row in crossed:
-        row['stratum'] = 'cross'
+        row.update(stratum='cross', load='empty')
     for s, row in enumerate(fought):
-        row['stratum'] = 'fight+drop' if s in (7, 20) else 'fight'
+        row.update(stratum='fight+drop' if s in (7, 20) else 'fight', load='empty')
     strata = {'cross': {'visits': 200, 'frames': sorted(380 + s % 40 for s in range(200))},
               'fight': {'visits': 90, 'frames': sorted(900 + 5 * s for s in range(90))},
               'fight+drop': {'visits': 10, 'frames': sorted(1000 + 30 * s for s in range(10))}}
-    return crossed + fought, strata
+    return crossed + fought, {name: {**pool, 'loads': {'empty': pool}} for name, pool in strata.items()}
 
 
 def test_the_fastest_of_a_room_hold_no_fight_and_its_strata_do():
@@ -295,14 +295,49 @@ def test_a_short_stratums_rest_is_shared_again_until_none_runs_short():
 
 
 def test_a_room_of_one_stratum_samples_as_one_pool():
-    rows = [dict(_row(s, 100 + s, clock=s % 7 == 0, hearts=3.0 if s % 3 else 2.5), stratum='cross') for s in range(90)]
+    rows = [dict(_row(s, 100 + s, clock=s % 7 == 0, hearts=3.0 if s % 3 else 2.5), stratum='cross', load='empty')
+            for s in range(90)]
     frames = sorted(100 + s for s in range(120))
     cut10, cut20 = V.cuts_of(frames)
     for n in (5, 20, 150):
         old = V.sample_step(rows, cut10, cut20, n)
-        new = V.sample_step(rows, cut10, cut20, n, strata={'cross': {'visits': 130, 'frames': frames}})
+        pool = {'visits': 130, 'frames': frames}
+        new = V.sample_step(rows, cut10, cut20, n, strata={'cross': {**pool, 'loads': {'empty': pool}}})
         assert [(r['seed'], r['index']) for r in new['chosen']] == [(r['seed'], r['index']) for r in old['chosen']]
         assert all(new[key] == old[key] for key in ('tier', 'pool', 'top10', 'top20', 'qualifying', 'gap', 'clock'))
+
+
+def _boss():
+    """300 arrivals at a boss, half of them without a bomb; those fights are the slower ones. All got through unhurt."""
+    rows = [dict(_row(s, (900 if s % 2 else 400) + s), stratum='fight', bombs=0 if s % 2 else 5,
+                 load='empty' if s % 2 else 'bombs') for s in range(300)]
+    return rows, V.strata_of((r['stratum'], r['load'], r['frames'], True) for r in rows)
+
+
+def test_a_sample_holds_empty_bags_as_often_as_arrivals_do():
+    """7x2a, 2.0.6.1's games: 48% of arrivals hold no bomb, 1 of the 150 fastest did."""
+    rows, strata = _boss()
+    picked = V.sample_step(rows, None, None, n=30, strata=strata)
+    empty = [r['frames'] for r in picked['chosen'] if r['bombs'] == 0]
+    assert len(picked['chosen']) == 30 and len(empty) == 15
+    assert max(empty) <= V.cuts_of(strata['fight']['loads']['empty']['frames'])[0]       # the fastest of their own
+    few = [r for r in rows if r['bombs'] or r['seed'] < 12]          # six empty bags qualify: all of them, N kept
+    picked = V.sample_step(few, None, None, n=30, strata=strata)
+    assert len(picked['chosen']) == 30 and sum(r['bombs'] == 0 for r in picked['chosen']) == 6
+
+
+def test_a_sample_holds_visits_to_rewrite_to_half():
+    """6x38: 108 of 150 visits were to rewrite. More than half: each load takes at most half its share from them; a step
+    under half keeps the sample it had."""
+    rows, strata = _boss()
+    plain = V.sample_step(rows, None, None, n=30, strata=strata)
+    marred = frozenset(V.visit_key(r) for r in rows if r['frames'] % 100 < 40 or r['frames'] % 3)
+    assert sum(V.visit_key(r) in marred for r in plain['chosen']) > 15
+    picked = V.sample_step(rows, None, None, n=30, strata=strata, defective=marred)
+    assert len(picked['chosen']) == 30 and sum(V.visit_key(r) in marred for r in picked['chosen']) <= 15
+    assert sum(r['bombs'] == 0 for r in picked['chosen']) == 15
+    some = frozenset(V.visit_key(r) for r in plain['chosen'][:15])
+    assert V.sample_step(rows, None, None, n=30, strata=strata, defective=some)['chosen'] == plain['chosen']
 
 
 def test_n_is_shared_by_the_largest_remainder():
@@ -334,7 +369,7 @@ def _old_set(tmp_path, runs: list) -> Path:
                 if not v['hits']:
                     s['qualifying'] += 1
                     rows.append({'seed': run['seed'], 'step': v['step'], 'index': k, 'frames': v['frames'],
-                                 'hearts': v['health_in'], 'bombs': 0, 'clock': False, 'waits': 0, 'reversals': 0})
+                                 'hearts': v['health_in'], 'bombs': v['bombs_in'], 'clock': False, 'waits': 0, 'reversals': 0})
     header = {'kind': 'visit-index', 'criteria_version': V.CRITERIA_VERSION, 'route_identity': 'r', 'games': len(runs),
               'visits': sum(s['visits'] for s in steps.values()), 'qualifying': len(rows)}
     V.write_lines(tmp_path / f'games{V.INDEX_SUFFIX}', [header, *rows])
@@ -348,9 +383,9 @@ def test_an_index_from_before_the_strata_takes_them_from_its_records(tmp_path, c
     def game(seed):
         fought = seed % 3 == 0                       # a third of the arrivals fight
         visit = _visit(fought=int(fought), hits=int(fought and seed % 2), step=245, outcome='exit-correct',
-                       frames=(900 if fought else 400) + seed)
+                       frames=(900 if fought else 400) + seed, max_health=6, bombs_in=4)
         off_route = {'step': None, 'outcome': 'exit-correct', 'frames': 50}
-        died = _visit(fought=1, hits=3, step=245, outcome='death', frames=300)
+        died = _visit(fought=1, hits=3, step=245, outcome='death', frames=300, max_health=6, bombs_in=4)
         return {'seed': seed, 'rooms': [off_route, visit] + ([died] if seed == 5 else [])}
 
     records = _old_set(tmp_path, [game(seed) for seed in range(60)])

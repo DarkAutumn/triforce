@@ -2952,9 +2952,14 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   (`start_states::drop_state_values`, `DROP_STATE_REAL_SHARE`), and draws the drop cycle `$52A` 0-9; after every
   other draw. An entry listed in `room_kill_cycle` (3:0x5b from S) keeps its cycle and its `help_count` streak, draw
   for draw. Without the table a task that names it is refused at its first reset.
-- A curriculum start past its track's first point (round 43) keeps its own mid-room state: of the reset's draws only
-  the hearts are written (`start_states::track_point_values`): no bag, kill counters, drop cycle, room value
-  (`room_kill_cycle`, `room_bomb_counts`, `room_bombs`) or drop state. A track's first point draws as a seed start.
+- A curriculum start past its track's first point (round 43) keeps its own mid-room state: of the reset's draws the
+  hearts are written (`start_states::track_point_values`) and, since 2.1.0.0, on a backward track the bag; no kill
+  counters, drop cycle, `room_kill_cycle` or drop state. The bag is one real arrivals bring to the track's door
+  (`chain_bombs` of the resets; else the family's uniform draw; the room's `room_bombs` or `room_bomb_counts` where
+  listed: `start_states::arrival_bag`), less the bombs the track laid before the point (`start_states::track_bag`; the
+  entry facts move with it). A track's own 7 or 8 bombs, where a dropped pack is never worth a detour, is no
+  arrival's. A track's first point draws as a seed start, its bag the same way. A phase start keeps its own bag, and so
+  does every track of a task that draws no bombs.
 - A forced bomb drop (round 25; boss-manhandla): `ram_randomization: {drop_bombs: P}` arms the game's help drop as
   bombs (`HelpDropCount` $0A, `IsHelpDropBomb` 1, asm:Drop_SetUpItem) in a share P of resets, at the reset and again
   after every step while a monster is in the room (harm to Link clears both), so the room's next drop (Manhandla's

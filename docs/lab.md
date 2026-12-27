@@ -1373,15 +1373,17 @@ the hole (4,639 visits; the 8 games that ended there are deaths, no bomb laid in
 The games hardly show either (2.0.6.1's network wraps in 0 of 1,000 visits to 0x31; 2.0.6.0 pushed 9x10's block W in 1 of 40), so
 `scripts/taught_ways.py` plays them with the env's own actions, from real games' machines, and writes both starts and
 demonstrations: at each decision the MOVE that leaves the shortest rest without a hit, in 9x10 a search for the shortest way
-its Bubbles don't touch. Nothing is written into the machine.
+out. A Bubble's touch is allowed there: it takes no health, and the 160 frames without the sword fall into the emptied room
+and the cellar behind it. Nothing is written into the machine.
 
 - **`wrap HARVEST`**: from every harvested arrival at 0x31 from N, S along the W side, W to the edge, CLIP W, out E. Two
   starts an arrival (phase kind `wrap`): on the way S, and at the W edge on a row that offers the clip. The whole way is
   `mined-0_31n.npz`, in place of the walks across. It needs ow-ghini's `clips: {wrap_ways: true}`.
-- **`push SETS`**: 9x10 from S at its last kill in a training set's games, where the whole trip's side is W; every third
-  start further on, on the scripted way to the corridor (phase kind `push`). It needs wizzrobe's `reward: {push_trip: true}`.
+- **`push SETS`**: 9x10 from S at its last kill in a training set's games, where the whole trip's side is W and the script
+  is out sooner than the game was; every third start further on, on the scripted way to the corridor (phase kind `push`). It needs wizzrobe's `reward: {push_trip: true}`.
 - **`demos`**: a rewritten corpus with both ways in it: 0x31's file from `wrap`, and 9x10 from S as each visit's own fight
-  and then the scripted push.
+  and then the scripted push, where that is faster than the visit's own way out (80 of 149 visits, 430 frames against 507 from
+  the last kill; with the touches refused it was 45, 456 against 503); else the fight alone.
 
 ### The dock warps: a missed whirlwind a failure, and dock starts (2.0.5.1)
 

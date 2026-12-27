@@ -165,8 +165,8 @@ def readme(out: Path, key: str, row: dict, scanned: dict, line: dict, trace: dic
               f"{line['search'].get('frames_spent', 0)} frames emulated ({line['search'].get('aid_frames', 0)} by the "
               f"aids' checks), {line['seconds']} s. The search ended "
               + ('on its wall clock' if line['search'].get('over_wall') else 'on its frame budget'
-                 if line['search'].get('over_budget') else 'on patience (no faster finisher in '
-                 f"{line['knobs']['patience']} passes)" if finishers else 'with no branch surviving') + '.', '',
+                 if line['search'].get('over_budget') else 'with enough finishers ('
+                 f"{line['knobs']['finishers']})" if finishers else 'with no branch surviving') + '.', '',
               '| how it ended | branches |', '|---|---|']
     for how, n in sorted(ends.items(), key=lambda kv: -kv[1]):
         lines.append(f'| {how} | {n} |')
@@ -177,7 +177,7 @@ def readme(out: Path, key: str, row: dict, scanned: dict, line: dict, trace: dic
               'discarded; **refused-taken**: the room\'s refused treasure taken, discarded;',
               '- **pruned**: cut as slower than the best verified finisher so far (the frame it passed the bound);',
               '- **out-of-time**: stopped by the wall clock mid-branch; **running-at-end**: alive on the frontier when '
-              'the search stopped (budget, wall or patience);',
+              'the search stopped (budget, wall or enough finishers);',
               '- **restart**: every branch of a segment discarded (the counts in its detail), the segment drawn again;',
               '- **tail:...**: the recorded tail\'s one branch.', '', '### Each branch, in order', '',
               '| pass | segment | how | frames | detail |', '|---|---|---|---|---|']

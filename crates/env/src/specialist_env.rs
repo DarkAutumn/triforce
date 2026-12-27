@@ -987,7 +987,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut first_point = None;
         // A start inside the room's play: a track's point past its first, or a phase start (2.0.4.0, T4: one point,
         // e.g. the room's clear; its entry facts its `entry.state`'s, the path's first point, else its own).
-        let mut inside = false;
+        let (mut inside, mut phase) = (false, false);
         if name.is_none()
             && let Some(c) = &self.curriculum
         {
@@ -995,7 +995,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             if let Some((path, tag)) = c.next(&mut self.rng) {
                 name = Some(path.to_string_lossy().into_owned());
                 entry_name = c.start_state(&tag.0).map(str::to_owned);
-                inside = tag.1 > 0 || c.is_phase(&tag.0);
+                phase = c.is_phase(&tag.0);
+                inside = tag.1 > 0 || phase;
                 if inside {
                     first_point = c.first_point(&tag.0).map(|p| p.to_string_lossy().into_owned());
                 }
@@ -1119,27 +1120,46 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             crate::start_states::harvested_room_values(spec, state.full_location(), state_entry(&name), &mut self.rng)
         } else {
             // A seed start draws from the fitted table at its own door (2.0.3.0: the room's side and route visit, where
-            // the table is keyed by door; a task naming `arrivals_from` only from a table fitted from that model); a
-            // curriculum start never does.
+            // the table is keyed by door; a task naming `arrivals_from` only from a table fitted from that model); of a
+            // backward track's start only the bag does (2.1.0.0, `start_states::arrival_bag`).
             let from_table = spec.chain_hp.is_some_and(|p| p != 0.0) || spec.chain_bombs.is_some_and(|p| p != 0.0);
-            let arrivals = if from_table && self.curriculum_tag.is_none() {
+            let arrivals = if from_table {
                 let from = self.config.arrivals_from.as_deref();
                 self.data.arrivals(ns.as_deref(), seed_name, state.full_location(), from)
             } else {
                 None
             };
-            let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals);
+            let tracked = self.curriculum_tag.is_some();
+            let mut values =
+                ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals.filter(|_| !tracked));
+            let bag = if tracked && !phase {
+                let (at, entry) = (state.full_location(), state_entry(seed_name));
+                crate::start_states::arrival_bag(spec, at, entry, arrivals, &values, &mut self.rng)
+            } else {
+                None
+            };
             // A start inside the room's play (a curriculum track's point past its first, a phase start) is a moment of
-            // it (round 43, Tracks45): it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass
-            // point after the kill stays at cycle 1), and takes only the hearts draw
-            // (`start_states::track_point_values`). A seed start, or a track's
+            // it (round 43, Tracks45): it keeps its kill counters and its drop cycle (a 3:0x5b first-pass point after
+            // the kill stays at cycle 1), and takes the hearts draw (`start_states::track_point_values`) and, on a
+            // backward track, the drawn bag less what the track laid on the way (`start_states::track_bag`; its entry
+            // facts with it). A phase start's bag is its own. A seed start, or a track's
             // first point (the room's entry), draws the room's own values (round 40: by the side the start enters
             // from, its route entry: a track's is its seed state's), then the forced-drop counters and the drop cycle
             // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door; and a
             // listed room's low-heart start over all of the hearts and bombs (2.0.3.0, `room_low_hearts`).
             if inside {
                 crate::start_states::track_point_values(&mut values);
+                if let (Some(brought), Some((entry_bombs, _))) = (bag, self.curriculum_entry.as_mut()) {
+                    let (now, max) = (state.bombs(), state.bomb_max());
+                    let (held, came) = crate::start_states::track_bag(brought.into(), *entry_bombs, now, max);
+                    *entry_bombs = came;
+                    values.push((Var::Bombs, held as u8));
+                }
             } else {
+                if let Some(brought) = bag {
+                    values.retain(|(v, _)| *v != Var::Bombs);
+                    values.push((Var::Bombs, brought));
+                }
                 let (at, entry) = (state.full_location(), state_entry(seed_name));
                 apply_room_values(spec, at, entry, &mut self.rng, &mut values);
                 apply_low_hearts(spec, at, entry, state.max_health(), &mut self.rng, &mut values);

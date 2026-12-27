@@ -56,8 +56,12 @@ own visits, and N is shared among them as the step's arrivals split (every visit
 included: the situation's share, whatever the games did in it; the lead, Dec 22: "sharing by what 2.0.5.0's
 games did would pass on the habit we are trying to fix").  A stratum with fewer qualifying visits than its share is
 taken whole and gives the rest back to the step's others in proportion, so a step keeps its N; the sample and the
-report mark it ``short``: there the games themselves must supply more.  An index built before the strata (its rows
-and summary without them) gets them from the set's records when it is read (``record_strata``: no replay is played).
+report mark it ``short``: there the games themselves must supply more.  Within a stratum the same goes for what Link
+brought (2.1.0.0, ``load_of``: his bag empty, 1 to 3 bombs or more; half his hearts or fewer): the fastest visits are
+those of a full bag, so 7x2a's demonstrations held one arrival without a bomb in 150 where the games hold one in two.
+And of the visits a scan found a defect in (``--scanned``; ``triforce.demo_rewrite`` plays those again to an end picked
+after the fact) a step takes at most half its sample.  An index built before the strata or the loads (its rows and
+summary without them) gets them from the set's records when it is read (``record_strata``: no replay is played).
 
 **Demonstrations from the sample** (``demos``, one short job per part of its games; 2.0.5.0, the owner, Dec 14):
 each game's replay is played once, and each of its sampled visits is played again through **today's** env and task
@@ -73,6 +77,7 @@ examples, rows) and per family its files and groups (one group a step: the task'
 """
 
 import argparse
+import bisect
 import gzip
 import hashlib
 import json
@@ -329,6 +334,12 @@ def stratum(visit: dict) -> str:
     untaken = visit['bomb_drop_left'] + visit['bomb_drop_expired'] > 0 and visit['bombs_out'] < BAG
     return ((FIGHT if visit['goal_fought'] else CROSS) + (DROP if hurt_drop(visit) else '')
             + (PACK if visit['bomb_drop_taken'] or untaken else ''))
+
+
+def load_of(hearts: float, containers: float, bombs: int) -> str:
+    """What Link brings to the door, coarsely (2.1.0.0): his bag ``empty``, ``low`` (1 to 3) or ``bombs`` (4 and more),
+    and ``hurt`` with half his hearts or fewer."""
+    return ('bombs' if bombs > 3 else 'low' if bombs else 'empty') + ('+hurt' if 2 * hearts <= containers else '')
 
 
 def hurt_drop(visit: dict) -> bool:
@@ -771,6 +782,7 @@ def judge_game(files: SetFiles, route: Route, run: dict, harvests: list, states_
         summary.append({'seed': seed, 'step': v['step'], 'index': k, 'frames': v['frames'],
                         'outcome': v['outcome'], 'qualifies': not fails, 'clock': clock if not fails else None,
                         'hearts': v['health_in'], 'bombs': v['bombs_in'], 'stratum': stratum(v),
+                        'load': load_of(v['health_in'], v['max_health'], v['bombs_in']),
                         'fails': [[f['criterion'], f['reason'], f['detail'], f['frame']] for f in fails]})
         if fails:
             continue
@@ -839,6 +851,7 @@ def index_row(files: SetFiles, route: Route, run: dict, k: int, v: dict, rooms: 
         'clock_frame': judge.clock if judge is not None else None,
         'health_out': v['health_out'], 'bombs_out': v['bombs_out'],
         'specialist': v['specialist'], 'policy': v.get('policy'), 'stratum': stratum(v),
+        'load': load_of(v['health_in'], v['max_health'], v['bombs_in']),
     }
 
 
@@ -917,15 +930,16 @@ def percentiles(frames: list) -> dict:
 
 
 def strata_of(visits: Iterable[tuple]) -> dict:
-    """A step's ``strata`` from its visits as (stratum, frames, whether it left by the step's exit): per stratum its
-    visits and its through visits' frames, sorted."""
+    """A step's ``strata`` from its visits as (stratum, load, frames, whether it left by the step's exit): per stratum
+    its visits and its through visits' frames, sorted, and the same by what Link brought (``loads``, ``load_of``)."""
     out: dict = {}
-    for name, frames, through in visits:
-        found = out.setdefault(name, {'visits': 0, 'frames': []})
-        found['visits'] += 1
-        if through:
-            found['frames'].append(frames)
-    return {name: {'visits': found['visits'], 'frames': sorted(found['frames'])} for name, found in sorted(out.items())}
+    for name, load, frames, through in visits:
+        found = out.setdefault(name, {'visits': 0, 'frames': [], 'loads': {}})
+        for pool in (found, found['loads'].setdefault(load, {'visits': 0, 'frames': []})):
+            pool['visits'] += 1
+            if through:
+                bisect.insort(pool['frames'], frames)
+    return dict(sorted(out.items()))
 
 
 def step_summary(route: Route, visits: list) -> dict:
@@ -955,7 +969,7 @@ def step_summary(route: Route, visits: list) -> dict:
             'outcomes': dict(Counter(v['outcome'] for v in vs)), 'through': len(frames), 'frames': frames,
             'pct': percentiles(frames), 'qualifying': len(qual), 'clock': sum(bool(v['clock']) for v in qual),
             'failed': dict(criteria), 'reasons': dict(reasons.most_common()), 'examples': dict(examples),
-            'strata': strata_of((v['stratum'], v['frames'], v['outcome'] == 'exit-correct') for v in vs),
+            'strata': strata_of((v['stratum'], v['load'], v['frames'], v['outcome'] == 'exit-correct') for v in vs),
         }
     return out
 
@@ -1021,8 +1035,8 @@ def load_index(path, version: Optional[int] = None) -> tuple[dict, list]:
 # ------------------------------------------------------------------------------------------------ sampling
 
 def record_strata(files: SetFiles, rows: list, summary: dict) -> None:
-    """An index built before the strata (Dec 22): gives every qualifying row its ``stratum`` and every step of
-    ``summary`` its ``strata``, from the set's own records (``stratum`` of each visit: nothing is played).  Refuses
+    """An index built before the strata (Dec 22) or before their loads (Dec 26): gives every qualifying row its
+    ``stratum`` and ``load`` and every step of ``summary`` its ``strata``, from the set's own records (``stratum`` of each visit: nothing is played).  Refuses
     records that are not the index's: a step whose visits or through frames are not the summary's, a row without
     its visit."""
     by_visit = {(row['seed'], row['index']): row for row in rows}
@@ -1033,10 +1047,11 @@ def record_strata(files: SetFiles, rows: list, summary: dict) -> None:
             if v.get('step') is None:
                 continue
             name = stratum(v)
-            visits[v['step']].append((name, v['frames'], v['outcome'] == 'exit-correct'))
+            load = load_of(v['health_in'], v['max_health'], v['bombs_in'])
+            visits[v['step']].append((name, load, v['frames'], v['outcome'] == 'exit-correct'))
             row = by_visit.get((seed, k))
             if row is not None:
-                row['stratum'] = name
+                row['stratum'], row['load'] = name, load
     for s in summary.values():
         found = strata_of(visits.get(s['step'], ()))
         if (sum(x['visits'] for x in found.values()) != s['visits']
@@ -1044,7 +1059,7 @@ def record_strata(files: SetFiles, rows: list, summary: dict) -> None:
             raise IndexError_(f"{files.records}: step {s['step']}'s visits are not those of the index's summary "
                               f"(the records of another set, or changed since the index was built)")
         s['strata'] = found
-    missing = sum('stratum' not in row for row in rows)
+    missing = sum('load' not in row for row in rows)
     if missing:
         raise IndexError_(f"{files.records}: {missing} of the index's rows have no visit in the records")
 
@@ -1062,7 +1077,7 @@ class Mined:
             if self.sets and header['route_identity'] != self.sets[0][1]['route_identity']:
                 raise IndexError_(f"{files.stem}: built on another route than {self.sets[0][0].stem}: pooled steps "
                                   "would be different rooms")
-            if any('stratum' not in row for row in rows) or any('strata' not in s for s in summary.values()):
+            if any('load' not in row for row in rows) or any('strata' not in s for s in summary.values()):
                 log(f"{files.stem}: an index from before the strata: reading them from {files.records}")
                 record_strata(files, rows, summary)
             self.sets.append((files, header))
@@ -1083,9 +1098,12 @@ class Mined:
                     merged['examples'][reason].extend([[files.stem, *e] for e in ex][:EXAMPLES - len(
                         merged['examples'][reason])])
                 for name, found in s['strata'].items():
-                    pooled = merged['strata'].setdefault(name, {'visits': 0, 'frames': []})
-                    pooled['visits'] += found['visits']
-                    pooled['frames'] = sorted(pooled['frames'] + found['frames'])
+                    pooled = merged['strata'].setdefault(name, {'visits': 0, 'frames': [], 'loads': {}})
+                    pairs = [(pooled, found)] + [(pooled['loads'].setdefault(load, {'visits': 0, 'frames': []}), part)
+                                                 for load, part in found['loads'].items()]
+                    for into, part in pairs:
+                        into['visits'] += part['visits']
+                        into['frames'] = sorted(into['frames'] + part['frames'])
         for step in self.frames:
             self.frames[step].sort()
 
@@ -1098,6 +1116,10 @@ def cuts_of(frames: list) -> tuple:
     if not frames:
         return None, None
     return float(np.percentile(frames, 10)), float(np.percentile(frames, 20))
+
+
+def visit_key(row: dict) -> str:
+    return f"{row['set']}/{row['seed']}/{row['index']}"
 
 
 def group_of(row: dict) -> tuple:
@@ -1171,12 +1193,15 @@ def shares(strata: dict, holds: dict, n: int) -> dict:
 
 
 def sample_step(rows: list, cut10: Optional[float], cut20: Optional[float], n: int, clock_share: float = 0.05,
-                per_game: int = 1, strata: Optional[dict] = None) -> dict:
+                per_game: int = 1, strata: Optional[dict] = None, defective: frozenset = frozenset()) -> dict:
     """One room's (route step's) sample.  ``strata`` (its summary's: per stratum the visits and the through visits'
     frames; None: the room is one pool, cut at ``cut10`` and ``cut20``): each stratum is a pool of its own
     (``sample_pool``), cut at the percentiles of its own through visits' frames, and takes its share of N as the
     step's visits split, so a room's fights and its hurt drops are shown as often as real arrivals meet them, each by
-    its fastest visits.  A stratum with fewer qualifying visits than that is taken whole and the rest of its share
+    its fastest visits.  Inside a stratum the same is done by what Link brought (``loads``, 2.1.0.0: the fastest visits of
+    7x2a held a bomb in 149 of 150, its arrivals in 52%): each load takes its share of the stratum as the arrivals split,
+    by its own fastest.  ``defective``: the visits (``visit_key``) a scan found to need a rewrite; where the sample would
+    hold more than half of them, each load takes at most half its share from them.  A stratum with fewer qualifying visits than that is taken whole and the rest of its share
     goes back to the others (``shares``): a step keeps its N while its qualifying visits last.  Per stratum in
     ``strata``: its visits, ``due`` (its share as the visits split), ``share`` (what it gives), ``short`` (it gave
     less than its due), its cuts, tier and pool; the room's ``tier`` is its strata's when they agree, else ``mixed``.
@@ -1185,12 +1210,26 @@ def sample_step(rows: list, cut10: Optional[float], cut20: Optional[float], n: i
         return sample_pool(rows, cut10, cut20, n, clock_share, per_game)
     of = {name: [r for r in rows if r['stratum'] == name] for name in strata}
     due = quotas(strata, n)
-    holds = {name: len(cap_games(found, per_game)) for name, found in of.items()}
-    by_stratum, chosen = {}, []
-    for name, share in shares(strata, holds, n).items():
-        low, high = cuts_of(strata[name]['frames'])
-        picked = sample_pool(of[name], low, high, share, clock_share, per_game)
-        chosen += picked.pop('chosen')
+
+    def pick(cap: bool) -> tuple:
+        by_stratum, chosen = {}, []
+        holds = {name: len(cap_games(found, per_game)) for name, found in of.items()}
+        if cap:
+            holds = {name: min(held, 2 * len(cap_games([r for r in of[name] if visit_key(r) not in defective], per_game)))
+                     for name, held in holds.items()}
+        for name, share in shares(strata, holds, n).items():
+            low, high = cuts_of(strata[name]['frames'])
+            picked = sample_loads(
+                of[name], strata[name]['loads'], share, clock_share, per_game, defective if cap else ())
+            chosen += picked.pop('chosen')
+            by_stratum[name] = (share, low, high, picked)
+        return by_stratum, chosen
+
+    found, chosen = pick(False)
+    if 2 * sum(visit_key(r) in defective for r in chosen) > n:
+        found, chosen = pick(True)
+    by_stratum = {}
+    for name, (share, low, high, picked) in found.items():
         by_stratum[name] = {'visits': strata[name]['visits'], 'through': len(strata[name]['frames']),
                             'due': due[name], 'share': share, 'short': share < due[name], 'cut10': low, 'cut20': high,
                             **picked, 'chosen': share - picked['gap']}
@@ -1199,6 +1238,36 @@ def sample_step(rows: list, cut10: Optional[float], cut20: Optional[float], n: i
                                                                      'clock')}
     return {'tier': tiers.pop() if len(tiers) == 1 else 'mixed', **total, 'gap': n - len(chosen), 'chosen': chosen,
             'strata': by_stratum}
+
+
+def sample_loads(rows: list, loads: dict, n: int, clock_share: float, per_game: int, defective=()) -> dict:
+    """``sample_pool`` of one stratum's ``rows``, load by load: N shared as the stratum's visits split over ``loads``
+    (``shares``), each load's fastest by its own frames. ``defective``: visits of which a load takes at most half."""
+    def pools(name):
+        own = cap_games([r for r in rows if r['load'] == name], per_game)
+        return [r for r in own if visit_key(r) not in defective], [r for r in own if visit_key(r) in defective]
+
+    clean, marred = {}, {}
+    for name in loads:
+        clean[name], marred[name] = pools(name)
+    holds = {name: len(clean[name]) + (min(len(marred[name]), len(clean[name])) if defective else 0) for name in loads}
+    parts = {}
+    for name, share in shares(loads, holds, n).items():
+        cuts = cuts_of(loads[name]['frames'])
+        part = sample_pool(clean[name] + marred[name], *cuts, share, clock_share, per_game)
+        if defective and 2 * sum(visit_key(r) in defective for r in part['chosen']) > share:
+            some = sample_pool(marred[name], *cuts, share // 2, clock_share, per_game)['chosen']
+            rest = sample_pool(clean[name], *cuts, share - len(some), clock_share, per_game)
+            part = {**part, 'tier': rest['tier'], 'chosen': some + rest['chosen'], 'gap': rest['gap'],
+                    'clock': sum(bool(r['clock']) for r in some + rest['chosen'])}
+        parts[name] = part
+    tiers = {p['tier'] for p in parts.values() if p['chosen']}
+    chosen = [r for p in parts.values() for r in p['chosen']]
+    return {'tier': tiers.pop() if len(tiers) == 1 else 'mixed',
+            **{key: sum(p[key] for p in parts.values()) for key in ('pool', 'top10', 'top20', 'qualifying', 'clock')},
+            'gap': n - len(chosen), 'chosen': chosen,
+            'loads': {name: {'visits': loads[name]['visits'], 'chosen': len(p['chosen']), 'tier': p['tier']}
+                      for name, p in parts.items()}}
 
 
 def allocate(pool: list, n: int, clock_share: float) -> list:
@@ -1231,13 +1300,14 @@ def allocate(pool: list, n: int, clock_share: float) -> list:
     return [r for ps in picked.values() for r in ps]
 
 
-def sample(mined: Mined, n: int, clock_share: float = 0.05, per_game: int = 1) -> dict:
+def sample(mined: Mined, n: int, clock_share: float = 0.05, per_game: int = 1,
+           defective: frozenset = frozenset()) -> dict:
     out = {}
     for step in sorted(set(mined.summary) | set(mined.rows)):
         cut10, cut20 = mined.cuts(step)
         strata = (mined.summary.get(step) or {}).get('strata') or None
         out[step] = {'cut10': cut10, 'cut20': cut20,
-                     **sample_step(mined.rows.get(step, []), cut10, cut20, n, clock_share, per_game, strata)}
+                     **sample_step(mined.rows.get(step, []), cut10, cut20, n, clock_share, per_game, strata, defective)}
     return out
 
 
@@ -1913,6 +1983,10 @@ def main(argv=None) -> int:
         p.add_argument('--per-game', type=int, default=1)
         p.add_argument('--criteria-version', type=int, default=None,
                        help="read indexes built under these criteria (default: this code's)")
+        if name == 'sample':
+            p.add_argument('--scanned', action='append', default=[], metavar='WORK/NAME',
+                           help="a rewrite's work folder (`triforce.demo_rewrite scan`; repeatable): of the visits it found "
+                                'a defect in, a step takes at most half its sample')
         if name == 'report':
             p.add_argument('--scripted', default=None, metavar='DIR',
                            help='a demonstration snapshot (data/demos/<name>) to compare with')
@@ -1960,9 +2034,11 @@ def main(argv=None) -> int:
                 scripted = scripted_visits(Path(args.scripted), route) if args.scripted else None
                 Path(args.out).write_text(report(mined, route, scripted, args.n))
             else:
-                picked = sample(mined, args.n, args.clock_share, args.per_game)
+                from .demo_rewrite import defective     # pylint: disable=import-outside-toplevel
+                marred = frozenset().union(*(defective(folder) for folder in args.scanned))
+                picked = sample(mined, args.n, args.clock_share, args.per_game, marred)
                 header = {'kind': 'visit-sample', 'n': args.n, 'clock_share': args.clock_share,
-                          'per_game': args.per_game, 'criteria_version': mined.sets[0][1]['criteria_version'],
+                          'per_game': args.per_game, 'scanned': args.scanned, 'criteria_version': mined.sets[0][1]['criteria_version'],
                           'code': code_info(), 'sets': [str(f.records) for f, _ in mined.sets],
                           'steps': {str(s): {k: v for k, v in t.items() if k != 'chosen'} for s, t in picked.items()}}
                 rows = [{**r, 'sample_tier': (t['strata'][r['stratum']] if 'strata' in t else t)['tier']}
