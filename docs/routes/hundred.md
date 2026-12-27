@@ -400,7 +400,8 @@ needed beyond d3first's data:
 **Walked from power on to Zelda's room** (`python -m triforce.entry_states walk --route hundred`; first Dec 22-25, the
 installed walk Dec 26, on the console's second timing): all 354 doors of the clip way and of the plain ways, each
 entered from the machine the walk itself carried there. At all of them Link held exactly what the route's data gives
-the step. What the explorer did not play by itself:
+the step. From 8:0x7c on (step 245) it was walked again the same evening, when five steps of Level 8 stopped being
+fights. What the explorer did not play by itself:
 
 | Where | How |
 |---|---|
@@ -695,7 +696,7 @@ the magic key, which any% never does.
 | `route rules` | 11 |
 | `treasure` | 3 |
 | `objective` | 3 |
-| `clear` | 2 |
+| `clear` | 3 |
 | `rules` (0x2d's `bombs: required`: any% bombs no wall there) | 1 |
 
 A step is counted under each thing that keeps it apart.

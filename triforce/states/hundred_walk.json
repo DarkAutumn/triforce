@@ -140,49 +140,89 @@
      "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 238 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_0_6bs_0.state --last-step 250"
     },
     {
-     "start_step": 250,
-     "source": "hundred_8_6es_0.state",
-     "commit": "6393290abe32d8008e40fba8e9079c73987912e1",
+     "start_step": 245,
+     "source": "hundred_8_7ce_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
      "dirty": false,
      "timing": "V2",
-     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 250 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_8_6es_0.state --last-step 262"
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 245 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_8_7ce_0.state --last-step 257"
     },
     {
-     "start_step": 262,
-     "source": "hundred_8_3fw_0.state",
-     "commit": "6393290abe32d8008e40fba8e9079c73987912e1",
+     "start_step": 257,
+     "source": "hundred_8_0fcave_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
      "dirty": false,
      "timing": "V2",
-     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 262 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_8_3fw_0.state --last-step 322"
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 257 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_8_0fcave_0.state --last-step 269"
     },
     {
-     "start_step": 322,
-     "source": "hundred_9_26n_0.state",
-     "commit": "6393290abe32d8008e40fba8e9079c73987912e1",
+     "start_step": 269,
+     "source": "hundred_0_4ds_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
      "dirty": false,
      "timing": "V2",
-     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 322 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_26n_0.state --last-step 334"
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 269 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_0_4ds_0.state --last-step 281"
     },
     {
-     "start_step": 334,
-     "source": "hundred_9_05e_0.state",
-     "commit": "6393290abe32d8008e40fba8e9079c73987912e1",
+     "start_step": 281,
+     "source": "hundred_7_69s_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
      "dirty": false,
      "timing": "V2",
-     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 334 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_05e_0.state --last-step 338"
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 281 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_7_69s_0.state --last-step 293"
+    },
+    {
+     "start_step": 293,
+     "source": "hundred_7_1aw_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
+     "dirty": false,
+     "timing": "V2",
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 293 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_7_1aw_0.state --last-step 305"
+    },
+    {
+     "start_step": 305,
+     "source": "hundred_0_52n_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
+     "dirty": false,
+     "timing": "V2",
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 305 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_0_52n_0.state --last-step 317"
+    },
+    {
+     "start_step": 317,
+     "source": "hundred_9_55e_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
+     "dirty": false,
+     "timing": "V2",
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 317 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_55e_0.state --last-step 329"
+    },
+    {
+     "start_step": 329,
+     "source": "hundred_9_17n_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
+     "dirty": false,
+     "timing": "V2",
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --start-step 329 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_17n_0.state --last-step 338"
     },
     {
      "start_step": 338,
      "source": "hundred_9_61e_0.state",
-     "commit": "6393290abe32d8008e40fba8e9079c73987912e1",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
      "dirty": false,
      "timing": "V2",
-     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --script 338=/home/leculver/zelda/research/second-timing/scripts/hundred/338.json --start-step 338 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_61e_0.state --last-step 361"
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --script 338=/home/leculver/zelda/research/second-timing/scripts/hundred/338.json --start-step 338 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_61e_0.state --last-step 349"
+    },
+    {
+     "start_step": 349,
+     "source": "hundred_9_61c_0.state",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
+     "dirty": false,
+     "timing": "V2",
+     "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --script 338=/home/leculver/zelda/research/second-timing/scripts/hundred/338.json --start-step 349 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_61c_0.state --last-step 360"
     },
     {
      "start_step": 360,
      "source": "hundred_9_42s_0.state",
-     "commit": "6393290abe32d8008e40fba8e9079c73987912e1",
+     "commit": "28ddd1085db6920c88330ce469fde47b2c4746b3",
      "dirty": false,
      "timing": "V2",
      "command": "python -m triforce.entry_states walk --route hundred --out /home/leculver/git/triforce-second-timing-walk/target/walk/hundred --attempts 4 --iterations 6000 --patience 300 --parallel 3 --script 202=/home/leculver/zelda/research/second-timing/scripts/hundred/202.json --script 338=/home/leculver/zelda/research/second-timing/scripts/hundred/338.json --script 360=/home/leculver/zelda/research/second-timing/scripts/hundred/360.json --start-step 360 --source /home/leculver/git/triforce-second-timing-walk/target/walk/hundred/carry/hundred_9_42s_0.state --last-step 361"
@@ -10926,14 +10966,14 @@
    "from_step": 245,
    "how": "explorer",
    "walk": "261226-151557",
-   "clear": true,
-   "sha256": "9be4960edcd54bbbbf4d70432ebb3e391202812acbe6376a81c0d168aea95d22",
+   "clear": false,
+   "sha256": "da5cc4b952899911de22b1dd9fb7aa988aaecb13f93b88d6391796680d28ba00",
    "spawn_cycle": 0,
    "edge_cell": 175,
-   "drop_cycle": 3,
-   "help_drop_count": 2,
+   "drop_cycle": 7,
+   "help_drop_count": 0,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 0,
    "room_history": [
     111,
     0,
@@ -10942,20 +10982,19 @@
     125,
     124
    ],
-   "long_timer_cycle": 5,
-   "frame_counter": 202,
-   "chase_flag": 1,
+   "long_timer_cycle": 4,
+   "frame_counter": 51,
+   "chase_flag": 0,
    "chase_target": [
-    151,
-    122
+    128,
+    142
    ],
    "chase_timer": 0,
    "hearts": [
-    211,
+    212,
     251
    ],
    "level_kill_counts": {
-    "0x7c": 6,
     "0x7d": 15
    },
    "bombs": 10,
@@ -10969,10 +11008,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "5c71cc9984f6c5b2b115445e25b784253fb4fad84d7bf7fe3ab909e668f7e093",
+   "sha256": "3c67a95c69911feaaf1075814e1189294bba6934ccb9329db434d95579637ef4",
    "spawn_cycle": 0,
    "edge_cell": 175,
-   "drop_cycle": 3,
+   "drop_cycle": 7,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -10984,8 +11023,8 @@
     125,
     124
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 247,
+   "long_timer_cycle": 8,
+   "frame_counter": 37,
    "chase_flag": 0,
    "chase_target": [
     48,
@@ -10993,18 +11032,17 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    210,
-    250
+    211,
+    122
    ],
    "level_kill_counts": {
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
     8,
     124
    ],
-   "pending_flags": 160,
+   "pending_flags": 32,
    "bombs": 10,
    "keys": 1,
    "rupees": 115
@@ -11015,11 +11053,11 @@
    "from_step": 247,
    "how": "explorer",
    "walk": "261226-151557",
-   "clear": true,
-   "sha256": "289c24d13211a7c163647ca29afc538ad04f59f112953bd5f4dae16bee1abffc",
+   "clear": false,
+   "sha256": "d1adcdcf0df2aa5f859f10094dc9eba294dc099ae9f7f8cf2847bc4fca231f93",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 3,
+   "drop_cycle": 7,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -11031,20 +11069,19 @@
     125,
     124
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 66,
+   "long_timer_cycle": 6,
+   "frame_counter": 91,
    "chase_flag": 1,
    "chase_target": [
-    56,
+    39,
     114
    ],
    "chase_timer": 0,
    "hearts": [
-    210,
-    250
+    209,
+    122
    ],
    "level_kill_counts": {
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11063,10 +11100,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "b78d232d1019f6346cafc269857caabad42aec09ced37af1b00c53c889de8497",
+   "sha256": "e9722ba682ef378351b8813cbf329da130d16e99e9f0c1e4b7cb8e749389aed8",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 3,
+   "drop_cycle": 7,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -11078,8 +11115,8 @@
     125,
     124
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 67,
+   "long_timer_cycle": 1,
+   "frame_counter": 164,
    "chase_flag": 0,
    "chase_target": [
     240,
@@ -11087,11 +11124,10 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    210,
-    250
+    209,
+    122
    ],
    "level_kill_counts": {
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11110,10 +11146,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "b89e19cecbab93e174f3e569cb79d677009d0dced45ecd724467d6772df7feda",
+   "sha256": "723ebd9af007c3df9fccef238e77701fd2d1dfd96aeaebddbe616d2051ceed73",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 3,
+   "drop_cycle": 7,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -11125,20 +11161,19 @@
     125,
     124
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 121,
-   "chase_flag": 1,
+   "long_timer_cycle": 1,
+   "frame_counter": 218,
+   "chase_flag": 0,
    "chase_target": [
-    116,
-    162
+    120,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
-    210,
-    250
+    209,
+    122
    ],
    "level_kill_counts": {
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11157,13 +11192,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "6f75c357c76d340556ce8283aa7eca54a7f5769280d7855c1b263f3942c16f70",
+   "sha256": "7efd0b4b822ef890c99eea67cd7b950d25a15ccbb99b9230402af5188784898f",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 3,
-   "help_drop_count": 10,
-   "help_drop_bomb": 1,
-   "world_kill_count": 15,
+   "drop_cycle": 7,
+   "help_drop_count": 0,
+   "help_drop_bomb": 0,
+   "world_kill_count": 0,
    "room_history": [
     111,
     110,
@@ -11172,20 +11207,19 @@
     125,
     124
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 68,
+   "long_timer_cycle": 1,
+   "frame_counter": 103,
    "chase_flag": 0,
    "chase_target": [
-    167,
-    157
+    120,
+    93
    ],
    "chase_timer": 0,
    "hearts": [
     209,
-    250
+    122
    ],
    "level_kill_counts": {
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11204,10 +11238,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "d02e56c29adac0390569532a4583f9200af14c188c43a41ce479a655b7ec4e5f",
+   "sha256": "d17b071b836dd9c63ef99d80add1fedbf5cc3dfd1c1bacd6849bf1aa782a2ac1",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 8,
+   "drop_cycle": 2,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -11219,8 +11253,8 @@
     125,
     124
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 34,
+   "long_timer_cycle": 7,
+   "frame_counter": 186,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -11228,12 +11262,11 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    212,
-    119
+    210,
+    245
    ],
    "level_kill_counts": {
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11252,10 +11285,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "30510ba63b23b1106ce21182b35af4bc6ee08c7d9a680b7c5c31351defed8ae9",
+   "sha256": "0922cdb4260ad9a0eaddf4c0db49ff54f35e25d5af055ed1f2a2919da53085de",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 8,
+   "drop_cycle": 2,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -11267,21 +11300,20 @@
     125,
     124
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 142,
+   "long_timer_cycle": 5,
+   "frame_counter": 254,
    "chase_flag": 1,
    "chase_target": [
     135,
-    194
+    158
    ],
    "chase_timer": 0,
    "hearts": [
-    211,
-    119
+    210,
+    245
    ],
    "level_kill_counts": {
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11299,11 +11331,11 @@
    "from_step": 253,
    "how": "explorer",
    "walk": "261226-151557",
-   "clear": true,
-   "sha256": "5002a89327882d565f2abc94b1803a4d013d91312cca508b20e86f2f1986871c",
+   "clear": false,
+   "sha256": "07310c3f7200bd17509b2d9e011d7e8bac3a36bd42c36c21161ef4db983e02ad",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 4,
+   "drop_cycle": 2,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -11315,8 +11347,8 @@
     62,
     124
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 61,
+   "long_timer_cycle": 8,
+   "frame_counter": 156,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -11325,12 +11357,10 @@
    "chase_timer": 0,
    "hearts": [
     210,
-    244
+    245
    ],
    "level_kill_counts": {
-    "0x3e": 15,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11349,10 +11379,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "7b8df3416c3ea69fee635b4fbcebf9e305c12aaa1049eaf50c8483cac5626460",
+   "sha256": "18306c547f84edcb78cc08953e96ab73e6b28b688cf0639cbad24aa6f22fbe24",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 4,
+   "drop_cycle": 2,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -11364,22 +11394,20 @@
     62,
     46
    ],
-   "long_timer_cycle": 5,
-   "frame_counter": 44,
-   "chase_flag": 0,
+   "long_timer_cycle": 9,
+   "frame_counter": 17,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    61
+    135,
+    176
    ],
    "chase_timer": 0,
    "hearts": [
-    208,
-    244
+    209,
+    245
    ],
    "level_kill_counts": {
-    "0x3e": 15,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11398,13 +11426,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "428630edc7e5eda6a1e03119d218e07469b92e41a8d70afabfc325e41e9dacd4",
+   "sha256": "ef3eb638092beb04827c4cc5a93954e642e7540d21e2cfdeab7485e0766db322",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 5,
-   "help_drop_count": 0,
+   "drop_cycle": 3,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 1,
    "room_history": [
     30,
     110,
@@ -11414,22 +11442,20 @@
     46
    ],
    "long_timer_cycle": 8,
-   "frame_counter": 241,
+   "frame_counter": 121,
    "chase_flag": 1,
    "chase_target": [
-    32,
+    49,
     114
    ],
    "chase_timer": 0,
    "hearts": [
-    210,
-    243
+    208,
+    245
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x3e": 15,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11439,7 +11465,7 @@
    "pending_flags": 0,
    "bombs": 8,
    "keys": 0,
-   "rupees": 109
+   "rupees": 111
   },
   "hundred_8_0fcave_0.state": {
    "route_step": 257,
@@ -11447,14 +11473,14 @@
    "from_step": 256,
    "how": "explorer",
    "walk": "261226-151557",
-   "clear": true,
-   "sha256": "d943aa8890879d13165cc260e8d8834b1d78b4ac45367ca85adecf791fd71842",
+   "clear": false,
+   "sha256": "343a0dab620693be6d34f09b824ed4c7fe5555d09df9e19e075cb34537802605",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 1,
-   "help_drop_count": 6,
+   "drop_cycle": 5,
+   "help_drop_count": 3,
    "help_drop_bomb": 0,
-   "world_kill_count": 6,
+   "world_kill_count": 3,
    "room_history": [
     30,
     31,
@@ -11463,29 +11489,27 @@
     62,
     46
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 71,
-   "chase_flag": 1,
+   "long_timer_cycle": 4,
+   "frame_counter": 105,
+   "chase_flag": 0,
    "chase_target": [
-    111,
-    114
+    129,
+    141
    ],
    "chase_timer": 0,
    "hearts": [
-    212,
-    243
+    208,
+    245
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
-    "0x3e": 15,
+    "0x1f": 2,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "bombs": 8,
    "keys": 0,
-   "rupees": 109
+   "rupees": 111
   },
   "hundred_8_1fc_0.state": {
    "route_step": 258,
@@ -11494,64 +11518,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "ad5f2be999642ff5bc9ac85897f7fc31473ed86f7da37b51e181ff4934e852b9",
+   "sha256": "7e8694e6ebd594cbe7f3da3c7fad89891e93367d5e65342054a2c1a91f1cd078",
    "spawn_cycle": 1,
    "edge_cell": 175,
-   "drop_cycle": 1,
-   "help_drop_count": 0,
+   "drop_cycle": 5,
+   "help_drop_count": 3,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
-   "room_history": [
-    30,
-    31,
-    15,
-    78,
-    62,
-    46
-   ],
-   "long_timer_cycle": 9,
-   "frame_counter": 226,
-   "chase_flag": 0,
-   "chase_target": [
-    48,
-    63
-   ],
-   "chase_timer": 0,
-   "hearts": [
-    211,
-    242
-   ],
-   "level_kill_counts": {
-    "0x1e": 15,
-    "0x1f": 15,
-    "0x3e": 15,
-    "0x5e": 15,
-    "0x7c": 6,
-    "0x7d": 15
-   },
-   "pending": [
-    8,
-    31
-   ],
-   "pending_flags": 224,
-   "bombs": 8,
-   "keys": 0,
-   "rupees": 109
-  },
-  "hundred_8_1ee_0.state": {
-   "route_step": 259,
-   "exit": "S",
-   "from_step": 258,
-   "how": "explorer",
-   "walk": "261226-151557",
-   "clear": true,
-   "sha256": "a96982ea9e9e5a15564cd2b332e98696a40a45e006b452bf2e57d13cbf0d9159",
-   "spawn_cycle": 1,
-   "edge_cell": 175,
-   "drop_cycle": 1,
-   "help_drop_count": 0,
-   "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 3,
    "room_history": [
     30,
     31,
@@ -11561,23 +11534,70 @@
     46
    ],
    "long_timer_cycle": 3,
-   "frame_counter": 130,
+   "frame_counter": 8,
    "chase_flag": 1,
    "chase_target": [
-    215,
-    117
+    207,
+    145
    ],
    "chase_timer": 0,
    "hearts": [
-    211,
-    242
+    208,
+    245
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
-    "0x3e": 15,
+    "0x1f": 2,
     "0x5e": 15,
-    "0x7c": 6,
+    "0x7d": 15
+   },
+   "pending": [
+    8,
+    31
+   ],
+   "pending_flags": 160,
+   "bombs": 8,
+   "keys": 0,
+   "rupees": 111
+  },
+  "hundred_8_1ee_0.state": {
+   "route_step": 259,
+   "exit": "S",
+   "from_step": 258,
+   "how": "explorer",
+   "walk": "261226-151557",
+   "clear": false,
+   "sha256": "35f6dd04d46c5345c66f0507c5761af4d06038a02299f68416a219cb2ddd2c4f",
+   "spawn_cycle": 7,
+   "edge_cell": 175,
+   "drop_cycle": 5,
+   "help_drop_count": 3,
+   "help_drop_bomb": 0,
+   "world_kill_count": 3,
+   "room_history": [
+    30,
+    31,
+    15,
+    78,
+    62,
+    46
+   ],
+   "long_timer_cycle": 6,
+   "frame_counter": 139,
+   "chase_flag": 0,
+   "chase_target": [
+    0,
+    141
+   ],
+   "chase_timer": 0,
+   "hearts": [
+    208,
+    245
+   ],
+   "level_kill_counts": {
+    "0x1e": 15,
+    "0x1f": 2,
+    "0x5e": 15,
     "0x7d": 15
    },
    "pending": [
@@ -11587,7 +11607,7 @@
    "pending_flags": 228,
    "bombs": 8,
    "keys": 0,
-   "rupees": 109
+   "rupees": 111
   },
   "hundred_8_2en_0.state": {
    "route_step": 260,
@@ -11596,13 +11616,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "7d4d384da7e66304161f875897715f890a4077a3a1600d3b7d2e30197fe94fa6",
-   "spawn_cycle": 1,
+   "sha256": "5067a661d9ffe5d6f660b4e676604305dcc7c4b5653b7e4e9d6e32c81606fcc2",
+   "spawn_cycle": 7,
    "edge_cell": 175,
-   "drop_cycle": 1,
-   "help_drop_count": 0,
+   "drop_cycle": 5,
+   "help_drop_count": 3,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 3,
    "room_history": [
     30,
     31,
@@ -11611,24 +11631,22 @@
     62,
     46
    ],
-   "long_timer_cycle": 8,
-   "frame_counter": 203,
+   "long_timer_cycle": 5,
+   "frame_counter": 194,
    "chase_flag": 1,
    "chase_target": [
     135,
-    51
+    72
    ],
    "chase_timer": 0,
    "hearts": [
-    211,
-    242
+    208,
+    245
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
-    "0x3e": 15,
+    "0x1f": 2,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11638,7 +11656,7 @@
    "pending_flags": 44,
    "bombs": 8,
    "keys": 0,
-   "rupees": 109
+   "rupees": 111
   },
   "hundred_8_3en_0.state": {
    "route_step": 261,
@@ -11647,13 +11665,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "16e6526d0b417417c622290fce1b9e35b5aefc9a340ac4b5078ec09262be1f7c",
-   "spawn_cycle": 1,
+   "sha256": "c73c5926974e134b0b48e61427438c997ef64423f9b34cf03213678a562e3554",
+   "spawn_cycle": 7,
    "edge_cell": 175,
-   "drop_cycle": 1,
-   "help_drop_count": 0,
+   "drop_cycle": 5,
+   "help_drop_count": 3,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 3,
    "room_history": [
     30,
     31,
@@ -11662,8 +11680,8 @@
     62,
     46
    ],
-   "long_timer_cycle": 8,
-   "frame_counter": 251,
+   "long_timer_cycle": 4,
+   "frame_counter": 13,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -11671,25 +11689,23 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    209,
-    242
+    208,
+    245
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
-    "0x3e": 15,
+    "0x1f": 2,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
     8,
     62
    ],
-   "pending_flags": 236,
+   "pending_flags": 44,
    "bombs": 8,
    "keys": 0,
-   "rupees": 109
+   "rupees": 111
   },
   "hundred_8_3fw_0.state": {
    "route_step": 262,
@@ -11698,8 +11714,8 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "26479928d69592c159e6ef232914e913959e691900c9248900536d34b39b5c49",
-   "spawn_cycle": 1,
+   "sha256": "6a9c88be6c727755b2de056520246f83198d2056e89ae716ddfc618974e15e3d",
+   "spawn_cycle": 7,
    "edge_cell": 175,
    "drop_cycle": 1,
    "help_drop_count": 0,
@@ -11713,11 +11729,11 @@
     62,
     46
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 26,
-   "chase_flag": 0,
+   "long_timer_cycle": 6,
+   "frame_counter": 235,
+   "chase_flag": 1,
    "chase_target": [
-    16,
+    66,
     114
    ],
    "chase_timer": 0,
@@ -11727,10 +11743,9 @@
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
+    "0x1f": 2,
     "0x3e": 15,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11740,7 +11755,7 @@
    "pending_flags": 0,
    "bombs": 8,
    "keys": 0,
-   "rupees": 109
+   "rupees": 111
   },
   "hundred_8_2fcave_0.state": {
    "route_step": 263,
@@ -11749,13 +11764,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "217cd3a355016dbd33fd929d080bc7c4b7c33be420f27abca315802d72e76787",
-   "spawn_cycle": 3,
+   "sha256": "30510f7eb44ff9f926b3a95b8495d307eba1a2b1cdc4c6a31b6acefc8f42dc6b",
+   "spawn_cycle": 1,
    "edge_cell": 175,
    "drop_cycle": 7,
-   "help_drop_count": 0,
+   "help_drop_count": 5,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 5,
    "room_history": [
     30,
     31,
@@ -11764,30 +11779,29 @@
     47,
     46
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 208,
-   "chase_flag": 0,
+   "long_timer_cycle": 4,
+   "frame_counter": 167,
+   "chase_flag": 1,
    "chase_target": [
-    208,
-    140
+    47,
+    122
    ],
    "chase_timer": 0,
    "hearts": [
-    209,
+    211,
     242
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
+    "0x1f": 2,
     "0x3e": 15,
     "0x3f": 6,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "bombs": 12,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_8_4cc_0.state": {
    "route_step": 264,
@@ -11796,13 +11810,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "e41dd2c2e55805d963698e489118f8d5a1c43ec3d9701b965a1d2b2656f4a920",
-   "spawn_cycle": 3,
+   "sha256": "e9f3dc135469b98b472605567dc1f0e8c6b8a2be964fbbdbe5deecd3c4d41782",
+   "spawn_cycle": 1,
    "edge_cell": 175,
    "drop_cycle": 7,
-   "help_drop_count": 0,
+   "help_drop_count": 5,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 5,
    "room_history": [
     30,
     31,
@@ -11811,25 +11825,24 @@
     47,
     46
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 178,
+   "long_timer_cycle": 7,
+   "frame_counter": 222,
    "chase_flag": 1,
    "chase_target": [
     207,
-    129
+    150
    ],
    "chase_timer": 0,
    "hearts": [
-    209,
+    211,
     242
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
+    "0x1f": 2,
     "0x3e": 15,
     "0x3f": 6,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11839,7 +11852,7 @@
    "pending_flags": 32,
    "bombs": 12,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_8_3cs_0.state": {
    "route_step": 265,
@@ -11848,13 +11861,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "5815abd369d7fa75e7cf75c43902348aecf230cf313c8a4d719619d20a8c7053",
-   "spawn_cycle": 8,
+   "sha256": "e5b5e2b343f6165e29486ba7d8bc13fed6aad3626411c4eed37dc3b32d5cfadd",
+   "spawn_cycle": 3,
    "edge_cell": 175,
    "drop_cycle": 7,
-   "help_drop_count": 0,
+   "help_drop_count": 5,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 5,
    "room_history": [
     30,
     31,
@@ -11863,25 +11876,24 @@
     47,
     76
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 37,
-   "chase_flag": 0,
+   "long_timer_cycle": 4,
+   "frame_counter": 118,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    93
+    86,
+    162
    ],
    "chase_timer": 0,
    "hearts": [
-    209,
+    211,
     242
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
+    "0x1f": 2,
     "0x3e": 15,
     "0x3f": 6,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11891,7 +11903,7 @@
    "pending_flags": 4,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_8_2cs_0.state": {
    "route_step": 266,
@@ -11900,13 +11912,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "2c4f1fc6b73f7ec0d5ef84b779ea3b2a33478e35a9d0a3fb52868e1c7dd304de",
-   "spawn_cycle": 6,
+   "sha256": "cdd3c33d6839d3b27e62fdd0e83d943a605a4979bccda1a87b0fdcf597f038e4",
+   "spawn_cycle": 8,
    "edge_cell": 175,
    "drop_cycle": 8,
-   "help_drop_count": 2,
+   "help_drop_count": 7,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 7,
    "room_history": [
     60,
     31,
@@ -11915,26 +11927,25 @@
     47,
     76
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 101,
-   "chase_flag": 1,
+   "long_timer_cycle": 5,
+   "frame_counter": 72,
+   "chase_flag": 0,
    "chase_target": [
-    135,
-    162
+    120,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
-    225,
-    17
+    226,
+    50
    ],
    "level_kill_counts": {
     "0x1e": 15,
-    "0x1f": 15,
+    "0x1f": 2,
     "0x3c": 15,
     "0x3e": 15,
     "0x3f": 6,
     "0x5e": 15,
-    "0x7c": 6,
     "0x7d": 15
    },
    "pending": [
@@ -11944,7 +11955,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_0_6dc_0.state": {
    "route_step": 267,
@@ -11953,13 +11964,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "db5cb4710a7f16c0adf42761825248e530648d1097d5d973e898a302d92dabd3",
-   "spawn_cycle": 6,
+   "sha256": "6603b69d7665677af25b16f9a16977b00b341d5d65200b07ec8b3e91717403eb",
+   "spawn_cycle": 8,
    "edge_cell": 175,
    "drop_cycle": 8,
-   "help_drop_count": 2,
+   "help_drop_count": 7,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 7,
    "room_history": [
     0,
     0,
@@ -11968,8 +11979,8 @@
     0,
     0
    ],
-   "long_timer_cycle": 8,
-   "frame_counter": 248,
+   "long_timer_cycle": 3,
+   "frame_counter": 170,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -11987,7 +11998,7 @@
    "pending_flags": 128,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_0_5ds_0.state": {
    "route_step": 268,
@@ -11996,13 +12007,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "96f74b4c5de5281f3545c5ba57f9d3a5ff6f8cd7c182589ce51a46b86553fa68",
-   "spawn_cycle": 6,
-   "edge_cell": 96,
+   "sha256": "cff7ad90e0a9863c6d6911cf439607991705e0f3d93a6d4b8de231200b636a47",
+   "spawn_cycle": 8,
+   "edge_cell": 67,
    "drop_cycle": 8,
-   "help_drop_count": 2,
+   "help_drop_count": 7,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 7,
    "room_history": [
     0,
     0,
@@ -12011,12 +12022,12 @@
     0,
     0
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 79,
+   "long_timer_cycle": 3,
+   "frame_counter": 234,
    "chase_flag": 1,
    "chase_target": [
-    79,
-    166
+    194,
+    162
    ],
    "chase_timer": 0,
    "hearts": [
@@ -12030,7 +12041,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_0_4ds_0.state": {
    "route_step": 269,
@@ -12039,13 +12050,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "03aa514c4cb256743004de1453b02866b5cf7223aed3d0980e7d7279457f16ab",
-   "spawn_cycle": 6,
-   "edge_cell": 160,
+   "sha256": "4abf422c68d0ee5a380a46cf5f2d4b27d868d4352fc513ece8ece3d5f21a93db",
+   "spawn_cycle": 8,
+   "edge_cell": 227,
    "drop_cycle": 8,
-   "help_drop_count": 2,
+   "help_drop_count": 7,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 7,
    "room_history": [
     0,
     0,
@@ -12054,12 +12065,12 @@
     0,
     0
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 41,
+   "long_timer_cycle": 9,
+   "frame_counter": 192,
    "chase_flag": 1,
    "chase_target": [
-    63,
-    176
+    207,
+    136
    ],
    "chase_timer": 0,
    "hearts": [
@@ -12073,7 +12084,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_0_4dcave_0.state": {
    "route_step": 270,
@@ -12082,13 +12093,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "6296435508a1cfc4f096defc2bdef041dacefd4b70f539f41823eeaf5df0a86f",
-   "spawn_cycle": 6,
-   "edge_cell": 159,
+   "sha256": "ec643a6012e6e39fb917856ab2ec72649edef9f0c232e4c21adfc5e5f927ff49",
+   "spawn_cycle": 8,
+   "edge_cell": 143,
    "drop_cycle": 8,
-   "help_drop_count": 2,
+   "help_drop_count": 7,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 7,
    "room_history": [
     0,
     0,
@@ -12097,21 +12108,21 @@
     77,
     0
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 6,
-   "chase_flag": 0,
+   "long_timer_cycle": 6,
+   "frame_counter": 53,
+   "chase_flag": 1,
    "chase_target": [
-    207,
-    157
+    63,
+    106
    ],
-   "chase_timer": 3,
+   "chase_timer": 4,
    "hearts": [
     238,
     255
    ],
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_0_4dc_0.state": {
    "route_step": 271,
@@ -12120,13 +12131,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "f8b0d2c6c24ecf59fa2e289ab881e7e5823b342c3edb35adcb5180260c409a97",
-   "spawn_cycle": 6,
-   "edge_cell": 159,
+   "sha256": "abcb891229bef097c67b3ca4772a5cd913e29e45bfed8862be48b82d731291f3",
+   "spawn_cycle": 8,
+   "edge_cell": 143,
    "drop_cycle": 8,
-   "help_drop_count": 2,
+   "help_drop_count": 7,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 7,
    "room_history": [
     0,
     0,
@@ -12135,12 +12146,12 @@
     77,
     0
    ],
-   "long_timer_cycle": 8,
-   "frame_counter": 96,
-   "chase_flag": 0,
+   "long_timer_cycle": 3,
+   "frame_counter": 114,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    221
+    135,
+    38
    ],
    "chase_timer": 0,
    "hearts": [
@@ -12154,7 +12165,7 @@
    "pending_flags": 144,
    "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_0_74r_0.state": {
    "route_step": 272,
@@ -12163,10 +12174,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "504ee4042c01d50a71aa8ce1495213b57358d2de71e87d8898963aa9a225b0a0",
-   "spawn_cycle": 6,
-   "edge_cell": 74,
-   "drop_cycle": 8,
+   "sha256": "b02bce96abaedb9aad0436d5841837eb456596cb5f4bddfc34ab9efe7915feb1",
+   "spawn_cycle": 8,
+   "edge_cell": 72,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12178,12 +12189,12 @@
     77,
     0
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 102,
-   "chase_flag": 1,
+   "long_timer_cycle": 8,
+   "frame_counter": 18,
+   "chase_flag": 0,
    "chase_target": [
-    59,
-    114
+    238,
+    197
    ],
    "chase_timer": 0,
    "hearts": [
@@ -12197,7 +12208,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_0_73e_v2_0.state": {
    "route_step": 273,
@@ -12206,10 +12217,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "5b6a81ac9aa52b0673ce1f30b76d1251b6d591af4184fe3e17716aa63ed301f7",
-   "spawn_cycle": 8,
-   "edge_cell": 74,
-   "drop_cycle": 8,
+   "sha256": "e8fbd6da450168350ef5a30b6ba3ad7fc862df08a7bc15c39b7b2d5a31f8c594",
+   "spawn_cycle": 1,
+   "edge_cell": 72,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12221,12 +12232,12 @@
     77,
     116
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 123,
-   "chase_flag": 1,
+   "long_timer_cycle": 0,
+   "frame_counter": 140,
+   "chase_flag": 0,
    "chase_target": [
-    246,
-    114
+    0,
+    165
    ],
    "chase_timer": 0,
    "hearts": [
@@ -12240,7 +12251,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_0_63s_v2_0.state": {
    "route_step": 274,
@@ -12249,10 +12260,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "71223b94d2909c299c426aea66608925e6a6559cfa920c9073b122cbdb49971e",
-   "spawn_cycle": 8,
-   "edge_cell": 96,
-   "drop_cycle": 8,
+   "sha256": "df6d0a8897ee3472bcea73d3f671bc8a458bee10c8df0614804cfff83449a93e",
+   "spawn_cycle": 1,
+   "edge_cell": 75,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12264,11 +12275,11 @@
     77,
     116
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 176,
+   "long_timer_cycle": 4,
+   "frame_counter": 55,
    "chase_flag": 0,
    "chase_target": [
-    208,
+    112,
     61
    ],
    "chase_timer": 0,
@@ -12283,7 +12294,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_0_62e_0.state": {
    "route_step": 275,
@@ -12292,10 +12303,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "5e097d982d51ed091d1994317c038df98ebbc438e21e1c1d5d1e06af0dc30946",
-   "spawn_cycle": 2,
-   "edge_cell": 96,
-   "drop_cycle": 8,
+   "sha256": "06b3da7d9c158ec1b02e76b0f667a2e1be0136f0eb99876dd96197d6f354aeac",
+   "spawn_cycle": 3,
+   "edge_cell": 75,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12307,12 +12318,12 @@
     77,
     116
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 209,
+   "long_timer_cycle": 3,
+   "frame_counter": 4,
    "chase_flag": 1,
    "chase_target": [
-    31,
-    98
+    231,
+    92
    ],
    "chase_timer": 0,
    "hearts": [
@@ -12326,7 +12337,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_0_62cave_0.state": {
    "route_step": 276,
@@ -12335,10 +12346,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "622be65b98e80ade54792718f5e395e2aea3b49edbf64370d37e75e991f828ba",
-   "spawn_cycle": 2,
-   "edge_cell": 175,
-   "drop_cycle": 8,
+   "sha256": "df34b7994fc82c3a5e04e4c29b1856b441cb23de2e546c61bddc6aa8f4233f42",
+   "spawn_cycle": 3,
+   "edge_cell": 128,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12350,21 +12361,21 @@
     77,
     116
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 130,
-   "chase_flag": 1,
+   "long_timer_cycle": 9,
+   "frame_counter": 92,
+   "chase_flag": 0,
    "chase_target": [
-    87,
-    181
+    127,
+    93
    ],
-   "chase_timer": 1,
+   "chase_timer": 0,
    "hearts": [
-    238,
-    255
+    237,
+    254
    ],
    "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_0_62c_0.state": {
    "route_step": 277,
@@ -12373,56 +12384,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "e5fa508cd9963ca939e1f9b9144394158cb188e4ae12bdc8457e6488e6d84383",
-   "spawn_cycle": 2,
-   "edge_cell": 175,
-   "drop_cycle": 8,
+   "sha256": "c480320785755705180b0accbe56669a22c0a907c10e247a6df21993b7fcf0b6",
+   "spawn_cycle": 3,
+   "edge_cell": 128,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
-   "room_history": [
-    115,
-    99,
-    98,
-    93,
-    77,
-    116
-   ],
-   "long_timer_cycle": 8,
-   "frame_counter": 127,
-   "chase_flag": 1,
-   "chase_target": [
-    135,
-    44
-   ],
-   "chase_timer": 3,
-   "hearts": [
-    238,
-    255
-   ],
-   "pending": [
-    0,
-    98
-   ],
-   "pending_flags": 144,
-   "bombs": 11,
-   "keys": 0,
-   "rupees": 109
-  },
-  "hundred_0_52s_0.state": {
-   "route_step": 278,
-   "exit": "N",
-   "from_step": 277,
-   "how": "explorer",
-   "walk": "261226-151557",
-   "clear": false,
-   "sha256": "7fa84beb71abac06f8834faca247fbb9159a6957dcc928e0cc21574c4f4797f1",
-   "spawn_cycle": 2,
-   "edge_cell": 77,
-   "drop_cycle": 8,
-   "help_drop_count": 1,
-   "help_drop_bomb": 0,
-   "world_kill_count": 1,
    "room_history": [
     115,
     99,
@@ -12432,16 +12400,59 @@
     116
    ],
    "long_timer_cycle": 0,
-   "frame_counter": 79,
-   "chase_flag": 1,
+   "frame_counter": 9,
+   "chase_flag": 0,
    "chase_target": [
-    167,
-    186
+    120,
+    221
    ],
    "chase_timer": 0,
    "hearts": [
-    238,
-    255
+    237,
+    254
+   ],
+   "pending": [
+    0,
+    98
+   ],
+   "pending_flags": 144,
+   "bombs": 11,
+   "keys": 0,
+   "rupees": 112
+  },
+  "hundred_0_52s_0.state": {
+   "route_step": 278,
+   "exit": "N",
+   "from_step": 277,
+   "how": "explorer",
+   "walk": "261226-151557",
+   "clear": false,
+   "sha256": "d761a6219643a8200a27d2bfd93787a1d577058c2e154882910154077c89394b",
+   "spawn_cycle": 3,
+   "edge_cell": 191,
+   "drop_cycle": 9,
+   "help_drop_count": 0,
+   "help_drop_bomb": 0,
+   "world_kill_count": 0,
+   "room_history": [
+    115,
+    99,
+    98,
+    93,
+    77,
+    116
+   ],
+   "long_timer_cycle": 4,
+   "frame_counter": 205,
+   "chase_flag": 0,
+   "chase_target": [
+    96,
+    61
+   ],
+   "chase_timer": 0,
+   "hearts": [
+    237,
+    254
    ],
    "pending": [
     0,
@@ -12450,7 +12461,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_0_42s_0.state": {
    "route_step": 279,
@@ -12459,10 +12470,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "07fac885cfec8b777c9fba5f44d76197edd5692e5db0c9e374b8db0e1221d831",
-   "spawn_cycle": 2,
-   "edge_cell": 144,
-   "drop_cycle": 8,
+   "sha256": "420def0d61280ac21f0811c562bdbc09676ba9828b68f252e279e120b10a9e5a",
+   "spawn_cycle": 3,
+   "edge_cell": 128,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12474,17 +12485,17 @@
     77,
     116
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 193,
-   "chase_flag": 0,
+   "long_timer_cycle": 8,
+   "frame_counter": 123,
+   "chase_flag": 1,
    "chase_target": [
-    128,
-    61
+    127,
+    182
    ],
    "chase_timer": 0,
    "hearts": [
-    238,
-    127
+    237,
+    254
    ],
    "pending": [
     0,
@@ -12493,7 +12504,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_7_79s_0.state": {
    "route_step": 280,
@@ -12502,10 +12513,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "c8eac2b9f00eebaac1e9d0a25aa5b82c1c87eb492eaf2eebb1a416d97d0915ad",
+   "sha256": "c6e93e1904766a657c9d1fa86dc40db39e23ab086098513c50c7ddcd7643d124",
    "spawn_cycle": 7,
-   "edge_cell": 144,
-   "drop_cycle": 8,
+   "edge_cell": 128,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12517,17 +12528,17 @@
     0,
     0
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 66,
+   "long_timer_cycle": 7,
+   "frame_counter": 240,
    "chase_flag": 0,
    "chase_target": [
-    94,
-    141
+    96,
+    140
    ],
    "chase_timer": 0,
    "hearts": [
-    238,
-    127
+    237,
+    254
    ],
    "level_kill_counts": {},
    "pending": [
@@ -12537,7 +12548,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_7_69s_0.state": {
    "route_step": 281,
@@ -12546,10 +12557,10 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "2fcc5ef8576a0cd4f9e81808fb31dc7cf48fcab962c3c56a9b42ded77730cb30",
+   "sha256": "d320241d9b8333e170ee557c4c5e3209def2167d3c49961b2f6853dc5318a36d",
    "spawn_cycle": 7,
-   "edge_cell": 144,
-   "drop_cycle": 8,
+   "edge_cell": 128,
+   "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
    "world_kill_count": 0,
@@ -12561,17 +12572,17 @@
     0,
     121
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 85,
+   "long_timer_cycle": 2,
+   "frame_counter": 3,
    "chase_flag": 1,
    "chase_target": [
     135,
-    165
+    179
    ],
    "chase_timer": 0,
    "hearts": [
-    238,
-    127
+    237,
+    254
    ],
    "level_kill_counts": {},
    "pending": [
@@ -12581,7 +12592,7 @@
    "pending_flags": 0,
    "bombs": 11,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_7_59s_0.state": {
    "route_step": 282,
@@ -12590,13 +12601,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "65bee99851959353db78ff3d16f56d4ab2796d5d53ca3195cdbb7031f2acbfb4",
+   "sha256": "4ebcf210eb0ccdc89ac4aef099e3652a4d3ea7fbce986e007f5b323863e132bd",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
-   "help_drop_count": 1,
+   "help_drop_count": 0,
    "help_drop_bomb": 0,
-   "world_kill_count": 1,
+   "world_kill_count": 0,
    "room_history": [
     105,
     0,
@@ -12605,21 +12616,19 @@
     0,
     121
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 42,
+   "long_timer_cycle": 0,
+   "frame_counter": 186,
    "chase_flag": 1,
    "chase_target": [
-    135,
-    146
+    107,
+    138
    ],
    "chase_timer": 0,
    "hearts": [
-    235,
+    236,
     254
    ],
-   "level_kill_counts": {
-    "0x69": 1
-   },
+   "level_kill_counts": {},
    "pending": [
     7,
     89
@@ -12627,7 +12636,7 @@
    "pending_flags": 4,
    "bombs": 10,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_7_58e_0.state": {
    "route_step": 283,
@@ -12636,9 +12645,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "4b66a8e2e8ba26d1293670b48deade491dd98b60a0ff64b01af95543e88dc527",
+   "sha256": "ec16dcb4f077ee80d016e97ce39c7781ff6efd8284b7ea8f1fbdfcf0b9a600f4",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12651,8 +12660,8 @@
     0,
     121
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 61,
+   "long_timer_cycle": 2,
+   "frame_counter": 253,
    "chase_flag": 0,
    "chase_target": [
     0,
@@ -12660,12 +12669,10 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    234,
-    254
+    235,
+    126
    ],
-   "level_kill_counts": {
-    "0x69": 1
-   },
+   "level_kill_counts": {},
    "pending": [
     7,
     88
@@ -12673,7 +12680,7 @@
    "pending_flags": 0,
    "bombs": 10,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_7_48s_0.state": {
    "route_step": 284,
@@ -12682,9 +12689,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "6f12d84209400771b2d269cb5bc198dfe124d81e3fde5e315c38a6596c37dd4e",
+   "sha256": "a12c5a41938782ca04087f9f7f742bbb24d6d31eff669e0f585018008d038201",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12697,21 +12704,19 @@
     0,
     121
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 252,
-   "chase_flag": 0,
+   "long_timer_cycle": 6,
+   "frame_counter": 201,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    61
+    135,
+    189
    ],
    "chase_timer": 0,
    "hearts": [
-    234,
-    254
+    235,
+    126
    ],
-   "level_kill_counts": {
-    "0x69": 1
-   },
+   "level_kill_counts": {},
    "pending": [
     7,
     72
@@ -12719,7 +12724,7 @@
    "pending_flags": 4,
    "bombs": 10,
    "keys": 0,
-   "rupees": 109
+   "rupees": 112
   },
   "hundred_7_58n_0.state": {
    "route_step": 285,
@@ -12728,9 +12733,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "7c93cc09987101c77880274848d789dd39416d72477c39ee8525106c53d56fe8",
+   "sha256": "53913290d1c9630efb0cdbed8dfa0e403010e4f106c53f4cdc3b7b4dc7dcd2f3",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12743,21 +12748,19 @@
     0,
     121
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 188,
+   "long_timer_cycle": 4,
+   "frame_counter": 15,
    "chase_flag": 1,
    "chase_target": [
     135,
-    81
+    51
    ],
    "chase_timer": 0,
    "hearts": [
-    234,
-    254
+    235,
+    126
    ],
-   "level_kill_counts": {
-    "0x69": 1
-   },
+   "level_kill_counts": {},
    "pending": [
     7,
     88
@@ -12765,7 +12768,7 @@
    "pending_flags": 40,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_59w_0.state": {
    "route_step": 286,
@@ -12774,9 +12777,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "2a942f48ab9b2ec9c43cdd190fb3a407db809da10e587bf9fc50371918d9d5f3",
+   "sha256": "ae42a3bd4b49a7fffa52ecff46daea61eb83c98793297b0fc4b8b019c2b0395c",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12789,8 +12792,8 @@
     0,
     121
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 210,
+   "long_timer_cycle": 7,
+   "frame_counter": 94,
    "chase_flag": 0,
    "chase_target": [
     240,
@@ -12798,12 +12801,10 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    234,
-    254
+    235,
+    126
    ],
-   "level_kill_counts": {
-    "0x69": 1
-   },
+   "level_kill_counts": {},
    "pending": [
     7,
     89
@@ -12811,7 +12812,7 @@
    "pending_flags": 36,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_49s_0.state": {
    "route_step": 287,
@@ -12820,9 +12821,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "e110682424a5829160d566c17ceaffc0731f49bd7191a4d844ea763a46d13590",
+   "sha256": "17236f26d93dc61d5816bddebf8d042537359803278fc2511b425bd06d14f364",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12835,21 +12836,19 @@
     0,
     121
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 120,
-   "chase_flag": 1,
+   "long_timer_cycle": 4,
+   "frame_counter": 115,
+   "chase_flag": 0,
    "chase_target": [
-    135,
-    177
+    120,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
-    234,
-    254
+    233,
+    253
    ],
-   "level_kill_counts": {
-    "0x69": 1
-   },
+   "level_kill_counts": {},
    "pending": [
     7,
     73
@@ -12857,7 +12856,7 @@
    "pending_flags": 0,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_39s_0.state": {
    "route_step": 288,
@@ -12866,9 +12865,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "4e8c050162452ed3a51353b2477edff83ca6893f84912f08330979195d302833",
+   "sha256": "4faf4055b75db5ef4d64a9d291aab4baa12b860062d97e3c6b59a0b2b42180e5",
    "spawn_cycle": 0,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12881,8 +12880,8 @@
     73,
     121
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 246,
+   "long_timer_cycle": 8,
+   "frame_counter": 107,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -12890,12 +12889,11 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    231,
-    254
+    237,
+    252
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -12904,7 +12902,7 @@
    "pending_flags": 0,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_38e_0.state": {
    "route_step": 289,
@@ -12913,9 +12911,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "27fde92bfd72ba7dfe9b22fb1e4df9c2651db9792d687f560fbc2e800ce5b8fa",
+   "sha256": "8fae5282e475180d5ea2ccd1de56144708e08aeb560625efb4e113b3bb3e3778",
    "spawn_cycle": 0,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12928,21 +12926,20 @@
     73,
     57
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 50,
+   "long_timer_cycle": 2,
+   "frame_counter": 1,
    "chase_flag": 1,
    "chase_target": [
-    237,
+    213,
     114
    ],
    "chase_timer": 0,
    "hearts": [
-    231,
-    126
+    237,
+    252
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -12951,7 +12948,7 @@
    "pending_flags": 0,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_28s_0.state": {
    "route_step": 290,
@@ -12960,9 +12957,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "1384e054561eed294b432ab4de545b4ccbbf3dc2e5a9ae0330765c943a8606a9",
+   "sha256": "d4fb3189526eb0b4bd35c4aa3eb5547e83f3d8cd95fe7996e3acbd952efad029",
    "spawn_cycle": 4,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -12975,21 +12972,20 @@
     73,
     57
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 56,
-   "chase_flag": 0,
+   "long_timer_cycle": 5,
+   "frame_counter": 0,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    61
+    135,
+    166
    ],
    "chase_timer": 0,
    "hearts": [
-    231,
-    126
+    237,
+    124
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -12998,7 +12994,7 @@
    "pending_flags": 4,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_18s_0.state": {
    "route_step": 291,
@@ -13007,9 +13003,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "b1864ca6e1ed7a839a71ef8c33b9f40492b8e1790307acf2060935365ba6c01b",
+   "sha256": "e89f08b14d81d301c10821bbfc15edbaffaa2b13cedf7a863d1e8c7498e48355",
    "spawn_cycle": 4,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13022,21 +13018,20 @@
     73,
     57
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 13,
-   "chase_flag": 1,
+   "long_timer_cycle": 5,
+   "frame_counter": 213,
+   "chase_flag": 0,
    "chase_target": [
-    122,
-    162
+    120,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
-    231,
-    126
+    237,
+    124
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13045,7 +13040,7 @@
    "pending_flags": 0,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_19w_0.state": {
    "route_step": 292,
@@ -13054,9 +13049,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "4a44c9430a5150ab53a67b47b4fda14da0a67ba645e36b180927c6fdb113b644",
+   "sha256": "68d344d1f05a795e77469e409c1be7dd80f9071ceccdfe42d71660a0f2d0e3d3",
    "spawn_cycle": 1,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13070,7 +13065,7 @@
     57
    ],
    "long_timer_cycle": 3,
-   "frame_counter": 3,
+   "frame_counter": 54,
    "chase_flag": 0,
    "chase_target": [
     240,
@@ -13078,12 +13073,11 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    229,
-    253
+    235,
+    123
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13092,7 +13086,7 @@
    "pending_flags": 2,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_1aw_0.state": {
    "route_step": 293,
@@ -13101,9 +13095,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "8a026b55548b395fe1cb3e6c7b5b8f702352cea3ee7321cf9192f65bcb9c05e6",
+   "sha256": "aaed689c77da03ce0e277105b48db0562addcfad8eeba124481f9f3196faf1ef",
    "spawn_cycle": 3,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13116,21 +13110,20 @@
     73,
     57
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 221,
-   "chase_flag": 0,
+   "long_timer_cycle": 3,
+   "frame_counter": 66,
+   "chase_flag": 1,
    "chase_target": [
-    207,
-    141
+    47,
+    114
    ],
    "chase_timer": 0,
    "hearts": [
-    227,
-    253
+    231,
+    123
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13139,7 +13132,7 @@
    "pending_flags": 2,
    "bombs": 15,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_4acave_0.state": {
    "route_step": 294,
@@ -13148,9 +13141,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "424ca2b5f8d32f2f32b837c678c5873b6778f87fbf3744570417d407ad17b544",
+   "sha256": "6e9fe8ed7fae9783a4473247e6cb1c6f52d349d3237f47bda6156fd8d7a0761c",
    "spawn_cycle": 3,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13163,25 +13156,24 @@
     26,
     74
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 241,
-   "chase_flag": 1,
+   "long_timer_cycle": 3,
+   "frame_counter": 128,
+   "chase_flag": 0,
    "chase_target": [
-    142,
-    98
+    130,
+    141
    ],
    "chase_timer": 0,
    "hearts": [
-    227,
-    253
+    231,
+    123
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "bombs": 15,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_1ac_0.state": {
    "route_step": 295,
@@ -13190,9 +13182,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "b65b3255ca9ba5c5de450187b8c5a5c491a3a5145934040141989c8f8f96ce64",
+   "sha256": "e619d30d7a867ef652c3078e8bca4345e76ca26188f09eba8502992c6fb83f07",
    "spawn_cycle": 3,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13205,21 +13197,20 @@
     26,
     74
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 228,
-   "chase_flag": 0,
+   "long_timer_cycle": 3,
+   "frame_counter": 248,
+   "chase_flag": 1,
    "chase_target": [
-    48,
-    63
+    207,
+    185
    ],
    "chase_timer": 0,
    "hearts": [
-    227,
-    125
+    230,
+    250
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13228,7 +13219,7 @@
    "pending_flags": 34,
    "bombs": 15,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_1bw_0.state": {
    "route_step": 296,
@@ -13237,9 +13228,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "4e0eb83acfde1c5c9dbe7279a80b274f4aa8ba42c65ed31e11d7db3dc7c54006",
+   "sha256": "02f72766d40f88909b1ce3b455e1393663c107d09b0ef65396e1a5f915364918",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 5,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13252,21 +13243,20 @@
     26,
     74
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 108,
-   "chase_flag": 1,
+   "long_timer_cycle": 2,
+   "frame_counter": 248,
+   "chase_flag": 0,
    "chase_target": [
-    63,
-    110
+    207,
+    141
    ],
    "chase_timer": 0,
    "hearts": [
-    225,
-    125
+    227,
+    250
    ],
    "level_kill_counts": {
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13275,7 +13265,7 @@
    "pending_flags": 2,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_1cw_0.state": {
    "route_step": 297,
@@ -13284,13 +13274,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "0d7927a30afa2cda05198f6fee73327227c4eaeae6b8c8c908c88c9efd0b4ed3",
+   "sha256": "4c1bda1aad22bd6fca3dd26d9e39108c21d37e835f08a39972ac4a4f8f6165f4",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 1,
-   "help_drop_count": 5,
+   "help_drop_count": 2,
    "help_drop_bomb": 0,
-   "world_kill_count": 5,
+   "world_kill_count": 2,
    "room_history": [
     27,
     40,
@@ -13299,8 +13289,8 @@
     26,
     74
    ],
-   "long_timer_cycle": 5,
-   "frame_counter": 63,
+   "long_timer_cycle": 3,
+   "frame_counter": 122,
    "chase_flag": 0,
    "chase_target": [
     240,
@@ -13308,13 +13298,12 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    225,
-    125
+    226,
+    250
    ],
    "level_kill_counts": {
     "0x1b": 15,
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13323,7 +13312,7 @@
    "pending_flags": 2,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 12
   },
   "hundred_7_0cs_0.state": {
    "route_step": 298,
@@ -13332,13 +13321,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "a2f95fcf179d015518e8ce18588cff784361898ed59906f90a689a135fd49b11",
+   "sha256": "0102b1dbd1baa90acb9b63afd505d8233f3fa38db74623ece70bf49b382857a6",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 4,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 1,
    "room_history": [
     27,
     28,
@@ -13347,23 +13336,22 @@
     26,
     74
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 100,
+   "long_timer_cycle": 5,
+   "frame_counter": 244,
    "chase_flag": 1,
    "chase_target": [
-    115,
-    162
+    135,
+    184
    ],
    "chase_timer": 0,
    "hearts": [
     225,
-    250
+    120
    ],
    "level_kill_counts": {
     "0x1b": 15,
     "0x1c": 15,
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13372,7 +13360,7 @@
    "pending_flags": 0,
    "bombs": 16,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_7_0dw_0.state": {
    "route_step": 299,
@@ -13381,13 +13369,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "9a445503a49c4a2050abaead4341a00ee04ecdaf5ea9560add362a045fe95015",
+   "sha256": "cf8da07231fe616cd74df5b6761d477ab546a5d7f41fd2390ecb8463f39bc428",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 4,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 1,
    "room_history": [
     27,
     28,
@@ -13396,8 +13384,8 @@
     26,
     74
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 212,
+   "long_timer_cycle": 6,
+   "frame_counter": 28,
    "chase_flag": 0,
    "chase_target": [
     208,
@@ -13406,13 +13394,12 @@
    "chase_timer": 0,
    "hearts": [
     225,
-    250
+    120
    ],
    "level_kill_counts": {
     "0x1b": 15,
     "0x1c": 15,
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13421,7 +13408,7 @@
    "pending_flags": 2,
    "bombs": 15,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_7_7bcave_0.state": {
    "route_step": 300,
@@ -13430,9 +13417,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "1867836ac4eb0aa58ddb647ab5c86a3e2173d3a56bc4ee09809f5c531e8f1d2e",
+   "sha256": "9e6c2364f9dd11ea7e889e9e21bacba56c53670c8de3e0407c35277cd41cecdb",
    "spawn_cycle": 1,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13445,8 +13432,8 @@
     123,
     74
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 167,
+   "long_timer_cycle": 5,
+   "frame_counter": 51,
    "chase_flag": 0,
    "chase_target": [
     208,
@@ -13455,18 +13442,17 @@
    "chase_timer": 0,
    "hearts": [
     225,
-    250
+    120
    ],
    "level_kill_counts": {
     "0x0d": 5,
     "0x1b": 15,
     "0x1c": 15,
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "bombs": 15,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_7_29c_0.state": {
    "route_step": 301,
@@ -13475,9 +13461,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "14b4f8685e73067c2d2b7a336829d9ff0cc2079a6033cf846c1d67781d180613",
+   "sha256": "c8ce7a54411a5c45b8eb33f3d47cc0d590a5d647b508e42c3da1e6774cac3ed3",
    "spawn_cycle": 1,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13490,24 +13476,23 @@
     123,
     74
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 249,
-   "chase_flag": 0,
+   "long_timer_cycle": 6,
+   "frame_counter": 111,
+   "chase_flag": 1,
    "chase_target": [
-    48,
-    63
+    207,
+    131
    ],
    "chase_timer": 0,
    "hearts": [
     225,
-    250
+    120
    ],
    "level_kill_counts": {
     "0x0d": 5,
     "0x1b": 15,
     "0x1c": 15,
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13516,7 +13501,7 @@
    "pending_flags": 32,
    "bombs": 15,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_7_2aw_0.state": {
    "route_step": 302,
@@ -13525,9 +13510,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "bf0169d53604a608221c75a45f31fd160f72e088f2217b2510431fba35e086f4",
+   "sha256": "7331845e85e2b2bbe2550347a4f02dee2b31c3c21877c8ccaaec6ad1d4088e6b",
    "spawn_cycle": 7,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 9,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13540,24 +13525,23 @@
     123,
     41
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 175,
+   "long_timer_cycle": 2,
+   "frame_counter": 42,
    "chase_flag": 0,
    "chase_target": [
-    207,
+    208,
     141
    ],
    "chase_timer": 0,
    "hearts": [
     224,
-    250
+    119
    ],
    "level_kill_counts": {
     "0x0d": 5,
     "0x1b": 15,
     "0x1c": 15,
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13566,7 +13550,7 @@
    "pending_flags": 2,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_7_2bw_0.state": {
    "route_step": 303,
@@ -13575,9 +13559,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "a52955ed61e4a52ff26d683742bcd9ce260ccab5bf4001c90d2eccb667ba03a7",
+   "sha256": "d32d43209213e5d049a359867ffe8dafc206ff9225a21ca1b0d08e70500156ec",
    "spawn_cycle": 1,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 0,
    "help_drop_count": 1,
    "help_drop_bomb": 0,
@@ -13590,25 +13574,24 @@
     123,
     41
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 134,
-   "chase_flag": 1,
+   "long_timer_cycle": 2,
+   "frame_counter": 98,
+   "chase_flag": 0,
    "chase_target": [
-    39,
-    114
+    240,
+    141
    ],
    "chase_timer": 0,
    "hearts": [
-    241,
-    122
+    242,
+    119
    ],
    "level_kill_counts": {
     "0x0d": 5,
     "0x1b": 15,
     "0x1c": 15,
     "0x2a": 15,
-    "0x49": 6,
-    "0x69": 1
+    "0x49": 6
    },
    "pending": [
     7,
@@ -13617,7 +13600,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_42c_0.state": {
    "route_step": 304,
@@ -13626,9 +13609,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "b0cf4de3d35103e4e4b30dcdb999c4a10f97aaabe76dbc7d413f05354ae1c062",
+   "sha256": "d2d53d6b36a37fc26b44d3f42d3596b6a400a34d7c0fd3e3aac6015cfa62042e",
    "spawn_cycle": 1,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 0,
    "help_drop_count": 1,
    "help_drop_bomb": 0,
@@ -13641,12 +13624,12 @@
     0,
     0
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 1,
-   "chase_flag": 1,
+   "long_timer_cycle": 1,
+   "frame_counter": 179,
+   "chase_flag": 0,
    "chase_target": [
-    127,
-    74
+    143,
+    80
    ],
    "chase_timer": 0,
    "hearts": [
@@ -13660,7 +13643,7 @@
    "pending_flags": 128,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_52n_0.state": {
    "route_step": 305,
@@ -13669,9 +13652,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "2ee4d5852656916f6b9e1b81966006caa47b9e0e63310502ceb8474173a09679",
+   "sha256": "5c9995d192ee43ba66f6ee658544ca70111b62d0ab1330764a9b20b10f65b83b",
    "spawn_cycle": 3,
-   "edge_cell": 144,
+   "edge_cell": 128,
    "drop_cycle": 0,
    "help_drop_count": 1,
    "help_drop_bomb": 0,
@@ -13685,11 +13668,11 @@
     0
    ],
    "long_timer_cycle": 7,
-   "frame_counter": 215,
-   "chase_flag": 0,
+   "frame_counter": 109,
+   "chase_flag": 1,
    "chase_target": [
-    128,
-    221
+    135,
+    76
    ],
    "chase_timer": 0,
    "hearts": [
@@ -13703,7 +13686,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_37r_0.state": {
    "route_step": 306,
@@ -13712,9 +13695,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "61981ab2a7b7ce92a2e26a249b13790548c269599cc82a9d122ea5c13dcede6c",
+   "sha256": "83da5a205658b800302012d6ab5d91d0fb9861697b2bfaba8a127207e3fcfa43",
    "spawn_cycle": 3,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13727,8 +13710,8 @@
     0,
     0
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 117,
+   "long_timer_cycle": 2,
+   "frame_counter": 12,
    "chase_flag": 0,
    "chase_target": [
     238,
@@ -13746,7 +13729,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_38w_v2_0.state": {
    "route_step": 307,
@@ -13755,9 +13738,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "3b6e24726c9dc7290b0025bb17b86802cae9426b4f86dcab370d92cafb1ca500",
+   "sha256": "4772237fa939ce67d265765d4df5f890efba3d7abf77d3927265c3de718355de",
    "spawn_cycle": 5,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13770,12 +13753,12 @@
     55,
     0
    ],
-   "long_timer_cycle": 8,
-   "frame_counter": 210,
+   "long_timer_cycle": 2,
+   "frame_counter": 246,
    "chase_flag": 0,
    "chase_target": [
     240,
-    141
+    133
    ],
    "chase_timer": 0,
    "hearts": [
@@ -13789,7 +13772,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_28s_v2_0.state": {
    "route_step": 308,
@@ -13798,9 +13781,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "35dc06dd2f7636f9228ba0eb022760425a5a26e3eb634c9b4c1d9e40d831fd80",
+   "sha256": "144c9c13e70b606033748f059d42e61290523d266781c7a9becd3b31e11794a4",
    "spawn_cycle": 7,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13813,17 +13796,17 @@
     55,
     56
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 7,
-   "chase_flag": 1,
+   "long_timer_cycle": 6,
+   "frame_counter": 80,
+   "chase_flag": 0,
    "chase_target": [
-    143,
-    176
+    120,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
-    255,
-    255
+    254,
+    254
    ],
    "pending": [
     0,
@@ -13832,7 +13815,7 @@
    "pending_flags": 144,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_27e_v2_0.state": {
    "route_step": 309,
@@ -13841,9 +13824,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "5e823b51d4077608b50b1216ec1668e4f65e6b473e75558066c0a476bb453de1",
+   "sha256": "51b3632b4f2bde0b47a976cb339927957527ca6979eba3ab40e025b2eaf6f6fc",
    "spawn_cycle": 8,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13856,17 +13839,17 @@
     55,
     56
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 80,
+   "long_timer_cycle": 4,
+   "frame_counter": 20,
    "chase_flag": 0,
    "chase_target": [
     0,
-    101
+    141
    ],
    "chase_timer": 0,
    "hearts": [
-    255,
-    255
+    254,
+    254
    ],
    "pending": [
     0,
@@ -13875,7 +13858,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_17s_0.state": {
    "route_step": 310,
@@ -13884,9 +13867,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "f15f180313b2832138a6fc898fe55dc8ca6135d75d961199db41fc11e5bb25d3",
+   "sha256": "7369f18228239913d640a18b474be00b682cafb88dab3121b9d8e2fd5b65664b",
    "spawn_cycle": 6,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -13899,17 +13882,17 @@
     55,
     56
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 175,
+   "long_timer_cycle": 0,
+   "frame_counter": 38,
    "chase_flag": 0,
    "chase_target": [
-    152,
+    128,
     61
    ],
    "chase_timer": 0,
    "hearts": [
-    255,
-    255
+    254,
+    254
    ],
    "pending": [
     0,
@@ -13918,7 +13901,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_07s_0.state": {
    "route_step": 311,
@@ -13927,13 +13910,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "997813b171e03f53d5a1b05b1de2cb6407cc61e65d85cdc2b8f8eac297f1ec2d",
+   "sha256": "7bc522a9058e05597532b1034cce4bd0382e7e0162e8de5ab74af14415f68f4a",
    "spawn_cycle": 6,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 1,
    "room_history": [
     40,
     39,
@@ -13942,12 +13925,12 @@
     55,
     56
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 205,
-   "chase_flag": 1,
+   "long_timer_cycle": 2,
+   "frame_counter": 8,
+   "chase_flag": 0,
    "chase_target": [
-    191,
-    166
+    64,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
@@ -13961,7 +13944,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_06e_0.state": {
    "route_step": 312,
@@ -13970,13 +13953,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "a27a44e5825f80eead15ccaf3f34cfa42a87a3385684e4cf096db82628379115",
+   "sha256": "34b4a85cd75c446466f749d51f871103915a6edb4cfca46fd4741d9f42036ac0",
    "spawn_cycle": 6,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 1,
    "room_history": [
     40,
     39,
@@ -13985,12 +13968,12 @@
     55,
     56
    ],
-   "long_timer_cycle": 5,
-   "frame_counter": 25,
-   "chase_flag": 1,
+   "long_timer_cycle": 0,
+   "frame_counter": 204,
+   "chase_flag": 0,
    "chase_target": [
-    251,
-    114
+    0,
+    133
    ],
    "chase_timer": 0,
    "hearts": [
@@ -14004,7 +13987,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_0_05e_0.state": {
    "route_step": 313,
@@ -14013,13 +13996,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "b161378ed1af2e2eb94da10638dda07133b5a69d5a0396f85bcecc3ecb41ace4",
+   "sha256": "097ad2e00d84bb4be427b619c21693da8f18bfc8474613a4355a49db3a5c414a",
    "spawn_cycle": 5,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 1,
    "room_history": [
     40,
     39,
@@ -14028,12 +14011,12 @@
     6,
     56
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 196,
+   "long_timer_cycle": 1,
+   "frame_counter": 87,
    "chase_flag": 0,
    "chase_target": [
     0,
-    149
+    133
    ],
    "chase_timer": 0,
    "hearts": [
@@ -14047,7 +14030,7 @@
    "pending_flags": 0,
    "bombs": 14,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_76s_0.state": {
    "route_step": 314,
@@ -14056,9 +14039,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "a10783dca79fcbd5475232a34f769d59fe5838a484348c4c15ff22fec0a6ba75",
+   "sha256": "62f31346217266f173c24554a091803b40ff9d73ab2e7bad1e15546a0756fbcf",
    "spawn_cycle": 7,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14072,15 +14055,15 @@
     0
    ],
    "long_timer_cycle": 8,
-   "frame_counter": 228,
-   "chase_flag": 0,
+   "frame_counter": 240,
+   "chase_flag": 1,
    "chase_target": [
-    81,
-    157
+    175,
+    73
    ],
    "chase_timer": 0,
    "hearts": [
-    254,
+    253,
     126
    ],
    "level_kill_counts": {},
@@ -14091,7 +14074,7 @@
    "pending_flags": 0,
    "bombs": 13,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_66s_0.state": {
    "route_step": 315,
@@ -14100,9 +14083,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "7509a459fe7a633216da3cf64136fd159c45de970963fd662bbf8a08cc9a9c0a",
+   "sha256": "dcf630d4a68c94af5586897dd8813475a605f819a6860564d052c7e4d054c565",
    "spawn_cycle": 7,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14116,7 +14099,7 @@
     0
    ],
    "long_timer_cycle": 0,
-   "frame_counter": 220,
+   "frame_counter": 232,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -14124,7 +14107,7 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    254,
+    253,
     126
    ],
    "level_kill_counts": {},
@@ -14135,7 +14118,7 @@
    "pending_flags": 0,
    "bombs": 13,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_56s_0.state": {
    "route_step": 316,
@@ -14144,9 +14127,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "5a92823fc7cae519e191798bcd30d135a375c4a10a67d2144287adbc8c3ad4f7",
+   "sha256": "2cafd19f10a97033ccd1b00b3d0d7d49f08e9d5335698194a05a7614a4ff779b",
    "spawn_cycle": 7,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14160,15 +14143,15 @@
     0
    ],
    "long_timer_cycle": 2,
-   "frame_counter": 116,
+   "frame_counter": 128,
    "chase_flag": 0,
    "chase_target": [
-    135,
-    193
+    120,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
-    254,
+    253,
     126
    ],
    "level_kill_counts": {},
@@ -14179,7 +14162,7 @@
    "pending_flags": 0,
    "bombs": 13,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_55e_0.state": {
    "route_step": 317,
@@ -14188,9 +14171,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "0d9febbfcae5ea3c9e94a1c55bd4a38be3bac70720a0d46cdfc2d0dd80eba7dd",
+   "sha256": "29153a055995980865f4087e205b2fc7c64bed0c113edb48f58e45ba2c24427d",
    "spawn_cycle": 2,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14203,16 +14186,16 @@
     0,
     0
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 248,
-   "chase_flag": 1,
+   "long_timer_cycle": 9,
+   "frame_counter": 236,
+   "chase_flag": 0,
    "chase_target": [
-    223,
-    89
+    32,
+    141
    ],
    "chase_timer": 0,
    "hearts": [
-    254,
+    252,
     126
    ],
    "level_kill_counts": {},
@@ -14223,7 +14206,7 @@
    "pending_flags": 1,
    "bombs": 12,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_60cave_0.state": {
    "route_step": 318,
@@ -14232,9 +14215,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "009b0fcded9a0f02c94a99fac9bf751a14a7c959c69b93476af25c4bcfcad5b5",
+   "sha256": "18231711822980cbea4b697f8facb5e51bf93e8d6cc510557392fbd24cbd8623",
    "spawn_cycle": 4,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14248,21 +14231,21 @@
     0
    ],
    "long_timer_cycle": 0,
-   "frame_counter": 245,
-   "chase_flag": 0,
+   "frame_counter": 54,
+   "chase_flag": 1,
    "chase_target": [
-    128,
-    142
+    143,
+    114
    ],
    "chase_timer": 0,
    "hearts": [
-    254,
+    252,
     126
    ],
    "level_kill_counts": {},
    "bombs": 12,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_14c_0.state": {
    "route_step": 319,
@@ -14271,9 +14254,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "4cab565f3def35917e5184250852596b2141e6e6e59fb491b253cf7401fe9b1e",
+   "sha256": "50e7aa7fd93b1311718389178a05845873375cc29714ae2ef4c5ee6de97ab713",
    "spawn_cycle": 4,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14286,16 +14269,16 @@
     96,
     0
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 28,
-   "chase_flag": 0,
+   "long_timer_cycle": 3,
+   "frame_counter": 129,
+   "chase_flag": 1,
    "chase_target": [
-    48,
-    63
+    207,
+    185
    ],
    "chase_timer": 0,
    "hearts": [
-    254,
+    252,
     126
    ],
    "level_kill_counts": {},
@@ -14306,7 +14289,7 @@
    "pending_flags": 32,
    "bombs": 12,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_15w_0.state": {
    "route_step": 320,
@@ -14315,9 +14298,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "0cb9763240ec286b3d1793ec81aa60c4abdf21e2f0858ddfc99fce6e2bc44a41",
+   "sha256": "774018333c148dab7edecd6cb369d44263e63d66be61a8f8176b63e7e862c1f1",
    "spawn_cycle": 6,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 2,
    "help_drop_bomb": 0,
@@ -14330,16 +14313,16 @@
     96,
     20
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 236,
-   "chase_flag": 1,
+   "long_timer_cycle": 8,
+   "frame_counter": 196,
+   "chase_flag": 0,
    "chase_target": [
-    17,
-    114
+    240,
+    141
    ],
    "chase_timer": 0,
    "hearts": [
-    250,
+    248,
     126
    ],
    "level_kill_counts": {
@@ -14352,7 +14335,7 @@
    "pending_flags": 2,
    "bombs": 12,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_16w_0.state": {
    "route_step": 321,
@@ -14361,9 +14344,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "15d356833ebcdc1a4ea305b042bc01bee8640dbc77bbe95dfc8c6b8269b08e82",
+   "sha256": "6dbdc3072dec33090613825b412980067e5a6287f7f71d9450757137aa0ba565",
    "spawn_cycle": 1,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 2,
    "help_drop_bomb": 0,
@@ -14376,8 +14359,8 @@
     96,
     20
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 136,
+   "long_timer_cycle": 2,
+   "frame_counter": 154,
    "chase_flag": 0,
    "chase_target": [
     240,
@@ -14385,7 +14368,7 @@
    ],
    "chase_timer": 0,
    "hearts": [
-    250,
+    248,
     126
    ],
    "level_kill_counts": {
@@ -14398,7 +14381,7 @@
    "pending_flags": 0,
    "bombs": 12,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_26n_0.state": {
    "route_step": 322,
@@ -14407,9 +14390,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "b51cd9a47c7b0c42614a1137a40607a3f392ea3f8a807250c091554a16972055",
+   "sha256": "ec6a090d76c430deb520a401ab02083c9b19b14fe770a1edec5ce973503fc314",
    "spawn_cycle": 1,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14422,8 +14405,8 @@
     96,
     20
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 22,
+   "long_timer_cycle": 5,
+   "frame_counter": 235,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -14444,7 +14427,7 @@
    "pending_flags": 0,
    "bombs": 12,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_27w_0.state": {
    "route_step": 323,
@@ -14453,13 +14436,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "065c332e6ef2a69cbee5495699ea977c8d708cdc1dc8bcb065c57161b2c0c1c4",
+   "sha256": "7e3426da60fffb72da0aba943aa3c14e362e8178fba7116e0ea53e2b9d3da614",
    "spawn_cycle": 1,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
-   "help_drop_count": 1,
+   "help_drop_count": 0,
    "help_drop_bomb": 0,
-   "world_kill_count": 1,
+   "world_kill_count": 0,
    "room_history": [
     21,
     22,
@@ -14468,17 +14451,17 @@
     96,
     20
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 232,
+   "long_timer_cycle": 2,
+   "frame_counter": 64,
    "chase_flag": 1,
    "chase_target": [
-    48,
+    49,
     114
    ],
    "chase_timer": 0,
    "hearts": [
-    246,
-    126
+    245,
+    253
    ],
    "level_kill_counts": {
     "0x14": 15
@@ -14490,7 +14473,7 @@
    "pending_flags": 2,
    "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_17s_0.state": {
    "route_step": 324,
@@ -14499,13 +14482,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "c0df5786e6695c873af65c2beaec05d59b7003e8cf126f61424206ef2045985b",
+   "sha256": "735033968d7f81b6adc6c30bbf7cabba01bc2d5d86643ee104278d1cf0971a21",
    "spawn_cycle": 1,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
-   "help_drop_count": 2,
+   "help_drop_count": 0,
    "help_drop_bomb": 0,
-   "world_kill_count": 2,
+   "world_kill_count": 0,
    "room_history": [
     21,
     22,
@@ -14514,191 +14497,12 @@
     96,
     20
    ],
-   "long_timer_cycle": 5,
-   "frame_counter": 127,
-   "chase_flag": 0,
-   "chase_target": [
-    120,
-    93
-   ],
-   "chase_timer": 0,
-   "hearts": [
-    244,
-    126
-   ],
-   "level_kill_counts": {
-    "0x14": 15
-   },
-   "pending": [
-    9,
-    23
-   ],
-   "pending_flags": 4,
-   "bombs": 10,
-   "keys": 0,
-   "rupees": 9
-  },
-  "hundred_9_07s_0.state": {
-   "route_step": 325,
-   "exit": "cave",
-   "from_step": 324,
-   "how": "explorer",
-   "walk": "261226-151557",
-   "clear": false,
-   "sha256": "e5cd26870c6bc11be133846f64d12ac4081915696a483e15ac9df3a55c354e11",
-   "spawn_cycle": 4,
-   "edge_cell": 233,
-   "drop_cycle": 6,
-   "help_drop_count": 0,
-   "help_drop_bomb": 0,
-   "world_kill_count": 0,
-   "room_history": [
-    21,
-    22,
-    38,
-    39,
-    23,
-    20
-   ],
-   "long_timer_cycle": 2,
-   "frame_counter": 9,
-   "chase_flag": 1,
-   "chase_target": [
-    173,
-    162
-   ],
-   "chase_timer": 0,
-   "hearts": [
-    244,
-    126
-   ],
-   "level_kill_counts": {
-    "0x14": 15
-   },
-   "pending": [
-    9,
-    7
-   ],
-   "pending_flags": 4,
-   "bombs": 9,
-   "keys": 0,
-   "rupees": 9
-  },
-  "hundred_9_00cave_0.state": {
-   "route_step": 326,
-   "exit": "N",
-   "from_step": 325,
-   "how": "explorer",
-   "walk": "261226-151557",
-   "clear": false,
-   "sha256": "97459d36d3b60dd6cc1b0a81608287a8011477f0e6b0ed7a30fbfca716fdb4a9",
-   "spawn_cycle": 5,
-   "edge_cell": 233,
-   "drop_cycle": 6,
-   "help_drop_count": 0,
-   "help_drop_bomb": 0,
-   "world_kill_count": 0,
-   "room_history": [
-    0,
-    22,
-    38,
-    39,
-    23,
-    7
-   ],
-   "long_timer_cycle": 6,
-   "frame_counter": 9,
-   "chase_flag": 1,
-   "chase_target": [
-    127,
-    98
-   ],
-   "chase_timer": 0,
-   "hearts": [
-    242,
-    126
-   ],
-   "level_kill_counts": {
-    "0x14": 15
-   },
-   "bombs": 9,
-   "keys": 0,
-   "rupees": 9
-  },
-  "hundred_9_07c_0.state": {
-   "route_step": 327,
-   "exit": "S",
-   "from_step": 326,
-   "how": "explorer",
-   "walk": "261226-151557",
-   "clear": false,
-   "sha256": "cafb771117377ab93c677bcf8eff8ace15c22dc894f9a644d18037728d025404",
-   "spawn_cycle": 5,
-   "edge_cell": 233,
-   "drop_cycle": 6,
-   "help_drop_count": 0,
-   "help_drop_bomb": 0,
-   "world_kill_count": 0,
-   "room_history": [
-    0,
-    22,
-    38,
-    39,
-    23,
-    7
-   ],
-   "long_timer_cycle": 9,
-   "frame_counter": 26,
-   "chase_flag": 0,
-   "chase_target": [
-    48,
-    63
-   ],
-   "chase_timer": 0,
-   "hearts": [
-    242,
-    62
-   ],
-   "level_kill_counts": {
-    "0x14": 15
-   },
-   "pending": [
-    9,
-    7
-   ],
-   "pending_flags": 36,
-   "bombs": 9,
-   "keys": 0,
-   "rupees": 9
-  },
-  "hundred_9_17n_0.state": {
-   "route_step": 329,
-   "exit": "S",
-   "from_step": 327,
-   "how": "explorer",
-   "walk": "261226-151557",
-   "clear": false,
-   "sha256": "5842a81cdf1f38de7561e6a1f834c01f0aa916e7183c8f674cd8f63c06ac87d9",
-   "spawn_cycle": 7,
-   "edge_cell": 233,
-   "drop_cycle": 6,
-   "help_drop_count": 0,
-   "help_drop_bomb": 0,
-   "world_kill_count": 0,
-   "room_history": [
-    0,
-    22,
-    38,
-    39,
-    23,
-    7
-   ],
    "long_timer_cycle": 1,
-   "frame_counter": 28,
-   "chase_flag": 0,
+   "frame_counter": 188,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    189
+    132,
+    154
    ],
    "chase_timer": 0,
    "hearts": [
@@ -14712,21 +14516,67 @@
     9,
     23
    ],
-   "pending_flags": 44,
-   "bombs": 9,
+   "pending_flags": 4,
+   "bombs": 10,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
-  "hundred_9_27n_0.state": {
-   "route_step": 330,
-   "exit": "W",
-   "from_step": 329,
+  "hundred_9_07s_0.state": {
+   "route_step": 325,
+   "exit": "cave",
+   "from_step": 324,
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "f4da2da85575024afde424f2d14b9c4e951bfa69a35c6a13b50a1cc01f4c195c",
-   "spawn_cycle": 3,
-   "edge_cell": 233,
+   "sha256": "b48151f7e4d1ec90b52faf2014b4605fd1f99f4da07a1fba43dabc2f83df1aaf",
+   "spawn_cycle": 4,
+   "edge_cell": 230,
+   "drop_cycle": 6,
+   "help_drop_count": 0,
+   "help_drop_bomb": 0,
+   "world_kill_count": 0,
+   "room_history": [
+    21,
+    22,
+    38,
+    39,
+    23,
+    20
+   ],
+   "long_timer_cycle": 2,
+   "frame_counter": 239,
+   "chase_flag": 1,
+   "chase_target": [
+    133,
+    162
+   ],
+   "chase_timer": 0,
+   "hearts": [
+    241,
+    253
+   ],
+   "level_kill_counts": {
+    "0x14": 15
+   },
+   "pending": [
+    9,
+    7
+   ],
+   "pending_flags": 4,
+   "bombs": 9,
+   "keys": 0,
+   "rupees": 13
+  },
+  "hundred_9_00cave_0.state": {
+   "route_step": 326,
+   "exit": "N",
+   "from_step": 325,
+   "how": "explorer",
+   "walk": "261226-151557",
+   "clear": false,
+   "sha256": "ef5729262855cd1f78f009b1ea45f15b8adb360f5802f70083ef0a484448f39a",
+   "spawn_cycle": 5,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14739,17 +14589,150 @@
     23,
     7
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 193,
-   "chase_flag": 1,
+   "long_timer_cycle": 3,
+   "frame_counter": 60,
+   "chase_flag": 0,
    "chase_target": [
-    168,
-    98
+    130,
+    141
+   ],
+   "chase_timer": 0,
+   "hearts": [
+    241,
+    253
+   ],
+   "level_kill_counts": {
+    "0x14": 15
+   },
+   "bombs": 9,
+   "keys": 0,
+   "rupees": 13
+  },
+  "hundred_9_07c_0.state": {
+   "route_step": 327,
+   "exit": "S",
+   "from_step": 326,
+   "how": "explorer",
+   "walk": "261226-151557",
+   "clear": false,
+   "sha256": "277905418831ebd761af50efaefdba15be0b2a012dd1cd198bfa317f14616818",
+   "spawn_cycle": 5,
+   "edge_cell": 230,
+   "drop_cycle": 6,
+   "help_drop_count": 1,
+   "help_drop_bomb": 0,
+   "world_kill_count": 1,
+   "room_history": [
+    0,
+    22,
+    38,
+    39,
+    23,
+    7
+   ],
+   "long_timer_cycle": 0,
+   "frame_counter": 160,
+   "chase_flag": 0,
+   "chase_target": [
+    48,
+    63
+   ],
+   "chase_timer": 0,
+   "hearts": [
+    241,
+    61
+   ],
+   "level_kill_counts": {
+    "0x14": 15
+   },
+   "pending": [
+    9,
+    7
+   ],
+   "pending_flags": 36,
+   "bombs": 9,
+   "keys": 0,
+   "rupees": 13
+  },
+  "hundred_9_17n_0.state": {
+   "route_step": 329,
+   "exit": "S",
+   "from_step": 327,
+   "how": "explorer",
+   "walk": "261226-151557",
+   "clear": false,
+   "sha256": "9f65351f06ab58d490d613bbd1060af03e72c9d3d68e25ae727660c117a0d197",
+   "spawn_cycle": 7,
+   "edge_cell": 230,
+   "drop_cycle": 6,
+   "help_drop_count": 0,
+   "help_drop_bomb": 0,
+   "world_kill_count": 0,
+   "room_history": [
+    0,
+    22,
+    38,
+    39,
+    23,
+    7
+   ],
+   "long_timer_cycle": 3,
+   "frame_counter": 29,
+   "chase_flag": 0,
+   "chase_target": [
+    120,
+    189
+   ],
+   "chase_timer": 0,
+   "hearts": [
+    241,
+    61
+   ],
+   "level_kill_counts": {
+    "0x14": 15
+   },
+   "pending": [
+    9,
+    23
+   ],
+   "pending_flags": 44,
+   "bombs": 9,
+   "keys": 0,
+   "rupees": 13
+  },
+  "hundred_9_27n_0.state": {
+   "route_step": 330,
+   "exit": "W",
+   "from_step": 329,
+   "how": "explorer",
+   "walk": "261226-151557",
+   "clear": false,
+   "sha256": "0ac38a0d9128ef67f442754479995e59b4baa93ac0973a3d251ebffc5a131c8b",
+   "spawn_cycle": 3,
+   "edge_cell": 230,
+   "drop_cycle": 6,
+   "help_drop_count": 0,
+   "help_drop_bomb": 0,
+   "world_kill_count": 0,
+   "room_history": [
+    0,
+    22,
+    38,
+    39,
+    23,
+    7
+   ],
+   "long_timer_cycle": 7,
+   "frame_counter": 223,
+   "chase_flag": 0,
+   "chase_target": [
+    120,
+    189
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    189
+    188
    ],
    "level_kill_counts": {
     "0x14": 15
@@ -14761,7 +14744,7 @@
    "pending_flags": 42,
    "bombs": 9,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_26e_0.state": {
    "route_step": 331,
@@ -14770,9 +14753,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "aaa7aa5be7b404b20c1ee57991bae186fbafa301d5d088734bbdf37328de2485",
+   "sha256": "caa8f1d19e05ff7af87ef6899319af65c8f8360d456b24ac1ebd0a79d02c49b1",
    "spawn_cycle": 3,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14785,8 +14768,8 @@
     23,
     7
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 26,
+   "long_timer_cycle": 5,
+   "frame_counter": 103,
    "chase_flag": 0,
    "chase_target": [
     32,
@@ -14795,7 +14778,7 @@
    "chase_timer": 0,
    "hearts": [
     240,
-    61
+    188
    ],
    "level_kill_counts": {
     "0x14": 15
@@ -14807,7 +14790,7 @@
    "pending_flags": 33,
    "bombs": 9,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_16s_0.state": {
    "route_step": 332,
@@ -14816,9 +14799,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "cbcc61e515e526ce498a37f352ccfee4a71aff342fe6e2ed1bbab725d61f8b85",
+   "sha256": "45c0d26dc3ff2cea1900bcf03f6cb7dc1455c7244423679a187d06a227baf1af",
    "spawn_cycle": 3,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -14831,17 +14814,17 @@
     23,
     7
    ],
-   "long_timer_cycle": 8,
-   "frame_counter": 5,
-   "chase_flag": 1,
+   "long_timer_cycle": 5,
+   "frame_counter": 227,
+   "chase_flag": 0,
    "chase_target": [
-    135,
-    134
+    120,
+    61
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    61
+    156
    ],
    "level_kill_counts": {
     "0x14": 15
@@ -14853,7 +14836,7 @@
    "pending_flags": 32,
    "bombs": 9,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_06s_0.state": {
    "route_step": 333,
@@ -14862,13 +14845,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "8c4aaa51c924fda8e9b1bde98d65e029e0a517e3c3da6b91f13190971a3e3381",
+   "sha256": "35cdccf7f61bf6cdb7fd264ec9913ec79cd546c2b7f9487d263fcc79606cc2ae",
    "spawn_cycle": 3,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
-   "help_drop_count": 0,
+   "help_drop_count": 6,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 6,
    "room_history": [
     0,
     22,
@@ -14877,17 +14860,17 @@
     23,
     7
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 208,
+   "long_timer_cycle": 4,
+   "frame_counter": 158,
    "chase_flag": 1,
    "chase_target": [
-    134,
-    162
+    135,
+    182
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    61
+    28
    ],
    "level_kill_counts": {
     "0x14": 15
@@ -14899,7 +14882,7 @@
    "pending_flags": 4,
    "bombs": 9,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_05e_0.state": {
    "route_step": 334,
@@ -14908,13 +14891,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "f4b1d6856d129aefcdf1428cbac90d9cbb189d88d6c0a3662de3322f30033c06",
+   "sha256": "f76d135a16218c940e10827531ce62eb94dddf1b5b7fd3f68596a6a5a6661181",
    "spawn_cycle": 3,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
-   "help_drop_count": 0,
+   "help_drop_count": 6,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 6,
    "room_history": [
     0,
     6,
@@ -14923,17 +14906,17 @@
     23,
     7
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 200,
-   "chase_flag": 0,
+   "long_timer_cycle": 7,
+   "frame_counter": 150,
+   "chase_flag": 1,
    "chase_target": [
-    32,
-    141
+    218,
+    114
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    61
+    28
    ],
    "level_kill_counts": {
     "0x14": 15
@@ -14945,7 +14928,7 @@
    "pending_flags": 1,
    "bombs": 8,
    "keys": 0,
-   "rupees": 9
+   "rupees": 13
   },
   "hundred_9_70cave_0.state": {
    "route_step": 335,
@@ -14954,13 +14937,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "5ffc1eb8259633c20e9cbedb5a657e6f6c3e3b0e4325ccc951e01d3697038e5b",
+   "sha256": "56cadf38bbf7423277c0b2edfea255e3602523534ed19d22391ebc3c7414debc",
    "spawn_cycle": 3,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 5,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 5,
+   "world_kill_count": 11,
    "room_history": [
     0,
     6,
@@ -14969,25 +14952,25 @@
     23,
     7
    ],
-   "long_timer_cycle": 0,
-   "frame_counter": 9,
-   "chase_flag": 0,
+   "long_timer_cycle": 1,
+   "frame_counter": 113,
+   "chase_flag": 1,
    "chase_target": [
-    208,
-    94
+    72,
+    162
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    61
+    28
    ],
    "level_kill_counts": {
     "0x05": 15,
     "0x14": 15
    },
-   "bombs": 16,
+   "bombs": 8,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_63c_0.state": {
    "route_step": 336,
@@ -14996,13 +14979,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "8ee12fe9f1590ffd049dee42a581464620eba149a1882f08f5ecd6e3b07f1429",
+   "sha256": "4a5fe45c3397c4d16d19466b576167b18580a56ffdfc88a7e865ee58fceb1790",
    "spawn_cycle": 3,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 11,
    "room_history": [
     0,
     6,
@@ -15011,17 +14994,17 @@
     23,
     7
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 48,
-   "chase_flag": 1,
+   "long_timer_cycle": 2,
+   "frame_counter": 180,
+   "chase_flag": 0,
    "chase_target": [
-    207,
-    126
+    48,
+    63
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    28
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15032,9 +15015,9 @@
     99
    ],
    "pending_flags": 32,
-   "bombs": 16,
+   "bombs": 8,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_62e_0.state": {
    "route_step": 337,
@@ -15043,13 +15026,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "6efbab1d89548203ae02902b71d5d7c62a0d314209fedb0b7279ddce870a1736",
+   "sha256": "7d0bfd8233b5d618265e173fe9a4fa158ca160c02900287b584f2fc2ce92066a",
    "spawn_cycle": 2,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 11,
    "room_history": [
     0,
     6,
@@ -15058,17 +15041,17 @@
     99,
     7
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 189,
-   "chase_flag": 1,
+   "long_timer_cycle": 6,
+   "frame_counter": 132,
+   "chase_flag": 0,
    "chase_target": [
-    253,
-    114
+    0,
+    141
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    28
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15079,9 +15062,9 @@
     98
    ],
    "pending_flags": 1,
-   "bombs": 16,
+   "bombs": 8,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_61e_0.state": {
    "route_step": 338,
@@ -15090,13 +15073,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "8176a6b1bcdd277c8a5d32e41f511cd70aff15af71f496389b500f4f67007960",
+   "sha256": "1cc8a4469ceae2078b9f015afd56bf2365f008efbd898ef25baf05ed2e1f2c92",
    "spawn_cycle": 2,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 11,
    "room_history": [
     0,
     6,
@@ -15105,17 +15088,17 @@
     99,
     98
    ],
-   "long_timer_cycle": 3,
-   "frame_counter": 236,
-   "chase_flag": 0,
+   "long_timer_cycle": 0,
+   "frame_counter": 40,
+   "chase_flag": 1,
    "chase_target": [
-    0,
-    141
+    223,
+    114
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    28
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15126,9 +15109,9 @@
     97
    ],
    "pending_flags": 0,
-   "bombs": 16,
+   "bombs": 8,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_75cave_0.state": {
    "route_step": 340,
@@ -15137,55 +15120,13 @@
    "how": "script",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "c1f3eb4c1606945d3e23726f41f7adb1be9fe9e56aab011ca7f3766112d685b9",
+   "sha256": "01e6023dd5a7f4705388c4d1794d87987a23c03817596accde6b5f5d8a81450e",
    "spawn_cycle": 4,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
-   "room_history": [
-    97,
-    117,
-    5,
-    112,
-    99,
-    98
-   ],
-   "long_timer_cycle": 8,
-   "frame_counter": 215,
-   "chase_flag": 0,
-   "chase_target": [
-    129,
-    141
-   ],
-   "chase_timer": 0,
-   "hearts": [
-    240,
-    29
-   ],
-   "level_kill_counts": {
-    "0x05": 15,
-    "0x14": 15
-   },
-   "bombs": 16,
-   "keys": 0,
-   "rupees": 9
-  },
-  "hundred_9_20c_0.state": {
-   "route_step": 341,
-   "exit": "N",
-   "from_step": 340,
-   "how": "explorer",
-   "walk": "261226-151557",
-   "clear": false,
-   "sha256": "40faf85a99c49cb28bcee79d83673f6303f092356741f2796223161d732621a6",
-   "spawn_cycle": 4,
-   "edge_cell": 233,
-   "drop_cycle": 1,
-   "help_drop_count": 0,
-   "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 11,
    "room_history": [
     97,
     117,
@@ -15195,16 +15136,58 @@
     98
    ],
    "long_timer_cycle": 5,
-   "frame_counter": 60,
-   "chase_flag": 0,
+   "frame_counter": 19,
+   "chase_flag": 1,
    "chase_target": [
-    48,
-    63
+    107,
+    114
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    28
+   ],
+   "level_kill_counts": {
+    "0x05": 15,
+    "0x14": 15
+   },
+   "bombs": 8,
+   "keys": 0,
+   "rupees": 19
+  },
+  "hundred_9_20c_0.state": {
+   "route_step": 341,
+   "exit": "N",
+   "from_step": 340,
+   "how": "explorer",
+   "walk": "261226-151557",
+   "clear": false,
+   "sha256": "4735e5f4b6ec4242e016203da0987b9d78b3396feb5f0062b11509f85fe5100f",
+   "spawn_cycle": 4,
+   "edge_cell": 230,
+   "drop_cycle": 1,
+   "help_drop_count": 1,
+   "help_drop_bomb": 0,
+   "world_kill_count": 11,
+   "room_history": [
+    97,
+    117,
+    5,
+    112,
+    99,
+    98
+   ],
+   "long_timer_cycle": 3,
+   "frame_counter": 225,
+   "chase_flag": 1,
+   "chase_target": [
+    207,
+    171
+   ],
+   "chase_timer": 0,
+   "hearts": [
+    240,
+    28
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15215,9 +15198,9 @@
     32
    ],
    "pending_flags": 32,
-   "bombs": 16,
+   "bombs": 8,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_10s_0.state": {
    "route_step": 343,
@@ -15226,13 +15209,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "4a3e2bb5226b7b069e161f37b73702c1ef3735f939887fe70e947f701dece238",
+   "sha256": "1458b88032abac85716ad12ac8aec9d69dfc601596808bd51b770dd6d634f2a5",
    "spawn_cycle": 7,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 1,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 11,
    "room_history": [
     97,
     117,
@@ -15241,17 +15224,17 @@
     99,
     98
    ],
-   "long_timer_cycle": 9,
-   "frame_counter": 137,
-   "chase_flag": 0,
+   "long_timer_cycle": 6,
+   "frame_counter": 5,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    93
+    131,
+    162
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    28
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15262,9 +15245,9 @@
     16
    ],
    "pending_flags": 4,
-   "bombs": 15,
+   "bombs": 7,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_4fcave_0.state": {
    "route_step": 344,
@@ -15273,9 +15256,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "11b59cc26f8402072fb043b98720cf378a7b09f7b4a1fab6763a7d230600aad9",
+   "sha256": "661d6e8bbef0abbf6364f2f8583b62ae2531dc4a16a735dda4dbdacc50003ec6",
    "spawn_cycle": 2,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15288,26 +15271,26 @@
     79,
     98
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 147,
+   "long_timer_cycle": 2,
+   "frame_counter": 118,
    "chase_flag": 1,
    "chase_target": [
-    58,
-    122
+    47,
+    114
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    219
    ],
    "level_kill_counts": {
     "0x05": 15,
     "0x10": 5,
     "0x14": 15
    },
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_10c_0.state": {
    "route_step": 345,
@@ -15316,9 +15299,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "022ef70a8054e1decdf50481b56f5d66e09d52059271d0b5670e71f410be2af6",
+   "sha256": "0b1e9d75ba34a895ab659174a8af395943bb38110e957b606c1dd6a41f0533c1",
    "spawn_cycle": 2,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15331,17 +15314,17 @@
     79,
     98
    ],
-   "long_timer_cycle": 4,
-   "frame_counter": 97,
-   "chase_flag": 1,
+   "long_timer_cycle": 5,
+   "frame_counter": 129,
+   "chase_flag": 0,
    "chase_target": [
-    207,
-    133
+    48,
+    63
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    155
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15353,9 +15336,9 @@
     16
    ],
    "pending_flags": 164,
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_20n_0.state": {
    "route_step": 346,
@@ -15364,9 +15347,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "cc66c27cdb1ada15ae029e9ebf7eb939497e0e7e897df5956dc9e253aaf0f6d9",
+   "sha256": "601c4663d4d00116d999baa1ee45f73995f57328c3cea486e53dc478e0d74d1d",
    "spawn_cycle": 8,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15379,17 +15362,17 @@
     79,
     98
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 166,
-   "chase_flag": 1,
+   "long_timer_cycle": 0,
+   "frame_counter": 222,
+   "chase_flag": 0,
    "chase_target": [
-    164,
-    74
+    120,
+    189
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    155
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15401,9 +15384,9 @@
     32
    ],
    "pending_flags": 40,
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_75cave_v2_0.state": {
    "route_step": 348,
@@ -15412,9 +15395,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "c81dee052386427ff2edfb35c8ee0c8630cdd8da97378960303731fa22e3c623",
+   "sha256": "629f15cb2f33813b7b9541e6d1f5a95d80414796bfa04b8750096131287cd70f",
    "spawn_cycle": 0,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15427,26 +15410,26 @@
     79,
     98
    ],
-   "long_timer_cycle": 2,
-   "frame_counter": 199,
-   "chase_flag": 0,
+   "long_timer_cycle": 6,
+   "frame_counter": 210,
+   "chase_flag": 1,
    "chase_target": [
-    128,
-    140
+    127,
+    116
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    155
    ],
    "level_kill_counts": {
     "0x05": 15,
     "0x10": 5,
     "0x14": 15
    },
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_61c_0.state": {
    "route_step": 349,
@@ -15455,9 +15438,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "d1ba61ffda188d8da45b40108bd009b3fe7629a32abe6c6ccbbae60b93930a75",
+   "sha256": "ec2683ea702c1d2a3b385051cfa89482fadb00d3c2598e76fe4665c892e9e61d",
    "spawn_cycle": 0,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15470,17 +15453,17 @@
     79,
     98
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 158,
-   "chase_flag": 1,
+   "long_timer_cycle": 6,
+   "frame_counter": 68,
+   "chase_flag": 0,
    "chase_target": [
-    63,
-    115
+    192,
+    63
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    155
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15492,9 +15475,9 @@
     97
    ],
    "pending_flags": 32,
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_51s_0.state": {
    "route_step": 351,
@@ -15503,9 +15486,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "2e51f755aacf946a145b1813b71de8d9de1dccd1fae474f2024fb74a8890f406",
+   "sha256": "275331c3942f7623cefbd5ef9f3740f85e5e284cc0d10e56be6a4dce686c721b",
    "spawn_cycle": 1,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15519,8 +15502,8 @@
     98
    ],
    "long_timer_cycle": 3,
-   "frame_counter": 128,
-   "chase_flag": 0,
+   "frame_counter": 31,
+   "chase_flag": 1,
    "chase_target": [
     135,
     181
@@ -15528,7 +15511,7 @@
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15540,9 +15523,9 @@
     81
    ],
    "pending_flags": 0,
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_41s_0.state": {
    "route_step": 352,
@@ -15551,9 +15534,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "6375a8efae95003cde518d2da9c62e41c4416fa5c482a8981fa4e76feef39ca9",
+   "sha256": "37443a22365e85f7de974e99d35ba45b638cb5d70189c1d8668ce69526128838",
    "spawn_cycle": 5,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15566,8 +15549,8 @@
     79,
     81
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 170,
+   "long_timer_cycle": 1,
+   "frame_counter": 71,
    "chase_flag": 0,
    "chase_target": [
     120,
@@ -15576,7 +15559,7 @@
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15588,9 +15571,9 @@
     65
    ],
    "pending_flags": 0,
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_31s_0.state": {
    "route_step": 353,
@@ -15599,9 +15582,9 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "f0d297fc546f14049702728e48e15010f61cb5ea9b81cee9f264349a9c2a24d2",
+   "sha256": "578751df60ef3ec81e339f8d0950b8a7d29d5d6be51ac2063ef313e3c01877fc",
    "spawn_cycle": 5,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
    "help_drop_count": 0,
    "help_drop_bomb": 0,
@@ -15614,17 +15597,17 @@
     79,
     81
    ],
-   "long_timer_cycle": 1,
-   "frame_counter": 6,
-   "chase_flag": 0,
+   "long_timer_cycle": 4,
+   "frame_counter": 252,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    61
+    135,
+    145
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15636,9 +15619,9 @@
     49
    ],
    "pending_flags": 0,
-   "bombs": 15,
+   "bombs": 11,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_30e_0.state": {
    "route_step": 354,
@@ -15647,13 +15630,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "cd9b3fc443f16a416bda968e1a8ef14f86765e6efdbf2f2f0ec05e1ed78e7c7e",
+   "sha256": "b7fe83194eb19ef580ab345d90b743eaf1e8e90ed1d10835d55817a6beccde8c",
    "spawn_cycle": 5,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 6,
-   "help_drop_count": 0,
+   "help_drop_count": 2,
    "help_drop_bomb": 0,
-   "world_kill_count": 0,
+   "world_kill_count": 2,
    "room_history": [
     65,
     49,
@@ -15662,8 +15645,8 @@
     79,
     81
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 107,
+   "long_timer_cycle": 7,
+   "frame_counter": 191,
    "chase_flag": 0,
    "chase_target": [
     32,
@@ -15672,7 +15655,7 @@
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15684,9 +15667,9 @@
     48
    ],
    "pending_flags": 1,
-   "bombs": 14,
+   "bombs": 10,
    "keys": 0,
-   "rupees": 9
+   "rupees": 19
   },
   "hundred_9_67cave_0.state": {
    "route_step": 355,
@@ -15695,13 +15678,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "5a27239dd3d8adc347c2092511aa1f746c85ddfe39457bcf854a523e046afe08",
+   "sha256": "1100bbf8191d73ba08f157b8a71d08b5f0f11c8ef3aece5f628f3a4566b44c34",
    "spawn_cycle": 5,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
-   "help_drop_count": 4,
+   "help_drop_count": 6,
    "help_drop_bomb": 0,
-   "world_kill_count": 4,
+   "world_kill_count": 6,
    "room_history": [
     65,
     49,
@@ -15710,8 +15693,8 @@
     79,
     81
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 212,
+   "long_timer_cycle": 0,
+   "frame_counter": 28,
    "chase_flag": 0,
    "chase_target": [
     208,
@@ -15720,7 +15703,7 @@
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15730,7 +15713,7 @@
    },
    "bombs": 14,
    "keys": 0,
-   "rupees": 10
+   "rupees": 19
   },
   "hundred_9_04c_0.state": {
    "route_step": 356,
@@ -15739,13 +15722,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "0306473126c141fa7c16bef9f12c935d7e521151ba0a301f999584767f0830b1",
+   "sha256": "9ac6dd158cd2fc5b6fc21065a6d798b0dba6c911eda6655b4762b66f02354191",
    "spawn_cycle": 5,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
-   "help_drop_count": 4,
+   "help_drop_count": 6,
    "help_drop_bomb": 0,
-   "world_kill_count": 4,
+   "world_kill_count": 6,
    "room_history": [
     65,
     49,
@@ -15754,17 +15737,17 @@
     79,
     81
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 210,
-   "chase_flag": 1,
+   "long_timer_cycle": 0,
+   "frame_counter": 172,
+   "chase_flag": 0,
    "chase_target": [
-    63,
-    177
+    192,
+    63
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15779,7 +15762,7 @@
    "pending_flags": 32,
    "bombs": 14,
    "keys": 0,
-   "rupees": 10
+   "rupees": 19
   },
   "hundred_9_03e_0.state": {
    "route_step": 357,
@@ -15788,13 +15771,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "dca264abbf2d222f284e855cb9b77fa61192a33be66e66bdd8f5dd56aeebe679",
+   "sha256": "9f5c2b49d706a3b4f6d1c7c11dc7cfd09e9119256c3f472ec9b42e0a4730a161",
    "spawn_cycle": 0,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
-   "help_drop_count": 4,
+   "help_drop_count": 6,
    "help_drop_bomb": 0,
-   "world_kill_count": 4,
+   "world_kill_count": 6,
    "room_history": [
     65,
     49,
@@ -15804,16 +15787,16 @@
     81
    ],
    "long_timer_cycle": 0,
-   "frame_counter": 0,
+   "frame_counter": 5,
    "chase_flag": 1,
    "chase_target": [
-    207,
+    221,
     114
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15828,7 +15811,7 @@
    "pending_flags": 1,
    "bombs": 13,
    "keys": 0,
-   "rupees": 10
+   "rupees": 19
   },
   "hundred_9_77cave_0.state": {
    "route_step": 358,
@@ -15837,13 +15820,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "24abb89e4777c8c05d8e5bdf9861bf56a473a5d490fa6a7f6bd81917d7b2345e",
+   "sha256": "fd72fa4188761ff1cabb6f076573e6c51bc51d9a0a97fdd645cf957126370f9f",
    "spawn_cycle": 2,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
-   "help_drop_count": 4,
+   "help_drop_count": 0,
    "help_drop_bomb": 0,
-   "world_kill_count": 4,
+   "world_kill_count": 0,
    "room_history": [
     119,
     49,
@@ -15853,16 +15836,16 @@
     3
    ],
    "long_timer_cycle": 1,
-   "frame_counter": 60,
+   "frame_counter": 45,
    "chase_flag": 1,
    "chase_target": [
-    109,
-    90
+    127,
+    102
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15872,7 +15855,7 @@
    },
    "bombs": 13,
    "keys": 0,
-   "rupees": 10
+   "rupees": 19
   },
   "hundred_9_52c_0.state": {
    "route_step": 359,
@@ -15881,13 +15864,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": false,
-   "sha256": "cd691110a247a878d658fadc9e630f2d6df4397cf063ae3aab7020c3f69ac725",
+   "sha256": "d4485a17d16889958d0e7cb348e27cd9c85868def024413b5ac3572512cb225e",
    "spawn_cycle": 2,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 0,
-   "help_drop_count": 4,
+   "help_drop_count": 0,
    "help_drop_bomb": 0,
-   "world_kill_count": 4,
+   "world_kill_count": 0,
    "room_history": [
     119,
     49,
@@ -15896,17 +15879,17 @@
     4,
     3
    ],
-   "long_timer_cycle": 6,
-   "frame_counter": 33,
+   "long_timer_cycle": 3,
+   "frame_counter": 247,
    "chase_flag": 1,
    "chase_target": [
     207,
-    189
+    145
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15921,7 +15904,7 @@
    "pending_flags": 32,
    "bombs": 13,
    "keys": 0,
-   "rupees": 10
+   "rupees": 19
   },
   "hundred_9_42s_0.state": {
    "route_step": 360,
@@ -15930,13 +15913,13 @@
    "how": "explorer",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "69fdf1368e8981c8fae6e0befbacabe0cbe3f550be73dc9fd32c27f3c33236cc",
+   "sha256": "7e3d0470410acb8f9895bc302fc179feb469795816258d35fa5fc787f3525677",
    "spawn_cycle": 1,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 0,
+   "help_drop_count": 9,
    "help_drop_bomb": 0,
-   "world_kill_count": 13,
+   "world_kill_count": 9,
    "room_history": [
     119,
     82,
@@ -15945,17 +15928,17 @@
     4,
     3
    ],
-   "long_timer_cycle": 7,
-   "frame_counter": 48,
+   "long_timer_cycle": 2,
+   "frame_counter": 4,
    "chase_flag": 1,
    "chase_target": [
-    148,
-    154
+    135,
+    184
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -15971,7 +15954,7 @@
    "pending_flags": 0,
    "bombs": 13,
    "keys": 0,
-   "rupees": 15
+   "rupees": 19
   },
   "hundred_9_32s_0.state": {
    "route_step": 361,
@@ -15980,13 +15963,13 @@
    "how": "script",
    "walk": "261226-151557",
    "clear": true,
-   "sha256": "b74875d74215df7b5d4ad618cf0d29b998e48203889deba7142941b0b9ce9591",
+   "sha256": "16fb0d8a0ab96a10f9397470323ea198635c68d0f6210d6a2e2e611f8c93c41a",
    "spawn_cycle": 1,
-   "edge_cell": 233,
+   "edge_cell": 230,
    "drop_cycle": 1,
-   "help_drop_count": 1,
+   "help_drop_count": 10,
    "help_drop_bomb": 0,
-   "world_kill_count": 14,
+   "world_kill_count": 10,
    "room_history": [
     119,
     82,
@@ -15995,17 +15978,17 @@
     4,
     3
    ],
-   "long_timer_cycle": 8,
-   "frame_counter": 201,
-   "chase_flag": 0,
+   "long_timer_cycle": 2,
+   "frame_counter": 168,
+   "chase_flag": 1,
    "chase_target": [
-    120,
-    61
+    135,
+    193
    ],
    "chase_timer": 0,
    "hearts": [
     240,
-    29
+    27
    ],
    "level_kill_counts": {
     "0x05": 15,
@@ -16022,7 +16005,7 @@
    "pending_flags": 0,
    "bombs": 13,
    "keys": 0,
-   "rupees": 13
+   "rupees": 17
   }
  },
  "hearts": "filled to the containers in each state file only"
