@@ -1084,24 +1084,26 @@ hundred:
   - {level: 0, room: '0x6c', specialist: ow-moblin, entry: W, exit: E, clear: false}
   - {level: 0, room: '0x6d', specialist: ow-moblin, entry: W, exit: cave, clear: false}
   # Level 8 (the owner's line: "d8 (book and key)"): W to the Manhandla of 0x7d (its W shutter, its 5 rupees) and
-  # 0x7c, emptied for its block, the book in cellar 0x6f, back; every route's way N to 0x3e, whose six Blue Darknuts
-  # die on the way up; its N bomb wall, 0x2e's Manhandla crossed, the Blue Gohma of 0x1e (three arrows: the E
-  # shutter), 0x1f emptied for its block, the magic key in cellar 0x0f, back down to 0x3e's E shutter and every
-  # route's way to Gleeok.  From the magic key on no key door costs a key.
+  # 0x7c, the block clip N from ($A0,$9D) into the diamond with all alive, the book in cellar 0x6f, which sets him down
+  # outside the diamond with the way E open; every route's way N to 0x3e, crossed to its N bomb wall; 0x2e's Manhandla
+  # crossed, the Blue Gohma of 0x1e (three arrows: the E shutter), 0x1f by the same clip, the magic key in cellar 0x0f,
+  # back down past the dead Gohma to 0x3e, whose six Blue Darknuts die now, for its E shutter, and every route's way to
+  # Gleeok.  From the magic key on no key door costs a key.  (The owner, Dec 26: "Why do you need to clear 1f? You just
+  # block clip?"; every fight of the route and what it opens: docs/routes/hundred.md "The fights".)
   - {level: 8, room: '0x7e', specialist: stalfos-keese-gel, entry: S, exit: W, clear: true}
   - {level: 8, room: '0x7d', specialist: boss-manhandla, entry: E, exit: W, clear: true}
-  - {level: 8, room: '0x7c', specialist: darknut, entry: E, exit: cave, clear: true}
+  - {level: 8, room: '0x7c', specialist: darknut, entry: E, exit: cave, clear: false}
   - {level: 8, room: '0x6f', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: book, clear: false}
-  - {level: 8, room: '0x7c', specialist: darknut, entry: cave, exit: E, clear: true}
+  - {level: 8, room: '0x7c', specialist: darknut, entry: cave, exit: E, clear: false}
   - {level: 8, room: '0x7d', specialist: boss-manhandla, entry: W, exit: E, clear: true}
   - {level: 8, room: '0x7e', specialist: stalfos-keese-gel, entry: W, exit: N, clear: true}
   - include: dungeon-8
-  - {level: 8, room: '0x3e', specialist: darknut, entry: S, exit: N, clear: true}
+  - {level: 8, room: '0x3e', specialist: darknut, entry: S, exit: N, clear: false}
   - {level: 8, room: '0x2e', specialist: boss-manhandla, entry: S, exit: N, treasure: skip, bombs: required, clear: false}
   - {level: 8, room: '0x1e', specialist: boss-gohma, entry: S, exit: E, rupee_reserve: 0, clear: true}
-  - {level: 8, room: '0x1f', specialist: darknut, entry: W, exit: cave, rupee_reserve: 100, clear: true}
+  - {level: 8, room: '0x1f', specialist: darknut, entry: W, exit: cave, rupee_reserve: 100, clear: false}
   - {level: 8, room: '0x0f', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: magic-key, clear: false}
-  - {level: 8, room: '0x1f', specialist: darknut, entry: cave, exit: W, clear: true}
+  - {level: 8, room: '0x1f', specialist: darknut, entry: cave, exit: W, clear: false}
   - {level: 8, room: '0x1e', specialist: boss-gohma, entry: E, exit: S, clear: true}
   - {level: 8, room: '0x2e', specialist: boss-manhandla, entry: N, exit: S, treasure: skip, bombs: required, clear: false}
   - {level: 8, room: '0x3e', specialist: darknut, entry: N, exit: E, clear: true}

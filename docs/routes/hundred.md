@@ -547,6 +547,76 @@ The walk (one run, by a planner, not a network) held 14 before 7:0x1b and 13 bef
 from Level 4's end on; before that it came one short (4 of 5 at 3:0x59, 7 of 8 at 3:0x5c). The tightest place is
 3:0x59's five Darknuts with the wood sword: any%'s floor lets him throw bombs down to 2, this one down to 5.
 
+### The fights (Dec 26)
+
+The owner, of 8:0x1f: "Why do you need to clear 1f? You just block clip?" So every dungeon step the plan leaves with its
+monsters dead (`clear: true` or a count) was asked what the kill opens, on the console from its walked door: whether the
+way out is there with the monsters alive, on foot or by a clip. Five kills opened nothing and are gone. `clear` is what
+the walk plays and what the bomb numbers and the wall fights count; no network reads it, and 2.0.6.1's, in the relay,
+clipped 0x7c and 0x1f all along. The plain ways of 9:0x07, 0x20 and 0x61, which no clip game plays, keep theirs.
+
+| Step | Room | What the kill opens | |
+|---:|---|---|---|
+| 9 | 3:0x5b S → N | one Darknut for its key, as any% | stays |
+| 11 | 3:0x4a E → W | four bombs | stays |
+| 13 | 3:0x59 N → S | the S shutter | stays |
+| 17 | 3:0x59 S → E | nothing: the first visit emptied it | stays |
+| 19 | 3:0x5b W → E | four bombs for its own wall and the next ones | stays |
+| 22 | 3:0x4d W → N | the N shutter, the heart container | stays |
+| 37 | 4:0x31 W → E | the E shutter | stays |
+| 38 | 4:0x32 W → cave | the stairs: there are none until the block moves | stays |
+| 48 | 4:0x12 W → E | the E shutter, by the block | stays, 100% alone |
+| 49 | 4:0x13 W → N | the N shutter, the heart container | stays |
+| 87 | 2:0x7e W → N | its key: every key up to the magic key is spent | stays |
+| 90 | 2:0x4e S → E | its key: every key up to the magic key is spent | stays, 100% alone |
+| 91 | 2:0x4f W → N | the magic boomerang | stays, 100% alone |
+| 93 | 2:0x3e E → N | its key: every key up to the magic key is spent | stays, 100% alone |
+| 94 | 2:0x2e S → N | the N shutter | stays |
+| 95 | 2:0x1e S → N | the N shutter, four bombs | stays |
+| 96 | 2:0x0e S → W | the W shutter, the heart container | stays |
+| 137 | 5:0x05 E → cave | the stairs: there are none until the block moves | stays |
+| 139 | 5:0x05 cave → E | nothing: emptied on the way in | stays |
+| 144 | 5:0x66 W → N | the N shutter, its key | stays |
+| 152 | 5:0x24 E → N | the N shutter, the heart container | stays |
+| 171 | 1:0x53 S → N | its key: every key up to the magic key is spent | stays |
+| 174 | 1:0x23 S → W | its key: every key up to the magic key is spent | stays |
+| 178 | 1:0x23 W → S | nothing: emptied before | stays |
+| 183 | 1:0x35 S → E | the E shutter, the heart container | stays |
+| 209 | 6:0x58 S → N | the N shutter, its key | stays |
+| 211 | 6:0x38 S → N | the N shutter | stays |
+| 215 | 6:0x09 S → cave | the stairs: there are none until the block moves | stays, 100% alone |
+| 217 | 6:0x09 cave → S | nothing: emptied on the way in | stays, 100% alone |
+| 220 | 6:0x39 N → E | the E shutter | stays |
+| 221 | 6:0x3a W → cave | the stairs: there are none until the block moves | stays |
+| 224 | 6:0x2d N → W | its key: every key up to the magic key is spent | stays |
+| 226 | 6:0x1c S → N | the N shutter, the heart container | stays |
+| 244 | 8:0x7d E → W | the W shutter | stays, 100% alone |
+| 245 | 8:0x7c E → cave | nothing: the clip N from ($A0,$9D) reaches the stairs | **gone (Dec 26)** |
+| 247 | 8:0x7c cave → E | nothing: the cellar sets him down outside the diamond | **gone (Dec 26)** |
+| 248 | 8:0x7d W → E | nothing: the Manhandla is dead | stays, 100% alone |
+| 251 | 8:0x5e S → N | the N shutter, its key | stays |
+| 253 | 8:0x3e S → N | nothing: the N wall is bombed; the six Darknuts are fought at 261, for the E shutter | **gone (Dec 26)** |
+| 255 | 8:0x1e S → E | the E shutter | stays, 100% alone |
+| 256 | 8:0x1f W → cave | nothing: the clip, as 0x7c | **gone (Dec 26)** |
+| 258 | 8:0x1f cave → W | nothing: as 0x7c | **gone (Dec 26)** |
+| 259 | 8:0x1e E → S | nothing: the Gohma is dead (the two statues still shoot) | stays, 100% alone |
+| 261 | 8:0x3e N → E | the E shutter | stays, 100% alone |
+| 262 | 8:0x3f W → cave | four bombs, wanted with fewer than 3 | stays |
+| 265 | 8:0x3c S → N | the N shutter, the heart container | stays |
+| 287 | 7:0x49 S → N | the N shutter | stays |
+| 296 | 7:0x1b W → E | four bombs, wanted with fewer than 13 (Dungeon 9's walls) | stays |
+| 297 | 7:0x1c W → N | the N shutter | stays |
+| 299 | 7:0x0d W → cave | the stairs: there are none until the block moves | stays |
+| 302 | 7:0x2a W → E | the E shutter, the heart container | stays |
+| 319 | 9:0x14 cave → E | nothing, but the Like-Likes fill the one-square spiral to the E door | stays |
+| 334 | 9:0x05 E → cave | the stairs: there are none until the block moves | stays |
+| 343 | 9:0x10 S → cave | the stairs: there are none until the block moves | stays |
+| 345 | 9:0x10 cave → S | nothing: emptied on the way in | stays |
+| 354 | 9:0x30 E → cave | the stairs: there are none until the block moves | stays |
+| 359 | 9:0x52 cave → N | the N shutter | stays |
+| 360 | 9:0x42 S → N | the N shutter: Ganon | stays |
+| 361 | 9:0x32 S → end | nothing: Zelda | stays |
+
 ### The states' home (Dec 25)
 
 The route's start states are `hundred_*` files in the one states folder, and only its own tasks draw them:

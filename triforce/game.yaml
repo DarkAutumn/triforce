@@ -5868,7 +5868,7 @@ rooms:
 - level: 8
   location: '0x1f'
   routes: [hundred]
-  # The magic key's room on the 100% route, emptied for its block: the Darknuts' family, as the mixed rooms 0x4e, 0x3f.
+  # The magic key's room on the 100% route, its block clipped: the Darknuts' family, as the mixed rooms 0x4e, 0x3f.
   specialist: darknut
 - level: 8
   location: '0x2c'  # the triforce room
@@ -6182,7 +6182,7 @@ rooms:
 - level: 8
   location: '0x7c'
   routes: [hundred]
-  # The book's room on the 100% route, emptied for its block: the Darknuts' family, as the same six in 0x4e and 0x3f.
+  # The book's room on the 100% route, its block clipped: the Darknuts' family, as the same six in 0x4e and 0x3f.
   specialist: darknut
 - level: 8
   location: '0x7d'
