@@ -5499,3 +5499,12 @@ hand, 300 rounds on from 2.0.6.0's Goriya teacher, hearts at the flat price, two
 - **Hearts on `hundred`:** 1.0 each, lost, gained or carried out (`heart_value.hundred.json`; the lead, Dec 27, after a review: the first table charged a hit 0.6 and
   paid nothing for a heart won back or carried out), until its own network has games to fit a table from; for the Gohmas too, whose any%
   task prices none: 8x1e costs 3.5 hearts, for want of which the rooms behind it are lost. Watched at 100 and 300 rounds: that he still shoots.
+
+## 2026-12-27 — 100%'s teachers start from this version's one any% network, and play the shared steps too (the owner)
+
+"Yes to both. This is our first attempt so whatever seems sensible is fine and we'll refine from there." Two of his answers of Dec 25 change:
+1. Answer 4 (each from the settled any% teacher of its group): a group's teacher has seen its own rooms alone and fails where any% never goes (four training
+   rounds from gen7's, a measurement: 8x1e S 0% against 71%, 8x7d 0% against 91%, 8x2e N 10% against 98%, 5x24 44% against 87%). They start from 2.1.0.0's
+   own one any% network, never from an earlier generation's.
+2. Answer 3 (a shared room uses any%'s teacher as it is): 100%'s teacher plays the 45 shared steps, if it is not behind any%'s there in wins or time by 2 SE.
+For the 100% route's first attempt the lead decides what is sensible; it is refined from there.
