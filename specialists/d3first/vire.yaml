@@ -48,6 +48,10 @@ clips:
   off_share: 0
 curriculum:
   enabled: true                           # round 45: every walked door tracked (Tracks45)
+  # 2.1.0.0: a track's start draws an arrival's bag. Not 6x39's: its track leaves a dropped pack behind with 7 bombs in the bag, which
+  # with a smaller one is a failure from its last stage on (`drops-left`).
+  keep_bag:
+  - '*6_39n_*'
 one_room: true
 max_steps: 2000
 warm_start: null

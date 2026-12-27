@@ -20,18 +20,20 @@ demonstration: ``DIR/mined-0_31n.npz``, in place of the walks across.
 
 **push**: games of a training set that cleared 9x10 are played by their recorded decisions through the wizzrobe task,
 the RAM checked before each, up to the first decision after the last kill with the block unpushed; kept where the whole
-trip's side is W. Phase kind ``push``: that moment, and in a third of the games whose push the script can play from there a
+trip's side is W and the script is out by the stairs in fewer frames than the game was. Phase kind ``push``: that moment, and in a third of the games a
 decision on its way before the push (the corridor among them).
 
 **demos**: the finished corpus of a rewrite (``triforce.demo_rewrite finish``, WORK/NAME) copied to ``--out`` with both
 ways in it: ``mined-0_31n.npz`` from ``--wrap`` (a ``wrap`` build), and ``mined-9_10s.npz`` made again: each kept visit's
 own decisions to the last kill, and on while a drop he will take still lies, then the scripted trip to the stairs. Where
-the Bubbles leave the script no way the fight alone is kept, and a visit whose shorter side is E is kept whole.
+the visit's own way out was as fast, or the script finds none, the fight alone is kept, and a visit whose shorter side is E is kept whole.
 ``mined-demos.json`` says so in the two steps' rows (``taught``).
 
 **The script** plays the env's own actions, each tried and taken back first (``Env.save``, ``Env.load``): of the MOVEs the one
 that leaves the shortest rest (frames spent and the walk still to go at 1.5 pixels a frame) without a hit; in 9x10, whose
-Bubbles stay, a search over the moves and waits for the shortest way none of them touches. Nothing is written into the
+Bubbles stay, a search over the moves and waits for the shortest way without a hit. A Bubble's touch is allowed there and
+costs what it costs in frames: it takes no health, and the sword it blocks for 160 frames has nothing to do in the
+emptied room, in the cellar with the silver arrow behind it, or on the way back. Nothing is written into the
 machine.
 
 The starts are phase tracks (``env::curriculum`` "Phase starts"; ``<DIR>/<family>/<door>~phase-<kind><...>``), an input of
@@ -52,6 +54,7 @@ ROUTE = 'd3first'
 LINK_X, LINK_Y, INVINCIBLE, CURSE_LONG, CURSE = 0x70, 0x84, 0x4F0, 0x4C, 0x52E
 BLOCK_X, BLOCK_Y, BLOCK_TYPE, BLOCK_STATE, BLOCK_DIR, WEST = 0x7B, 0x8F, 0x35A, 0xB7, 0xA3, 2   # the push block's slot, $0B
 ALL_DEAD, PUSHABLE = 0x34D, 0x68
+HEARTS, PARTIAL = 0x66F, 0x670
 BOMBS, BOMB_MAX = 0x658, 0x67C
 STEPS = {'N': (0, -1), 'S': (0, 1), 'E': (1, 0), 'W': (-1, 0)}
 DURATIONS = (32, 16, 8, 4)
@@ -61,7 +64,7 @@ SPEED = 1.5                             # pixels a frame
 SLACK = 3                               # frames a decision more is worth
 NEAR = 40                               # frames: this near its goal a search takes the short steps too
 PRESS = 16                              # frames of pressing before a push block moves
-GAMES_A_START = 1.25                    # games read for a start: in 1 of 7 E is the shorter side
+GAMES_A_START = 1.9                     # games read for a start: in 1 of 7 E is the shorter side, in 2 of 5 the script no faster
 EXPANSIONS = 1200                       # states a search looks on from
 WRAP_FAMILY, WRAP_DOOR, WRAP_ROWS = 'ow-ghini', '0_31n', (0x75, 0x7D, 0x85, 0x8D, 0x95, 0x9D)
 OPEN_X = 0x20                           # 0x31: the trees begin a tile E of Link here, the way S is open
@@ -80,6 +83,12 @@ def at(ram) -> tuple:
 def hurt(before, after, health: float, now: float) -> bool:
     """A hit or a Bubble's touch between two machines."""
     return now < health or any(after[a] > before[a] for a in (INVINCIBLE, CURSE_LONG, CURSE))
+
+
+def harmed(before, after) -> bool:
+    """Health lost between two machines; a Bubble's touch takes none."""
+    held = lambda ram: ((ram[HEARTS] & 0x0F) << 8) + ram[PARTIAL]
+    return held(after) < held(before)
 
 
 class Way:
@@ -327,8 +336,8 @@ def moved(ram) -> bool:
 
 def search(way: Way, rest, arrived) -> None:
     """Plays the shortest safe way to where ``arrived(ram)`` or out of the room: a search over the env's own steps (weighted
-    A*, ``rest(ram)`` the frames still to walk, None where the way may not lead), since the Bubbles left in the room have to
-    be waited out or walked round."""
+    A*, ``rest(ram)`` the frames still to walk, None where the way may not lead), since the Bubbles left in the room shove
+    him about."""
     from triforce.demos import action_indices, legal        # pylint: disable=import-outside-toplevel
     env, begin = way.env, way.env.save()
     zero = int(env.snapshot().total_frames)
@@ -347,17 +356,17 @@ def search(way: Way, rest, arrived) -> None:
         if path:
             env.step(path[-1])
             saved = env.save()
-        before, health, start = bytes(env.state.ram), float(env.state.health), int(env.snapshot().total_frames)
+        before, start = bytes(env.state.ram), int(env.snapshot().total_frames)
         for text in STRIDES + (SHUFFLES if (rest(before) or 0) < NEAR else []):
             if not legal(env.mask, action_indices(text)):
                 continue
             _, _, terminated, truncated, info = env.step(text)
-            ram, frames, held = bytes(env.state.ram), int(env.snapshot().total_frames), float(env.state.health)
+            ram, frames = bytes(env.state.ram), int(env.snapshot().total_frames)
             env.load(saved)
             ended = terminated or truncated
             left = rest(ram) if not ended else 0 if info.get('outcome') == 'success' else None
             key = (ram[LINK_X] // 8, ram[LINK_Y] // 8, frames // 12, ended)
-            if left is None or hurt(before, ram, health, held) or key in seen:
+            if left is None or harmed(before, ram) or key in seen:
                 continue
             seen.add(key)
             order += 1
@@ -387,6 +396,20 @@ def push_west(way: Way) -> None:
     search(way, after_it, lambda ram: False)
     if not way.success():
         raise Off(f"not out by the stairs ({way.info.get('ending')})")
+
+
+def own_frames(env, actions) -> int:
+    """The frames ``actions``, the game's own decisions from here, take to the way out; the env is put back."""
+    saved, begun = env.save(), int(env.snapshot().total_frames)
+    for action in actions:
+        _, _, terminated, truncated, info = env.step(action)
+        if terminated or truncated:
+            break
+    frames = int(env.snapshot().total_frames) - begun
+    if not (terminated or truncated) or info.get('outcome') != 'success':
+        raise Off(f"the game's own way out does not end in one ({info.get('ending')})")
+    env.load(saved)
+    return frames
 
 
 def _push(task: tuple) -> dict:
@@ -426,14 +449,14 @@ def _push(task: tuple) -> dict:
         if not trips or min(trips, key=trips.get) != 'W':
             raise Off('W is not the shorter trip')
         moment, begun = env.snapshot(), int(env.snapshot().total_frames)
+        row['own'] = own_frames(env, [action for _, action in decisions[k:]])
         way, saved = Way(env, obs), env.save()
         where, point, spot = 'clear', moment, at(ram)
-        try:
-            push_west(way)
-            row['frames'] = int(env.snapshot().total_frames) - begun
-        except Off as why:      # a Bubble in the way: a start all the same
-            row['script'] = str(why)
-        if corridor and 'frames' in row:        # the same script again, up to a drawn decision before the push
+        push_west(way)
+        row['frames'] = int(env.snapshot().total_frames) - begun
+        if row['frames'] >= row['own']:
+            raise Off('his own way out is as fast')
+        if corridor:        # the same script again, up to a drawn decision before the push
             env.load(saved)
             before = []
             for _, text in way.rows:
@@ -445,7 +468,7 @@ def _push(task: tuple) -> dict:
                 where, (point, spot) = 'way', random.Random(f'{draw}:{seed}').choice(before)
         write_start(Path(out) / PUSH_FAMILY, f'{ROUTE}_{PUSH_DOOR}_0~phase-push-{where}-{seed}v{index}', PUSH_DOOR, 'push', point,
                     entry, {'timing': replay.meta.get('timing', 'V1'), 'replay': path.name, 'seed': seed, 'visit': index,
-                            'decision': k, 'where': where, 'link': spot, 'trips': trips, 'script': row.get('script', 'out')},
+                            'decision': k, 'where': where, 'link': spot, 'trips': trips, 'frames': row['frames'], 'own': row['own']},
                     f'9x10 after its last kill, the block unpushed (scripts/taught_ways.py push): game {seed}, its arrival '
                     f'reset exactly and its {k} recorded decisions replayed, the RAM checked before each'
                     + (', then scripted moves toward the corridor' if where == 'way' else ''))
@@ -472,10 +495,10 @@ def push(args) -> int:
     work = work[:int(args.starts * GAMES_A_START)][part::parts]
     done = pooled(_push, [(*w, args.out, args.seed, i % 3 == 2) for i, w in enumerate(work)], args.jobs, 'games')
     written = [r for r in done if 'written' in r]
-    frames = [r['frames'] for r in written if 'frames' in r]
+    mean = lambda key: sum(r[key] for r in written) / max(1, len(written))
     return report(args.out, 'push.json', {
-        'games': len(work), 'written': len(written), 'where': dict(collections.Counter(r['where'] for r in written)), 'pushed_by_script': len(frames),
-        'mean_frames': sum(frames) / max(1, len(frames))}, done)
+        'games': len(work), 'written': len(written), 'where': dict(collections.Counter(r['where'] for r in written)), 'mean_frames': mean('frames'),
+        'mean_own_frames': mean('own')}, done)
 
 
 def wanted_drop(env) -> bool:
@@ -510,15 +533,18 @@ def _push_demo(task: tuple) -> dict:
             for action in actions[len(fight):]:             # deep in the C: his own push E is the shorter trip
                 way.play(D.text_of(tuple(int(a) for a in action)))
             return {**out, 'rows': way.rows, 'kept': 'whole, E the shorter side'}
+        if not trips:
+            return {**out, 'rows': fight, 'kept': 'the fight alone', 'why': 'pushed already'}
         begun = int(env.snapshot().total_frames)
+        own = own_frames(env, [tuple(int(a) for a in action) for action in actions[len(fight):]])
         try:
-            if not trips:
-                raise Off('pushed already')
             push_west(way)
-        except Off:
-            return {**out, 'rows': fight, 'kept': 'the fight alone'}
-        return {**out, 'rows': way.rows, 'kept': 'the fight and the scripted push',
-                'push_frames': int(env.snapshot().total_frames) - begun}
+        except Off as why:
+            return {**out, 'rows': fight, 'kept': 'the fight alone', 'why': str(why), 'own_frames': own}
+        frames = {'push_frames': int(env.snapshot().total_frames) - begun, 'own_frames': own}
+        if frames['push_frames'] >= own:
+            return {**out, 'rows': fight, 'kept': 'the fight alone', 'why': 'his own way out is as fast', **frames}
+        return {**out, 'rows': way.rows, 'kept': 'the fight and the scripted push', **frames}
     except (Off, V.Dropped) as why:
         return {**out, 'dropped': str(why)}
 
@@ -555,12 +581,18 @@ def demos(args) -> int:
     for step in tally['steps']:
         if step['door'] in taught:
             step['converted'], step['rows'], step['taught'] = taught[step['door']]
+    for step in tally['steps']:                              # the rewritten steps' tally is the base's
+        if step['file']:
+            with np.load(args.out / step['file']) as rows:
+                step['rows'] = len(rows['actions'])
     (args.out / V.DEMOS_TALLY).write_text(json.dumps(tally), encoding='utf-8')
-    frames = [r['push_frames'] for r in done if 'push_frames' in r]
+    kept = [r for r in done if r.get('kept') == 'the fight and the scripted push']
+    mean = lambda key: sum(r[key] for r in kept) / max(1, len(kept))
     return report(args.out, 'taught-ways.json', {
         'corpus': str(folder / D.CORPUS), 'visits': len(tasks), 'kept': len(ways), 'rows': total,
         'kept_as': dict(collections.Counter(r['kept'] for r in done if 'kept' in r)),
-        'mean_push_frames': sum(frames) / max(1, len(frames)), 'wrap': {k: wrapped[k] for k in ('visits', 'rows', 'mean_frames')}},
+        'why': dict(collections.Counter(r['why'] for r in done if 'why' in r)),
+        'mean_push_frames': mean('push_frames'), 'mean_own_frames': mean('own_frames'), 'wrap': {k: wrapped[k] for k in ('visits', 'rows', 'mean_frames')}},
         done)
 
 
