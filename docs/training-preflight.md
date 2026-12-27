@@ -410,7 +410,7 @@ triforce job run --agent A --task T --subtask tracks --desc "track probe" --time
 |---|---:|---:|---:|---:|---|
 | gen26 (2.0.2.0's first code, before the cave fix): ow-start, ow-zora ([`tracks-gen26-caves.md`](preflight/tracks-gen26-caves.md)) | 37 | 245 | 182 | 10 | **`0_2fcave` and `0_47cave`, points 5-8 of 9: exit-wrong on every seed** (the two dead tracks of M19) |
 | r41-int (Dec 2), every `d3first` task's 389 tracks ([`tracks.md`](preflight/tracks.md)) | 389 | 3,128 | 1,666 | 6 | none |
-| 2.1.0.0's tracks (Dec 26, `261226-gen17`, on the second console timing; [`tracks-2.1.0.0.md`](preflight/tracks-2.1.0.0.md)) | 386 | 3,171 | 1,735 | 11 | none |
+| 2.1.0.0's tracks (Dec 26, `261226-gen17`, on the second console timing; [`tracks-2.1.0.0.md`](preflight/tracks-2.1.0.0.md)) | 386 | 3,123 | 1,731 | 9 | none |
 
 The six refused stages on r41-int are in the middle of their tracks: darknut `3_5bs~fighter100000~c8` point 4,
 ow-boulder `0_17s` point 19, ow-zora `0_2dw` point 4 and `0_4fs` point 52, wizzrobe `9_10s~rule1004` point 245 and
