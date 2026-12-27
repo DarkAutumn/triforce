@@ -2925,7 +2925,7 @@ fn hp_randomization_bounds() {
         };
         let lo = bounds.0.value();
         for _ in 0..10 {
-            let values = ram_randomization_values(&spec, max_health, &mut rng, None);
+            let values = ram_randomization_values(&spec, max_health, 8, &mut rng, None);
             let opts = LoadOptions {
                 overrides: vec![(Var::HeartsAndContainers, ((max_health - 1) << 4) as u8)],
                 ..Default::default()
@@ -2962,7 +2962,7 @@ fn full_hp_share_splits_resets_between_beams_and_no_beams() {
         ..Default::default()
     };
     let draws: Vec<Vec<(Var, u8)>> = (0..400)
-        .map(|_| ram_randomization_values(&spec, 3, &mut rng, None))
+        .map(|_| ram_randomization_values(&spec, 3, 8, &mut rng, None))
         .collect();
     // Full health is every container filled (low nibble = high) with the partial heart $FF; a whole-heart draw
     // below full also has $FF (`hearts_encoding`: the game's encoding).

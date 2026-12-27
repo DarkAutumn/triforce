@@ -612,11 +612,12 @@ pub struct Arrivals<'a> {
 /// `full_hp` that share at full health, the rest below; `chain_hp` that share the hearts of one of `arrivals`, and
 /// `chain_bombs` that share its bombs (when the door has at least `MIN_CHAIN_SAMPLES`): one share draw and one
 /// arrival for both, so a reset that takes both holds the hearts and the bombs one real arrival held, and equal
-/// shares always go together. Without `chain_bombs` the draws are those of the table's hearts alone, call for call.
+/// shares always go together; else the `bombs` range (`bombs_to_bag`: up to `max_bombs`). Without `chain_bombs` the draws are those of the table's hearts alone, call for call.
 /// Rounding is Python's (half to even).
 pub fn ram_randomization_values<R: Rng + ?Sized>(
     spec: &crate::config::RamRandomization,
     max_health: i32,
+    max_bombs: i32,
     rng: &mut R,
     arrivals: Option<Arrivals<'_>>,
 ) -> Vec<(Var, u8)> {
@@ -663,6 +664,7 @@ pub fn ram_randomization_values<R: Rng + ?Sized>(
         // `bombs_share`: the rest of the resets keep the start state's bombs (what the route carries there).
         && spec.bombs_share.is_none_or(|p| rng.random::<f64>() < p)
     {
+        let hi = if spec.bombs_to_bag { max_bombs as i64 } else { hi };
         values.push((Var::Bombs, rng.random_range(lo..=hi) as u8));
     }
     if let Some((lo, hi)) = spec.keys {
@@ -1451,7 +1453,7 @@ mod tests {
                 ..Default::default()
             };
             for _ in 0..50 {
-                let values = ram_randomization_values(&spec, max_health, &mut r, None);
+                let values = ram_randomization_values(&spec, max_health, 8, &mut r, None);
                 let h = hearts(&values);
                 let low =
                     ((hp.0.value() * 2.0 * max_health as f64).round_ties_even() / 2.0).max(0.5);
@@ -1472,7 +1474,7 @@ mod tests {
             ..Default::default()
         };
         let draws: Vec<_> = (0..400)
-            .map(|_| ram_randomization_values(&spec, 3, &mut r, None))
+            .map(|_| ram_randomization_values(&spec, 3, 8, &mut r, None))
             .collect();
         let full = draws
             .iter()
@@ -1488,12 +1490,12 @@ mod tests {
         let samples = [0.5; 10];
         let table = Arrivals { hearts: &samples, bombs: None };
         let draws: Vec<_> = (0..400)
-            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(table)))
+            .map(|_| ram_randomization_values(&spec, 3, 8, &mut r, Some(table)))
             .collect();
         let chain = draws.iter().filter(|v| hearts(v) == 0.5).count();
         assert!((160..240).contains(&chain), "{chain}");
         let sparse: Vec<_> = (0..100)
-            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(Arrivals { hearts: &[0.5], bombs: None })))
+            .map(|_| ram_randomization_values(&spec, 3, 8, &mut r, Some(Arrivals { hearts: &[0.5], bombs: None })))
             .collect();
         assert!(!sparse.iter().any(|v| hearts(v) == 0.5));
     }
@@ -1518,7 +1520,7 @@ mod tests {
         let bombs = |v: &[(Var, u8)]| v.iter().find(|(var, _)| *var == Var::Bombs).map(|b| b.1);
         let mut from_table = 0;
         for _ in 0..400 {
-            let values = ram_randomization_values(&spec, 8, &mut r, Some(table));
+            let values = ram_randomization_values(&spec, 8, 8, &mut r, Some(table));
             let (h, b) = (hearts(&values), bombs(&values).expect("bombs drawn"));
             if b == 8 {
                 assert_eq!(h, 8.0, "the plain draws: full health and 8 bombs");
@@ -1531,12 +1533,12 @@ mod tests {
         // Bombs alone from the table: the hearts keep the `hp` draw.
         let only_bombs = RamRandomization { chain_hp: None, chain_bombs: Some(1.0), ..spec.clone() };
         for _ in 0..50 {
-            let values = ram_randomization_values(&only_bombs, 8, &mut r, Some(table));
+            let values = ram_randomization_values(&only_bombs, 8, 8, &mut r, Some(table));
             assert!(hearts(&values) == 8.0 && bombs(&values).unwrap() < 6);
         }
         // A table without bombs: `chain_bombs` draws nothing, the `bombs` draw stands.
         let old = Arrivals { hearts: &hearts_in, bombs: None };
-        assert!((0..50).all(|_| bombs(&ram_randomization_values(&only_bombs, 8, &mut r, Some(old))) == Some(8)));
+        assert!((0..50).all(|_| bombs(&ram_randomization_values(&only_bombs, 8, 8, &mut r, Some(old))) == Some(8)));
     }
 
     /// `ram_randomization_values` as 2.0.2.0 trained with it, word for word (before the table could hold bombs): what
@@ -1614,11 +1616,28 @@ mod tests {
                         values_before_bombs(spec, 6, &mut ChaCha8Rng::seed_from_u64(seed), hearts);
                     for bombs in [None, Some(&table_bombs[..hearts.map_or(0, <[f64]>::len)])] {
                         let table = hearts.map(|hearts| Arrivals { hearts, bombs });
-                        let drawn = ram_randomization_values(spec, 6, &mut ChaCha8Rng::seed_from_u64(seed), table);
+                        let drawn = ram_randomization_values(spec, 6, 8, &mut ChaCha8Rng::seed_from_u64(seed), table);
                         assert_eq!(drawn, expected, "seed {seed}, {spec:?}");
                     }
                 }
             }
+        }
+    }
+
+    /// `bombs_to_bag`: every count up to the bag he holds, and with a bag of 8 the draws of `bombs: [0, 8]`, call for call.
+    #[test]
+    fn bombs_to_bag_draws_up_to_the_bag() {
+        let spec = RamRandomization { bombs: Some((0, 8)), bombs_share: Some(1.0), ..Default::default() };
+        let bag = RamRandomization { bombs_to_bag: true, ..spec.clone() };
+        let drawn = |spec: &RamRandomization, max: i32| -> Vec<u8> {
+            let mut r = rng();
+            (0..800).map(|_| ram_randomization_values(spec, 3, max, &mut r, None)[0].1).collect()
+        };
+        assert_eq!(drawn(&bag, 8), drawn(&spec, 8));
+        assert_eq!(drawn(&spec, 16), drawn(&spec, 8));
+        for max in [12, 16] {
+            let seen: std::collections::BTreeSet<u8> = drawn(&bag, max).into_iter().collect();
+            assert!(seen.into_iter().eq(0..=max as u8), "{max}");
         }
     }
 
@@ -1628,11 +1647,11 @@ mod tests {
         let mut r = rng();
         let spec = RamRandomization { bombs: Some((0, 8)), bombs_share: Some(0.5), ..Default::default() };
         let drawn = (0..400)
-            .filter(|_| ram_randomization_values(&spec, 3, &mut r, None).iter().any(|(v, _)| *v == Var::Bombs))
+            .filter(|_| ram_randomization_values(&spec, 3, 8, &mut r, None).iter().any(|(v, _)| *v == Var::Bombs))
             .count();
         assert!((160..240).contains(&drawn), "{drawn}");
         let all = RamRandomization { bombs_share: None, ..spec };
-        assert!((0..50).all(|_| ram_randomization_values(&all, 3, &mut r, None).iter().any(|(v, _)| *v == Var::Bombs)));
+        assert!((0..50).all(|_| ram_randomization_values(&all, 3, 8, &mut r, None).iter().any(|(v, _)| *v == Var::Bombs)));
     }
 
     /// `room_bombs` (round 39): a listed room's share of resets holds its own count (one bombs value, replacing the
@@ -1649,7 +1668,7 @@ mod tests {
         let mut r = rng();
         let full = (0..400)
             .filter(|_| {
-                let mut values = ram_randomization_values(&spec, 3, &mut r, None);
+                let mut values = ram_randomization_values(&spec, 3, 8, &mut r, None);
                 apply_room_values(&spec, room, Some("W"), &mut r, &mut values);
                 let bombs: Vec<u8> = values.iter().filter(|(v, _)| *v == Var::Bombs).map(|b| b.1).collect();
                 assert_eq!(bombs.len(), 1, "{values:?}");
@@ -1658,11 +1677,11 @@ mod tests {
             .count();
         assert!((160..240).contains(&full), "{full}");
         let (mut a, mut b) = (rng(), rng());
-        let mut values = ram_randomization_values(&spec, 3, &mut a, None);
+        let mut values = ram_randomization_values(&spec, 3, 8, &mut a, None);
         let before = values.clone();
         apply_room_values(&spec, MapLocation::new(3, 0x5c, false), Some("W"), &mut a, &mut values);
         assert_eq!(values, before);
-        ram_randomization_values(&spec, 3, &mut b, None);
+        ram_randomization_values(&spec, 3, 8, &mut b, None);
         assert_eq!(a.random::<u64>(), b.random::<u64>(), "no draw for a room not listed");
     }
 
@@ -1690,7 +1709,7 @@ mod tests {
         let mut r = rng();
         let (mut low, mut halves) = (0, [0; 2]);
         for _ in 0..1000 {
-            let mut values = ram_randomization_values(&spec, 9, &mut r, None);
+            let mut values = ram_randomization_values(&spec, 9, 8, &mut r, None);
             apply_room_values(&spec, room, Some("W"), &mut r, &mut values);
             apply_low_hearts(&spec, room, Some("W"), 9, &mut r, &mut values);
             let (hearts, partial, bombs) =
@@ -1706,11 +1725,11 @@ mod tests {
         assert!((150..250).contains(&low), "{low}");
         assert!(halves.iter().all(|&n| n > 50), "half and whole hearts: {halves:?}");
         let (mut a, mut b) = (rng(), rng());
-        let mut values = ram_randomization_values(&spec, 9, &mut a, None);
+        let mut values = ram_randomization_values(&spec, 9, 8, &mut a, None);
         let before = values.clone();
         apply_low_hearts(&spec, MapLocation::new(1, 0x35, false), Some("S"), 9, &mut a, &mut values);
         assert_eq!(values, before);
-        ram_randomization_values(&spec, 9, &mut b, None);
+        ram_randomization_values(&spec, 9, 8, &mut b, None);
         assert_eq!(a.random::<u64>(), b.random::<u64>(), "no draw for a room not listed");
     }
 
@@ -1728,7 +1747,7 @@ mod tests {
         let (r59, r5b) = (MapLocation::new(3, 0x59, false), MapLocation::new(3, 0x5b, false));
         let mut r = rng();
         let draw = |r: &mut ChaCha8Rng, at, entry| {
-            let mut values = ram_randomization_values(&spec, 3, r, None);
+            let mut values = ram_randomization_values(&spec, 3, 8, r, None);
             apply_room_values(&spec, at, entry, r, &mut values);
             values
         };
@@ -1799,7 +1818,7 @@ mod tests {
         };
         let after = RamRandomization { drop_state: Some("real".into()), ..before.clone() };
         let draw = |spec: &RamRandomization, r: &mut ChaCha8Rng, at, entry| {
-            let mut values = ram_randomization_values(spec, 3, r, None);
+            let mut values = ram_randomization_values(spec, 3, 8, r, None);
             apply_room_values(spec, at, entry, r, &mut values);
             apply_drop_state(spec, &table, at, entry, r, &mut values);
             values
@@ -1841,7 +1860,7 @@ mod tests {
         // Dungeon doors only: a forced drop armed as bombs ($51) is real at a dungeon door and never at an overworld one.
         assert!(table.dungeon.iter().any(|r| r.2 != 0) && table.overworld.iter().all(|r| r.2 == 0));
         // A track point keeps its own state: only the hearts draw is written.
-        let mut values = ram_randomization_values(&after, 3, &mut rng(), None);
+        let mut values = ram_randomization_values(&after, 3, 8, &mut rng(), None);
         assert!(one(&values, Var::HelpDropCount).is_some() && one(&values, Var::HeartsAndContainers).is_some());
         track_point_values(&mut values);
         assert!(values.iter().all(|(v, _)| matches!(v, Var::HeartsAndContainers | Var::PartialHearts)), "{values:?}");

@@ -638,14 +638,15 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         theirs = load_specialist(str(ROOT / 'specialists' / 'd3first' / path.name)).to_dict()
         differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
         assert {'state_routes', 'arrivals_from'} <= differing, family
-        assert differing <= {'state_routes', 'arrivals_from', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
+        assert differing <= {'state_routes', 'arrivals_from', 'ram_randomization', 'reward', 'rooms', 'start_states',
+                             'items'}, (family, differing)
         extra = {'wand': True, **({'candle': True} if family in trees.values() else {})}
         assert own['items'] == {**theirs['items'], **extra} and 'wand' not in theirs['items'], family
         assert (own['state_routes'], theirs['state_routes']) == (['hundred'], ['d3first']), family
         # The draws are d3first's, from the relay's arrivals (the route's own table and harvest).
         assert own['arrivals_from'] == route_tasks.ARRIVALS, family
-        assert (own['ram_randomization'], own['harvested_fraction']) == (theirs['ram_randomization'],
-                                                                         theirs['harvested_fraction']), family
+        assert own['ram_randomization'] == {**theirs['ram_randomization'], 'bombs_to_bag': True}, family
+        assert own['harvested_fraction'] == theirs['harvested_fraction'], family
         assert (own['ram_randomization']['chain_hp'], own['ram_randomization']['chain_bombs']) == (0.5, 0.8), family
         # The reward: the heart price off (it reads a table); a swing paid by its damage where he holds the rod
         # (docs/wand-swing-study.md 7; trial T6), by d3first's own terms before it; every other term d3first's.

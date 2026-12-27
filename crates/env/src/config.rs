@@ -1210,6 +1210,10 @@ pub struct RamRandomization {
     pub chain_bombs: Option<f64>,
     #[serde(default)]
     pub bombs: Option<(i64, i64)>,
+    /// The `bombs` range reaches the bag Link holds at the start (`InvMaxBombs`: 8, and 12 and 16 past a 100% run's two
+    /// upgrades) in place of its own upper end (the lead, Dec 26).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bombs_to_bag: bool,
     #[serde(default)]
     pub bombs_share: Option<f64>,
     #[serde(default)]

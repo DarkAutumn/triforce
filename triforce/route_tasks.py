@@ -155,6 +155,8 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     namespace = _native.route_namespace(route)
     lines += [f"# The hearts and bombs of triforce/chain_hp.{namespace}.json and the harvested arrivals (the draws are {base}'s).",
               f"arrivals_from: {ARRIVALS}",
+              "# This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).",
+              "ram_randomization: {bombs_to_bag: true}",
               "reward:",
               f"  # The heart price reads triforce/heart_value.{namespace}.json, which waits for games of the route's own network: off.",
               "  heart_value: {exit: false, potential: 0, min_per_heart: 0}",

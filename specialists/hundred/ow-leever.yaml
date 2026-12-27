@@ -11,6 +11,8 @@ start_states: ['0_48*_[0-9]', '0_75*_[0-9]', '0_0b*_[0-9]', '0_7b*_[0-9]']
 items: {candle: true, wand: true}   # the trees this route burns are this family's rooms
 # The hearts and bombs of triforce/chain_hp.hundred.json and the harvested arrivals (the draws are d3first's).
 arrivals_from: relay-2.0.6.1
+# This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).
+ram_randomization: {bombs_to_bag: true}
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which waits for games of the route's own network: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}

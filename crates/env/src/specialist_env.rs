@@ -1128,7 +1128,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             } else {
                 None
             };
-            let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals);
+            let mut values = ram_randomization_values(spec, state.max_health(), state.bomb_max(), &mut self.rng, arrivals);
             // A start inside the room's play (a curriculum track's point past its first, a phase start) is a moment of
             // it (round 43, Tracks45): it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass
             // point after the kill stays at cycle 1), and takes only the hearts draw
