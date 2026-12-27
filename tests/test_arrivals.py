@@ -230,7 +230,7 @@ def test_a_training_may_draw_only_a_harvest_of_the_model_it_names(walked, harves
     folder, _ = harvested
     # The family's task as the generation has it (the overworld's own `harvested_from` draw taken off: the case below)
     task = load_specialist(task_yaml(f'{FAMILY}@{ROUTE}')).replace(harvested_fraction=0.0, harvested_from=None)
-    assert task.harvested_fraction == 0 and task.arrivals_from == '2.0.5.0' and check_harvested(task) == []
+    assert task.harvested_fraction == 0 and task.arrivals_from == '2.0.6.1' and check_harvested(task) == []
     drawn = task.replace(harvested_states=str(folder / FAMILY), harvested_fraction=0.25)
     with pytest.raises(MissingInput, match="harvested from 'test-model'"):
         check_harvested(drawn)                  # the generation names 2.0.5.0
@@ -239,7 +239,7 @@ def test_a_training_may_draw_only_a_harvest_of_the_model_it_names(walked, harves
     # A task may draw another model's harvest than its table's (`harvested_from`, the overworld's continuation on the
     # stage-1 team's arrivals): the harvest's check names that model, the table keeps `arrivals_from`'s.
     other = drawn.replace(harvested_from='test-model')
-    assert other.arrivals_from == '2.0.5.0' and len(check_harvested(other)) >= 2
+    assert other.arrivals_from == '2.0.6.1' and len(check_harvested(other)) >= 2
     with pytest.raises(MissingInput, match="harvested from 'test-model'"):
         check_harvested(drawn.replace(harvested_from='2.0.4.1'))
     # The chain's own harvest says nothing of itself: drawn as before by a task that names no model (a PPO arm's
@@ -381,10 +381,23 @@ def test_a_door_is_named_as_its_start_state_is_and_the_route_has_one_identity():
         named = _native.state_name(f"{arrivals.door_of_step(step)}_0")
         assert named == (step['level'], step['room'], step['in_cave'], step['entry'], step['visit']), step['index']
     assert arrivals.route_identity(ROUTE) == arrivals.route_identity(ROUTE) != arrivals.route_identity('d2first')
-    assert len(arrivals.walk_identity(REPO_STATES_DIR)) == 64 and arrivals.walk_identity(REPO_STATES_DIR / 'x') == ''
+    assert len(arrivals.walk_identity(ROUTE, REPO_STATES_DIR)) == 64
+    assert arrivals.walk_identity(ROUTE, REPO_STATES_DIR / 'x') == ''
     assert arrivals.state_format(b'TFZSTATE\x06\x00rest') == 6
     assert arrivals.state_format(b'not a state') is None
     assert arrivals.stale({}, arrivals.identity(ROUTE)) == list(arrivals.IDENTITY_WORDS.values())
+
+
+def test_another_routes_walk_leaves_a_routes_harvest_and_table_as_they_are(tmp_path):
+    """Dec 26: the 100% route's walk landed and every any% training would have been refused its own harvest."""
+    entries = [{'file': 'd3first_1_0.state', 'route': ROUTE, 'steps': 5}, {'file': 'hundred_1_0.state', 'route': 'hundred'}]
+    manifest = tmp_path / 'entry_states.json'
+    manifest.write_text(json.dumps(entries), encoding='utf-8')
+    before = arrivals.walk_identity(ROUTE, tmp_path)
+    manifest.write_text(json.dumps([{**entries[1], 'steps': 9}, entries[0]]), encoding='utf-8')
+    assert arrivals.walk_identity(ROUTE, tmp_path) == before != ''
+    manifest.write_text(json.dumps([{**entries[0], 'steps': 6}, entries[1]]), encoding='utf-8')
+    assert arrivals.walk_identity(ROUTE, tmp_path) != before
 
 
 def test_a_lab_training_reads_the_snapshots_its_data_options_name(harvested, tmp_path, monkeypatch):

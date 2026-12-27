@@ -10,7 +10,7 @@ the stairs; pushed W from the corridor the way is straight, about 50 frames shor
 shorter trip's side; he finds the W push in 1 visit of 40 (~/zelda/research/handoff/Ox1e.md).
 
     taught_ways.py wrap HARVEST --out DIR [--jobs 8]
-    taught_ways.py push SET.jsonl [SET.jsonl ...] --out DIR [--starts 600] [--jobs 8]
+    taught_ways.py push SET.jsonl [SET.jsonl ...] --out DIR [--starts 400] [--part I/K] [--jobs 8]
     taught_ways.py demos --work WORK --name NAME --wrap DIR --out DIR [--jobs 8]
 
 **wrap**: every harvested arrival at 0x31 from N is reset exactly in ow-ghini's task and walked. Two starts an arrival,
@@ -20,24 +20,26 @@ demonstration: ``DIR/mined-0_31n.npz``, in place of the walks across.
 
 **push**: games of a training set that cleared 9x10 are played by their recorded decisions through the wizzrobe task,
 the RAM checked before each, up to the first decision after the last kill with the block unpushed; kept where the whole
-trip's side is W. From there the scripted push is played as the proof that the way is open. Phase kind ``push``: two
-starts in three are that moment, the third a decision on the scripted way before the push (the corridor among them).
+trip's side is W. Phase kind ``push``: that moment, and in a third of the games whose push the script can play from there a
+decision on its way before the push (the corridor among them).
 
 **demos**: the finished corpus of a rewrite (``triforce.demo_rewrite finish``, WORK/NAME) copied to ``--out`` with both
 ways in it: ``mined-0_31n.npz`` from ``--wrap`` (a ``wrap`` build), and ``mined-9_10s.npz`` made again: each kept visit's
-own decisions to the last kill, and on while a drop he will take still lies, then the scripted trip to the stairs. A
-visit whose script is hit, touches a Bubble or does not get out is left out, and so is one whose shorter side is not W.
+own decisions to the last kill, and on while a drop he will take still lies, then the scripted trip to the stairs. Where
+the Bubbles leave the script no way the fight alone is kept, and a visit whose shorter side is E is kept whole.
 ``mined-demos.json`` says so in the two steps' rows (``taught``).
 
-**The script** plays the env's own actions: at each decision every MOVE is tried and taken back (``Env.save``,
-``Env.load``), and the one that leaves the shortest rest (frames spent and the walk still to go at 1.5 pixels a frame)
-without a hit, a Bubble's touch or a wrong push is played. Nothing is written into the machine.
+**The script** plays the env's own actions, each tried and taken back first (``Env.save``, ``Env.load``): of the MOVEs the one
+that leaves the shortest rest (frames spent and the walk still to go at 1.5 pixels a frame) without a hit; in 9x10, whose
+Bubbles stay, a search over the moves and waits for the shortest way none of them touches. Nothing is written into the
+machine.
 
 The starts are phase tracks (``env::curriculum`` "Phase starts"; ``<DIR>/<family>/<door>~phase-<kind><...>``), an input of
 a trajectories snapshot (``scripts/experiments/r40_tracks.py audit`` and ``compose --add``). Each says in ``source``
 which game or arrival it comes from and which console timing played it."""
 import argparse
 import collections
+import heapq
 import json
 import random
 import sys
@@ -48,18 +50,23 @@ from typing import Optional
 
 ROUTE = 'd3first'
 LINK_X, LINK_Y, INVINCIBLE, CURSE_LONG, CURSE = 0x70, 0x84, 0x4F0, 0x4C, 0x52E
-BLOCK_X, BLOCK_Y, BLOCK_TYPE, BLOCK_STATE = 0x7B, 0x8F, 0x35A, 0xB7      # the push block's slot, $0B
+BLOCK_X, BLOCK_Y, BLOCK_TYPE, BLOCK_STATE, BLOCK_DIR, WEST = 0x7B, 0x8F, 0x35A, 0xB7, 0xA3, 2   # the push block's slot, $0B
 ALL_DEAD, PUSHABLE = 0x34D, 0x68
 BOMBS, BOMB_MAX = 0x658, 0x67C
 STEPS = {'N': (0, -1), 'S': (0, 1), 'E': (1, 0), 'W': (-1, 0)}
 DURATIONS = (32, 16, 8, 4)
+STRIDES = [f'MOVE {d} {n}' for n in (16, 8) for d in 'NSWE'] + ['WAIT N 8', 'WAIT N 16']
+SHUFFLES = [f'MOVE {d} 4' for d in 'NSWE'] + ['MOVE W 32']
 SPEED = 1.5                             # pixels a frame
-SLACK = 3                               # frames
+SLACK = 3                               # frames a decision more is worth
+NEAR = 40                               # frames: this near its goal a search takes the short steps too
+PRESS = 16                              # frames of pressing before a push block moves
+GAMES_A_START = 1.25                    # games read for a start: in 1 of 7 E is the shorter side
+EXPANSIONS = 1200                       # states a search looks on from
 WRAP_FAMILY, WRAP_DOOR, WRAP_ROWS = 'ow-ghini', '0_31n', (0x75, 0x7D, 0x85, 0x8D, 0x95, 0x9D)
 OPEN_X = 0x20                           # 0x31: the trees begin a tile E of Link here, the way S is open
 PUSH_FAMILY, PUSH_DOOR, PUSH_STEP, PUSH_ROOM = 'wizzrobe', '9_10s', 256, (9, 0x10, False)
 STAIRS = (26, 4)                        # the tile the pushed block's stairs come up on
-FAR = 10 ** 6
 
 
 class Off(Exception):
@@ -175,7 +182,7 @@ def write_start(folder: Path, name: str, door: str, kind: str, point, entry, sou
     health = float(game.restore(point).health)
     (track / 'trajectory.json').write_text(json.dumps({
         'start_state': f'{ROUTE}_{door}_0', 'success': True, 'phase': kind, 'ending': None, 'steps': 1, 'actions': [],
-        'health': health, 'source': {**source, 'timing': _native.ZCORE_TIMING}, 'crafted': crafted}, indent=1),
+        'health': health, 'source': {'timing': _native.ZCORE_TIMING, **source}, 'crafted': crafted}, indent=1),
         encoding='utf-8')
 
 
@@ -230,7 +237,7 @@ def report(out: Path, name: str, summary: dict, rows: list) -> int:
     from triforce.provenance import code_commit             # pylint: disable=import-outside-toplevel
     summary = {**summary, 'commit': code_commit(), 'dropped': dict(collections.Counter(
         r['dropped'] for r in rows if 'dropped' in r).most_common())}
-    (out / name).write_text(json.dumps({**summary, 'rows': rows}, indent=1), encoding='utf-8')
+    (out / name).write_text(json.dumps({**summary, 'each': rows}, indent=1), encoding='utf-8')
     print(json.dumps(summary, indent=1))
     return 0
 
@@ -318,31 +325,66 @@ def moved(ram) -> bool:
     return ram[BLOCK_TYPE] != PUSHABLE or ram[BLOCK_STATE] != 0
 
 
-def walk(way: Way, dist: dict, to_the_block: bool) -> None:
-    """Along ``dist`` to its goal (``to_the_block``: with the block left where it is, and to within the pixels the push
-    itself takes up), or to the episode's end."""
-    def rest(ram):
-        left = tiles_left(dist, ram)
-        return None if left is None or (to_the_block and moved(ram)) else left * 8 / SPEED
-    for _ in range(80):
-        left = tiles_left(dist, way.env.state.ram)
-        if way.ended or (to_the_block and left is not None and left < 0.75):
+def search(way: Way, rest, arrived) -> None:
+    """Plays the shortest safe way to where ``arrived(ram)`` or out of the room: a search over the env's own steps (weighted
+    A*, ``rest(ram)`` the frames still to walk, None where the way may not lead), since the Bubbles left in the room have to
+    be waited out or walked round."""
+    from triforce.demos import action_indices, legal        # pylint: disable=import-outside-toplevel
+    env, begin = way.env, way.env.save()
+    zero = int(env.snapshot().total_frames)
+    # (estimate, order, path, the state its last step is played from, whether it is there)
+    heap, seen, order = [(0, 0, (), begin, False)], set(), 0
+    for _ in range(EXPANSIONS):
+        if not heap:
+            break
+        _, _, path, saved, there = heapq.heappop(heap)
+        if there:
+            env.load(begin)
+            for text in path:
+                way.play(text)
             return
-        way.step(moves('NSWE') + ['WAIT N 4', 'WAIT N 8'], rest)
-    raise Off('80 decisions and not there')
+        env.load(saved)
+        if path:
+            env.step(path[-1])
+            saved = env.save()
+        before, health, start = bytes(env.state.ram), float(env.state.health), int(env.snapshot().total_frames)
+        for text in STRIDES + (SHUFFLES if (rest(before) or 0) < NEAR else []):
+            if not legal(env.mask, action_indices(text)):
+                continue
+            _, _, terminated, truncated, info = env.step(text)
+            ram, frames, held = bytes(env.state.ram), int(env.snapshot().total_frames), float(env.state.health)
+            env.load(saved)
+            ended = terminated or truncated
+            left = rest(ram) if not ended else 0 if info.get('outcome') == 'success' else None
+            key = (ram[LINK_X] // 8, ram[LINK_Y] // 8, frames // 12, ended)
+            if left is None or hurt(before, ram, health, held) or key in seen:
+                continue
+            seen.add(key)
+            order += 1
+            # The way out's own frames hold the change of rooms: it is as long as the way to it.
+            estimate = (start if ended else frames) - zero + 1.2 * left + SLACK * (len(path) + 1)
+            heapq.heappush(heap, (estimate, order, (*path, text), saved, ended or arrived(ram)))
+    env.load(begin)
+    raise Off('no safe way found')
 
 
 def push_west(way: Way) -> None:
-    """To the corridor's side of the block, W, and on to the stairs."""
+    """To the corridor's side of the block, the push W, and on to the stairs."""
     block = Block(way.env.state.ram)
-    walk(way, field(block.tiles, block.spot('W')), True)
-    for _ in range(4):
-        way.step(['MOVE W 32', 'MOVE W 16'], lambda ram: 0 if moved(ram) else FAR)
-        if moved(way.env.state.ram):
-            break
-    else:
-        raise Off('the block did not move')
-    walk(way, field(block.after('W'), STAIRS), False)
+    to, on = field(block.tiles, block.spot('W')), field(block.after('W'), STAIRS)
+
+    def before_it(ram):
+        if moved(ram):
+            return 0 if ram[BLOCK_DIR] == WEST else None
+        left = tiles_left(to, ram)
+        return None if left is None else left * 8 / SPEED + PRESS
+
+    def after_it(ram):
+        left = tiles_left(on, ram)
+        return None if left is None else left * 8 / SPEED
+
+    search(way, before_it, moved)
+    search(way, after_it, lambda ram: False)
     if not way.success():
         raise Off(f"not out by the stairs ({way.info.get('ending')})")
 
@@ -385,10 +427,13 @@ def _push(task: tuple) -> dict:
             raise Off('W is not the shorter trip')
         moment, begun = env.snapshot(), int(env.snapshot().total_frames)
         way, saved = Way(env, obs), env.save()
-        push_west(way)
-        row['frames'] = int(env.snapshot().total_frames) - begun
         where, point, spot = 'clear', moment, at(ram)
-        if corridor:            # the same script again, up to a drawn decision before the push
+        try:
+            push_west(way)
+            row['frames'] = int(env.snapshot().total_frames) - begun
+        except Off as why:      # a Bubble in the way: a start all the same
+            row['script'] = str(why)
+        if corridor and 'frames' in row:        # the same script again, up to a drawn decision before the push
             env.load(saved)
             before = []
             for _, text in way.rows:
@@ -399,8 +444,8 @@ def _push(task: tuple) -> dict:
             if before:
                 where, (point, spot) = 'way', random.Random(f'{draw}:{seed}').choice(before)
         write_start(Path(out) / PUSH_FAMILY, f'{ROUTE}_{PUSH_DOOR}_0~phase-push-{where}-{seed}v{index}', PUSH_DOOR, 'push', point,
-                    entry, {'replay': path.name, 'seed': seed, 'visit': index, 'decision': k, 'where': where, 'link': spot,
-                            'trips': trips},
+                    entry, {'timing': replay.meta.get('timing', 'V1'), 'replay': path.name, 'seed': seed, 'visit': index,
+                            'decision': k, 'where': where, 'link': spot, 'trips': trips, 'script': row.get('script', 'out')},
                     f'9x10 after its last kill, the block unpushed (scripts/taught_ways.py push): game {seed}, its arrival '
                     f'reset exactly and its {k} recorded decisions replayed, the RAM checked before each'
                     + (', then scripted moves toward the corridor' if where == 'way' else ''))
@@ -423,13 +468,13 @@ def push(args) -> int:
             work += [(files.replay(seed), seed, a['record']['index']) for a in run_arrivals(run['rooms'])[0]
                      if a['step'] == PUSH_STEP and a['room'] == PUSH_ROOM and a['record']['outcome'] == 'exit-correct']
     random.Random(args.seed).shuffle(work)
-    # Five games in six give a start with W the shorter side (Ox1e: 240 of 277 cleared); the rest is what fails.
-    work = work[:int(args.starts * 1.35)]
+    part, parts = (int(x) for x in args.part.split('/'))
+    work = work[:int(args.starts * GAMES_A_START)][part::parts]
     done = pooled(_push, [(*w, args.out, args.seed, i % 3 == 2) for i, w in enumerate(work)], args.jobs, 'games')
     written = [r for r in done if 'written' in r]
-    frames = [r['frames'] for r in written]
+    frames = [r['frames'] for r in written if 'frames' in r]
     return report(args.out, 'push.json', {
-        'games': len(work), 'written': len(written), 'where': dict(collections.Counter(r['where'] for r in written)),
+        'games': len(work), 'written': len(written), 'where': dict(collections.Counter(r['where'] for r in written)), 'pushed_by_script': len(frames),
         'mean_frames': sum(frames) / max(1, len(frames))}, done)
 
 
@@ -454,23 +499,26 @@ def _push_demo(task: tuple) -> dict:
             env, obs = V.reset_visit(row, ROUTE, link, True, replay['timing'])
         way = Way(env, obs)
         for action in actions:
-            if cleared(env.state.ram) and not wanted_drop(env):
+            if (cleared(env.state.ram) and not wanted_drop(env)) or (env.state.ram[ALL_DEAD] and moved(env.state.ram)):
                 break
-            if env.state.ram[ALL_DEAD] and env.state.ram[BLOCK_STATE]:
-                raise Off('pushed while a drop still lay')
             way.play(D.text_of(tuple(int(a) for a in action)))
             if way.ended:
                 raise Off('over before a scripted push')
-        trips = Block(env.state.ram).trips()
-        if not trips:
-            raise Off('no way to the block')
-        out['side'] = min(trips, key=trips.get)
-        if out['side'] != 'W':
-            raise Off('W is not the shorter trip')
-        kill, begun = len(way.rows), int(env.snapshot().total_frames)
-        push_west(way)
-        return {**out, 'rows': way.rows, 'fight': kill, 'push_frames': int(env.snapshot().total_frames) - begun,
-                'frames': int(env.snapshot().total_frames)}
+        fight = list(way.rows)
+        trips = {} if moved(env.state.ram) else Block(env.state.ram).trips()
+        if trips and min(trips, key=trips.get) != 'W':
+            for action in actions[len(fight):]:             # deep in the C: his own push E is the shorter trip
+                way.play(D.text_of(tuple(int(a) for a in action)))
+            return {**out, 'rows': way.rows, 'kept': 'whole, E the shorter side'}
+        begun = int(env.snapshot().total_frames)
+        try:
+            if not trips:
+                raise Off('pushed already')
+            push_west(way)
+        except Off:
+            return {**out, 'rows': fight, 'kept': 'the fight alone'}
+        return {**out, 'rows': way.rows, 'kept': 'the fight and the scripted push',
+                'push_frames': int(env.snapshot().total_frames) - begun}
     except (Off, V.Dropped) as why:
         return {**out, 'dropped': str(why)}
 
@@ -511,6 +559,7 @@ def demos(args) -> int:
     frames = [r['push_frames'] for r in done if 'push_frames' in r]
     return report(args.out, 'taught-ways.json', {
         'corpus': str(folder / D.CORPUS), 'visits': len(tasks), 'kept': len(ways), 'rows': total,
+        'kept_as': dict(collections.Counter(r['kept'] for r in done if 'kept' in r)),
         'mean_push_frames': sum(frames) / max(1, len(frames)), 'wrap': {k: wrapped[k] for k in ('visits', 'rows', 'mean_frames')}},
         done)
 
@@ -521,7 +570,8 @@ def main(argv=None) -> int:
     wraps, pushes, corpus = (commands.add_parser(name) for name in ('wrap', 'push', 'demos'))
     wraps.add_argument('harvest', type=Path)
     pushes.add_argument('sets', nargs='+', type=Path, metavar='SET.jsonl')
-    pushes.add_argument('--starts', type=int, default=600)
+    pushes.add_argument('--starts', type=int, default=400)
+    pushes.add_argument('--part', default='0/1', metavar='I/K', help="every K-th of the games from the I-th, a folder a part")
     corpus.add_argument('--work', required=True)
     corpus.add_argument('--name', required=True)
     corpus.add_argument('--wrap', required=True, type=Path)

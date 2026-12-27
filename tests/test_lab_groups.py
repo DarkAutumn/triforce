@@ -170,9 +170,9 @@ def test_7x1b_is_a_room_teacher_and_goriya_trains_without_it(monkeypatch):
     assert not any(slot.startswith('patra') for slot in store.group_slots('others'))
 
 
-# 2.0.6.0's stage-1 harvest (`--data harvested=261219-gen7h`), in the machine's store: the session's store links only
+# 2.1.0.0's stage-1 harvest (`--data harvested=261226-gen8h2`), in the machine's store: the session's store links only
 # the current and pinned snapshots.
-GENERATION_HARVEST = Path.home() / 'triforce-shared' / 'data' / 'harvested' / '261219-gen7h'
+GENERATION_HARVEST = Path.home() / 'triforce-shared' / 'data' / 'harvested' / '261226-gen8h2'
 
 
 @pytest.mark.skipif(not (GENERATION_HARVEST / 'darknut').is_dir(), reason=f'no {GENERATION_HARVEST}')

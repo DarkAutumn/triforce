@@ -13,4 +13,9 @@
 # ow-zora's dock starts (784 phase tracks, kind `dock`: 392 at each dock, scripts/dock_starts.py on harvested
 # 261219-gen7h), which its launch needs (`inputs.dock_gaps`).
 # Dropped when the store's current trajectories snapshot is this one or a later one with the same layout.
-trajectories: 261219-gen15d
+# 2.1.0.0 (Lessons, Dec 26), all from 2.0.6.1's games on the training seeds: 261226-gen16 is gen15d with the tracks explored
+# again from the walk on the second timing (189 of 219; the others found no win or lost more hearts and kept the old way),
+# the rules' and fighters' tracks as they were, the dock, flush and 6x39 starts from the new arrivals, and the `wrap` (0x31)
+# and `push` (9x10) starts of scripts/taught_ways.py. The harvest and the demonstrations are named at the launch
+# (specialists/d3first/_generation.yaml's data line): a pin would hand d3first's arrivals to the bare tasks too.
+trajectories: 261226-gen16
