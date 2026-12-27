@@ -126,7 +126,7 @@ def identity(route: str, states_dir=None) -> dict:
             'entry_states_sha256': walk_identity(route, states_dir), 'tfzstate': _native.STATE_VERSION}
 
 
-IDENTITY_WORDS = {'route_steps_sha256': "the route's steps", 'entry_states_sha256': "the route's walk (entry_states.json)",
+IDENTITY_WORDS = {'route_steps_sha256': "the route's steps", 'entry_states_sha256': 'the walk (entry_states.json)',
                   'tfzstate': 'the state file format'}
 
 
