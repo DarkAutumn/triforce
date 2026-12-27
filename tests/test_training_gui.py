@@ -1260,17 +1260,17 @@ def test_a_jobs_card_draws_its_progress_with_widgets_in_the_window_and_the_web_v
                      estimate=600.0)
     keys = [gui.job_key({'id': job}) for job in (build, counter, chain, overrun, waiting, done)]
     head = {
-        chain: ['Agent: Dark39b   Task: r40   Sub-task: d3-route', 'Evaluates r40 on the d3 route.',
+        chain: [f'#{chain}   Agent: Dark39b   Task: r40   Sub-task: d3-route', 'Evaluates r40 on the d3 route.',
                 'RUNNING regular-1  priority 2  12m of ~40m'],
-        counter: ['Agent: r40   Task: queue   Sub-task: counter', 'Checks the GUI lists the queue.',
+        counter: [f'#{counter}   Agent: r40   Task: queue   Sub-task: counter', 'Checks the GUI lists the queue.',
                   'RUNNING regular-2  priority 2  6.6 GB  2m of ~5m'],
-        overrun: ['Agent: r40   Task: queue   Sub-task: overrun', 'Checks the GUI lists the queue.',
+        overrun: [f'#{overrun}   Agent: r40   Task: queue   Sub-task: overrun', 'Checks the GUI lists the queue.',
                   'RUNNING regular-1  priority 2  1h06m of ~20m  OVERRUN'],
-        waiting: ['Agent: r40   Task: queue   Sub-task: waiting', 'Checks the GUI lists the queue.',
+        waiting: [f'#{waiting}   Agent: r40   Task: queue   Sub-task: waiting', 'Checks the GUI lists the queue.',
                   'queued #1  priority 2  ~40m  waited 12m'],
-        build: ['Agent: r40   Task: queue   Sub-task: build', 'Checks the GUI lists the queue.',
+        build: [f'#{build}   Agent: r40   Task: queue   Sub-task: build', 'Checks the GUI lists the queue.',
                 'RUNNING fast-1  priority 1  30s'],
-        done: ['Agent: r40   Task: queue   Sub-task: done', 'Checks the GUI lists the queue.',
+        done: [f'#{done}   Agent: r40   Task: queue   Sub-task: done', 'Checks the GUI lists the queue.',
                'completed exit 0 after 10m of ~10m']}
     foot = {chain: ['run chain  r40-queue  python -m triforce eval-chain --runs 250'],
             counter: ['run train  r40-queue  python scripts/train_round.py'],
@@ -1352,7 +1352,7 @@ def test_the_line_over_the_list_and_every_waiting_card_say_what_holds_them(qapp,
     assert views[big]['state'] == 'queued #1  priority 2  12.0 GB  ~10m  waited 2m  waits: memory'
     assert views[big]['note'] == why
     assert views[after]['state'] == f'queued  priority 2  ~10m  waited 2m  waits: after #{first}'
-    assert views[after]['note'] == f'waits for #{first} (running) to end (--after)'
+    assert views[after]['note'] == f'waits for #{first} r40-queue-t1 (running) to end (--after)'
     path = gui.jobline.config_path(queue.directory)
     path.write_text('regular-slots: 4\n', encoding='utf-8')
     (tmp_path / 'logs').mkdir()
@@ -1407,7 +1407,7 @@ def test_a_job_with_a_plan_is_one_box_over_its_runs(qapp, tmp_path, monkeypatch,
         assert window.views == [view] and view.model.dir.resolve() == plan.directory.resolve()
         assert len(view.rows) == 2 and view.model.statuses() == ['training', 'pending']
         box = one_box(view)
-        assert box['headline'] == 'Agent: r40   Task: queue   Sub-task: round'
+        assert box['headline'].endswith('   Agent: r40   Task: queue   Sub-task: round')
         assert 'r40-queue-round' not in str(box) and 'r40-round' not in box['headline']    # no combined name
         assert box['pills'][:2] == [('RUNNING', gui.C.warn), ('round', gui.C.muted)]       # overrun: warning colour
         assert box['pills'][2][1] == gui.C.faint and box['description'] == 'Checks the GUI lists the queue.'
@@ -1728,7 +1728,7 @@ def test_every_entry_point_is_listed_with_its_progress(qapp, queue, monkeypatch,
         window = gui.Window(root)
         try:
             view, = window.views
-            headline = f'Agent: r40   Task: queue   Sub-task: {subtask}'
+            headline = f'#{job}   Agent: r40   Task: queue   Sub-task: {subtask}'
             command = f"{verb if verb == kind else f'{verb} {kind}'}  r40-queue  {entry}"
             assert view.key == gui.job_key({'id': job})
             assert (view.model is not None) is (plan is not None) and view.header.isHidden() is (plan is None)
@@ -2194,7 +2194,7 @@ def test_each_running_jobs_cpu_and_load_sit_at_its_cards_top_right_and_give_way_
         assert card.shown['load'] == {'variants': variants, 'tip': gui.LOAD_TIP}
         assert card.head.aside == variants and card.toolTip() == gui.LOAD_TIP
         assert all(meaning in gui.LOAD_TIP for meaning in gui.LOAD_MEANINGS)
-        head = ['Agent: r40   Task: queue   Sub-task: busy', 'Checks the GUI lists the queue.']
+        head = [f'#{busy}   Agent: r40   Task: queue   Sub-task: busy', 'Checks the GUI lists the queue.']
         assert texts(card.head.lines)[:2] == head and card.height() == plain_card    # no taller for it
         # Narrower and narrower: the waiting share goes first, then the load, the CPU's share, then all of it; the
         # headline is never cut for it.

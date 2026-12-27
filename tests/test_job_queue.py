@@ -712,11 +712,11 @@ def test_after_waits_for_its_job_then_runs_and_after_ok_skips_it_when_its_job_di
     why."""
     first = queue.run('first', *sleeper())
     wait_until(lambda: queue.status('first') == 'running', 60, "first running")
-    first_id = queue.row('first')['id']
+    first_id, first_name = queue.row('first')['id'], queue.row('first')['name']
     later = queue.run('later', *sleeper(0), timeout='5m', extra=('--after', str(first_id)))
     strict = queue.run('strict', *sleeper(0), timeout='5m', extra=('--after', f'#{first_id}', '--after-ok'))
-    wait_until(lambda: f'waits for #{first_id} (running) to end (--after)' in later.out.read_text()
-               and f'waits for #{first_id} (running) to end (--after-ok)' in strict.out.read_text(), 60, "both wait")
+    wait_until(lambda: f'waits for #{first_id} {first_name} (running) to end (--after)' in later.out.read_text()
+               and f'waits for #{first_id} {first_name} (running) to end (--after-ok)' in strict.out.read_text(), 60, "both wait")
     assert queue.status('later') == queue.status('strict') == 'queued'
     listing = subprocess.run([PYTHON, '-c', WRAPPER, 'list'], capture_output=True, text=True,
                              env=environment(queue.folder), cwd=ROOT, check=True).stdout
