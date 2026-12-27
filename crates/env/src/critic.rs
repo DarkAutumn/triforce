@@ -976,7 +976,7 @@ impl GameplayCritic {
     /// the 16th, the observation's `fairy_next`): one of two or more kills in the step, or a monster that never drops
     /// ([`zelda::drops::no_drop_type`]) while one that can drop it is left (the FIGHT's targets' own test: a room of
     /// them alone has no better 16th). At 16 with a monster that can drop the fairy still in its sparkle: any kill (it
-    /// makes the count 17 before the drop is decided). In a step counted by damage the kills are the game's own count
+    /// makes the count 17 before the drop is decided). In a swing with the wand, or a step counted by damage, the kills are the game's own count
     /// ([`GameplayCritic::kills_counted`]), which one monster can move by 2: from 14 that is the 16th kill, from 15 it
     /// passes it.
     fn throws_fairy(&self, c: &Critique, slot: u8, id: Option<u8>) -> bool {
@@ -985,7 +985,8 @@ impl GameplayCritic {
         if !c.change.enemies_hit.iter().any(|hit| hit.0 == slot && kills(hit)) {
             return false;
         }
-        if c.change.count.is_some() {
+        // Blade and rod can kill one monster twice, whatever pays the hit.
+        if c.change.count.is_some() || c.change.wand.is_some() {
             let streak = prev.kill_streak();
             return match streak {
                 ..=15 => streak + self.kills_counted(c) >= 17 || (streak == 15 && Self::spares_for_fairy(prev, id)),

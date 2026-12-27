@@ -22,8 +22,9 @@ every family its steps name, and this writes them all, each:
   base task's, drawn from the route's own table and harvest. The doors of the plain way, which no clip game enters, are
   declared by the table (``provenance.mapping.unfitted``). ``inputs.check_route_tables`` refuses a training of a task
   whose route has no arrival table. ``HARVESTED``'s families, whose base task draws no harvested arrivals, draw them here;
-- ``curriculum.untracked``: the doors no track was searched for (``UNTRACKED``, with the reason);
-- the heart price is the base task's (and that of ``HEART_PRICED``'s families), from the route's own table (``triforce/heart_value.<namespace>.json``: flat, 0.6 a
+- ``curriculum.untracked``: the doors trained without a track (``UNTRACKED``, with the reason); ``curriculum.enabled`` where only
+  this route needs tracks (``CURRICULUM``), and ``curriculum.stuck`` where a stage of its tracks was refused (``STUCK``);
+- the heart price is the base task's (and that of ``HEART_PRICED``'s families), from the route's own table (``triforce/heart_value.<namespace>.json``: flat, 1.0 a
   heart everywhere, until the route's own network has games to fit it from).
 
 Run it after any change to the route's steps or own rooms; ``--check`` writes nothing and exits 1 if a file would
@@ -59,7 +60,14 @@ UNTRACKED: Dict[str, Dict[str, str]] = {
         'ganon', 'gibdo', 'lanmola', 'like-like', 'moldorm', 'ow-boulder', 'ow-ghini', 'ow-lynel', 'ow-start', 'pols-voice',
         'trap-room', 'vire', 'wallmaster', 'zol')},
     'boss-gohma': {'6_1cs': PASSED},
+    'ow-tektite': dict.fromkeys(('0_0cc', '0_0ccave', '0_0ce', '0_0ds', '0_2cc', '0_2ccave', '0_2ce', '0_74c', '0_74e', '0_74r',
+                                 '0_76e', '0_79c', '0_7aw'), "a walk or a single clip from the door, as in d3first's task"),
     'goriya': dict.fromkeys(('1_23s', '1_23w', '1_44w', '2_1es', '2_5es'), PASSED)}
+# The families whose curriculum is off in the base task and on here, and why.
+CURRICULUM = {'ow-tektite': "on for 0x1e, which any% leaves another way: 3% of the relay's games left it E from N"}
+# The families with tracks some stage of which the probe refused (docs/preflight/tracks-hundred.md): a track whose stage is won too
+# seldom is given up, the rule of experiments/r44/stuck.
+STUCK, STUCK_RULE = ('ow-leever', 'ow-moblin', 'ow-peahat', 'ow-tektite', 'ow-zora'), '{episodes: 300, success: 0.05}'
 # The families whose base task draws no harvested arrivals though the route has its own, and the share they get here (the
 # generation's).
 HARVESTED = {'wallmaster': 0.5}
@@ -179,8 +187,13 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
         lines += ["reward:", f"  # {HEART_PRICED[family]}.",
                   "  heart_value: {" + ', '.join(f"{key}: {str(value).lower()}" for key, value in price.items()) + "}"]
     curriculum = theirs.get('curriculum') or {}
-    if curriculum.get('phase_starts') or family in UNTRACKED:
+    if curriculum.get('phase_starts') or family in UNTRACKED or family in CURRICULUM or family in STUCK:
         lines.append("curriculum:")
+    if family in CURRICULUM:
+        lines += [f"  # {CURRICULUM[family]}.", "  enabled: true"]
+    if family in STUCK:
+        lines += ["  # A track whose stage he wins under 5% of the time is given up: the probe refused stages of this route's.",
+                  f"  stuck: {STUCK_RULE}"]
     if curriculum.get('phase_starts'):
         lines += [f"  # {base}'s phase starts are moments of its own doors and games; its teacher, which this route's goes on from,",
                   "  # has practised them.", "  phase_starts: 0"]

@@ -404,9 +404,10 @@ def test_the_generations_hitnet_builds_at_768_and_runs_a_forward_pass():
 
 def test_every_step_of_the_hundred_route_has_one_teacher_of_its_own():
     """`groups.hundred.yaml`: `--group` finds a route's own teachers by their name's start, each is any%'s teacher of the same
-    name (the run it goes on from knows its rooms), and every step a clip game plays is one teacher's: the room's where a room has its own."""
+    name (the run it goes on from knows its rooms) but 0x1e's, a room taken out of the overworld's, and every step a clip game plays is one teacher's: the room's where a room has its own."""
     own = groups.load(groups.GROUPS_FILE.with_name('groups.hundred.yaml'))
     assert groups.get('goriya').route == 'd3first' and groups.get('hundred-goriya').route == 'hundred'
+    assert own['hundred-overworld'].rooms_elsewhere == own.pop('hundred-ow-tektite-ox1e').members == ('ow-tektite@hundred[ox1e]',)
     assert {name: {m.replace('@hundred', '@d3first') for m in g.members} for name, g in own.items()} \
         == {f'hundred-{name}': set(g.members) for name, g in groups.load().items()}
     holder = {member: name for name, group in own.items() for member in group.members}

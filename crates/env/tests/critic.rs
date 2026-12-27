@@ -3109,6 +3109,27 @@ fn heart_terms(rewards: &StepRewards) -> f64 {
     rewards.terms().filter(|(name, _)| name.ends_with("-heart-value")).map(|(_, v)| v).sum()
 }
 
+/// `hundred`'s own table (the lead, Dec 27: a line, the same at every step until it has games to fit): at the priced tasks' rule a
+/// heart lost costs 1.0, one won back pays 1.0, and a room left with more hearts pays more.
+#[test]
+fn heart_value_of_hundred_is_a_line_hearts_won_back_and_carried_out_count() {
+    let mut config = floored(0.6);
+    config.reward.heart_value.exit = true;
+    let data = common::game_data();
+    let values = data.heart_values_for(&config, "hundred").expect("heart_value.hundred.json prices hundred");
+    let (room, next) = (&values.steps[255], &values.steps[256]);
+    assert_eq!((room.room.as_str(), room.entry.as_str(), next.room.as_str()), ("8:0x1e", "S", "8:0x1f"));
+    let heart = HeartContext { values: Some(values), step: Some(255), next: Some(256), clips: true };
+    let mut moved = step(&hearts_of_14(5.0), &hearts_of_14(3.5), "MOVE E 8");
+    (moved.health_lost, moved.observed.health_lost) = (1.5, 1.5);
+    assert!(approx(heart_terms(&score(&config, &moved, &heart).rewards), -1.5));
+    let mut healed = step(&hearts_of_14(3.5), &hearts_of_14(4.5), "MOVE E 8");
+    (healed.health_gained, healed.observed.health_gained) = (1.0, 1.0);
+    assert!(approx(heart_terms(&score(&config, &healed, &heart).rewards), 1.0));
+    let left = |h: f64| heart.exit_fraction(h).unwrap();
+    assert!(approx(20.0 * (left(14.0) - left(3.0)), 11.0));
+}
+
 /// Every half heart of 14 but none: the hearts a hit can leave Link alive at.
 fn grid() -> impl Iterator<Item = f64> + Clone {
     (1..=28).map(|i| f64::from(i) * 0.5)
@@ -3543,6 +3564,11 @@ fn keep_fairy_withholds_the_kills_that_throw_it_away() {
     assert!(paid(&mut keep(), &at15, &[(3, 0)]), "a hit that doesn't kill");
     assert!(paid(&mut keep(), &room.with(Var::KillStreak, 14), &[(3, 1)]), "not the 16th");
     assert!(paid(&mut critic(), &at15, &[(3, 1)]), "switch off");
+    // Blade and rod on one frame: one Stalfos, two kills in the game's count, and the 16th is passed.
+    let mut twice = hits(step(&at15, &room.with(Var::KillStreak, 17), "SWORD N"), &[(4, 1)]);
+    assert!(names(&critique(&mut keep(), &twice)).contains(&"reward-hit"), "the sword alone");
+    twice.wand = Some(zelda::wand::WandSwing { direction: zelda::Direction::N, sword: true, split: false });
+    assert!(!names(&critique(&mut keep(), &twice)).contains(&"reward-hit"), "with the wand it counts twice");
     let mut pickup = step(&room, &room, "MOVE N 8");
     pickup.observed.items_gained = vec![zelda::enums::item::FAIRY];
     assert!(approx(value(&critique(&mut keep(), &pickup), "reward-gained-fairy"), REWARD_SMALL));

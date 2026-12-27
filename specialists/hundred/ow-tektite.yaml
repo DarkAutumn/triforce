@@ -13,3 +13,11 @@ items: {wand: true}
 arrivals_from: relay-2.0.6.1
 # This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).
 ram_randomization: {bombs_to_bag: true}
+curriculum:
+  # on for 0x1e, which any% leaves another way: 3% of the relay's games left it E from N.
+  enabled: true
+  # A track whose stage he wins under 5% of the time is given up: the probe refused stages of this route's.
+  stuck: {episodes: 300, success: 0.05}
+  # No track, so trained from the door alone: 0_0cc, 0_0ccave, 0_0ce, 0_0ds, 0_2cc, 0_2ccave, 0_2ce, 0_74c, 0_74e,
+  # 0_74r, 0_76e, 0_79c, 0_7aw: a walk or a single clip from the door, as in d3first's task.
+  untracked: ['hundred_0_0cc_[0-9]', 'hundred_0_0ccave_[0-9]', 'hundred_0_0ce_[0-9]', 'hundred_0_0ds_[0-9]', 'hundred_0_2cc_[0-9]', 'hundred_0_2ccave_[0-9]', 'hundred_0_2ce_[0-9]', 'hundred_0_74c_[0-9]', 'hundred_0_74e_[0-9]', 'hundred_0_74r_[0-9]', 'hundred_0_76e_[0-9]', 'hundred_0_79c_[0-9]', 'hundred_0_7aw_[0-9]']

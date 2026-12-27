@@ -615,7 +615,7 @@ def test_no_other_routes_data_changes_an_any_percent_task():
     another route's rooms and states live in that route's own tasks. `hundred`'s are `specialists/hundred/`, one
     for every family its steps name and no other file, each what `triforce.route_tasks` writes: `d3first`'s task of
     the family on the route's own states, with the rooms the route's map tags (its own among them, each with a
-    start-state glob), the relay's arrivals, the heart price off, the magic wand on with the pay it needs
+    start-state glob), the relay's arrivals (for `HARVESTED`'s families too), the heart price off, the magic wand on with the pay it needs
     (docs/wand-action.md) and the candle in the families whose trees it burns; nothing else differs. So a chain of the
     route plays every family with the switches a `d3first` chain does, but for the heart price it has no table for, the
     wand with its pay and those candles."""
@@ -641,10 +641,12 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
         assert {'state_routes', 'arrivals_from'} <= differing and ('reward' in differing) == (family in route_tasks.HEART_PRICED), family
         assert differing <= {'state_routes', 'arrivals_from', 'ram_randomization', 'reward', 'rooms', 'start_states',
-                             'items', 'curriculum'}, (family, differing)
+                             'items', 'curriculum', 'harvested_fraction'}, (family, differing)
+        assert own['harvested_fraction'] == route_tasks.HARVESTED.get(family, theirs['harvested_fraction']) > 0, family
         # Phase starts are moments of d3first's own doors and games; a door without a track is declared.
         assert not own['curriculum'].get('phase_starts') and not own['curriculum'].get('phase_kinds'), family
-        kept = {'phase_starts', 'phase_kinds', 'untracked'}
+        kept = {'phase_starts', 'phase_kinds', 'untracked'} | ({'stuck'} if family in route_tasks.STUCK else set()) \
+            | ({'enabled'} if family in route_tasks.CURRICULUM else set())
         assert {k: v for k, v in own['curriculum'].items() if k not in kept} \
             == {k: v for k, v in theirs['curriculum'].items() if k not in kept}, family
         assert route_tasks.UNTRACKED.get(family) or own['curriculum'].get('untracked') == theirs['curriculum'].get('untracked')
@@ -654,7 +656,6 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         # The draws are d3first's, from the relay's arrivals (the route's own table and harvest).
         assert own['arrivals_from'] == route_tasks.ARRIVALS, family
         assert own['ram_randomization'] == {**theirs['ram_randomization'], 'bombs_to_bag': True}, family
-        assert own['harvested_fraction'] == theirs['harvested_fraction'], family
         assert (own['ram_randomization']['chain_hp'], own['ram_randomization']['chain_bombs']) == (0.5, 0.8), family
         # The reward is d3first's, the settled pay with the wand in hand too (trial T7), but for the families whose
         # hearts this route prices, by d3first's one rule (the route's table is flat).

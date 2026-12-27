@@ -1,6 +1,6 @@
 # The 100% route's own teachers (docs/lab.md "Groups of families"): any%'s nineteen (groups.yaml), each continued once from
-# its settled run (`lab.train --load`). The owner, Dec 25: once this route holds something any% never does, every later room is its
-# own teachers'; and an any% network, which doesn't know the wand, can't play a task of this route. A teacher's name is any%'s
+# its settled run (`lab.train --load`), and one room more: 0x1e. The owner, Dec 25: once this route holds something any% never does, every later room is its
+# own teachers'; and an any% network, which doesn't know the wand, can't play a task of this route. A continued teacher's name is any%'s
 # with the route's before it, so that `--group` finds this file. Members and keys as in groups.yaml.
 route: hundred
 # As any%'s, with the wand's inputs and head (docs/wand-action.md 4): `--load` widens the any% teacher to it.
@@ -15,11 +15,15 @@ teachers:
   # rooms behind it are lost. Any% has no Blue Gohma. Two of the family's three doors are 8x1e's; the third is 6x1c.
   hundred-boss-gohma:
     members: [boss-gohma@hundred]
-  # The wrong ways out any% learned: fourteen steps of five families, most of them ow-moblin's. ow-zora twice, as any%'s.
+  # 0x1e, where 3% of the relay's games left E from N: a room of its own, from any%'s overworld teacher (the lead, Dec 27).
+  hundred-ow-tektite-ox1e:
+    members: ['ow-tektite@hundred[ox1e]']
+  # The wrong ways out any% learned. The three families at twice a share hold them all but 0x1e: 0x2d, 0x3e and 0x55 are ow-zora's,
+  # 0x48 and 0x7b ow-leever's, 0x4d, 0x62, 0x6c and 0x6d ow-moblin's.
   hundred-overworld:
     members: [ow-start@hundred, ow-tektite@hundred, ow-leever@hundred, ow-moblin@hundred, ow-octorok@hundred,
       ow-zora@hundred, ow-peahat@hundred, ow-lynel@hundred, ow-ghini@hundred, ow-boulder@hundred]
-    shares: {ow-moblin@hundred: 2.0, ow-zora@hundred: 2.0}
+    shares: {ow-zora@hundred: 2.0, ow-leever@hundred: 2.0, ow-moblin@hundred: 2.0}
   # Dungeon 8's Darknuts (8x3e both ways, 8x5e, 8x7c, 8x3f), with the magic sword and the rod; 8x1f and 8x7c are crossings by the
   # block clip. Judged first at 8x1f from W: 206 of 544 of the relay's games were lost there, in with 4.8 hearts, 2.4 of them spent.
   hundred-darknut:

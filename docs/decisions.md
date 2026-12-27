@@ -5496,5 +5496,6 @@ hand, 300 rounds on from 2.0.6.0's Goriya teacher, hearts at the flat price, two
 - The settled arm swings the wand where it pays, six times a visit at 7x49. So a task may offer the wand on the settled pay; the damage pay stays in the
   code, off everywhere.
 - Two seeds, Goriyas only: Darknuts and Wizzrobes were not tried.
-- **Hearts on `hundred`:** 0.6 each, flat (`heart_value.hundred.json`), until its own network has games to fit a table from; for the Gohmas too, whose any%
+- **Hearts on `hundred`:** 1.0 each, lost, gained or carried out (`heart_value.hundred.json`; the lead, Dec 27, after a review: the first table charged a hit 0.6 and
+  paid nothing for a heart won back or carried out), until its own network has games to fit a table from; for the Gohmas too, whose any%
   task prices none: 8x1e costs 3.5 hearts, for want of which the rooms behind it are lost. Watched at 100 and 300 rounds: that he still shoots.

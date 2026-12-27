@@ -59,9 +59,10 @@ the new route's chains before a family that prices hearts trains there (``docs/t
     python -m triforce.heart_value --flat --why TEXT [--route ROUTE] [--out FILE]
 
 A route no network of its own has played yet has no games to fit (the 100% route, Dec 26: another network's survival
-would misprice its rooms). ``--flat`` writes a table on which every heart is worth the same at every step: the
-potential pays nothing for a hit Link lives through, so ``min_per_heart`` is its whole price, and V at no hearts is
-``FLAT_LAST`` lower, so the killing blow costs the cap at ``potential`` 20, as a fitted table's does.
+would misprice its rooms). ``--flat`` writes a table on which every heart is worth the same at every step: V rises on a
+straight line, ``FLAT_HEART`` a heart, so at ``potential`` 20 a heart lost costs 1.0, one gained pays 1.0, and the hearts he
+leaves with count in the exit's share; V at no hearts is ``FLAT_LAST`` lower still, so the killing blow costs the cap, as a
+fitted table's does. (Until Dec 27 V was 1 at any hearts above none: a heal and the hearts carried out paid nothing.)
 
     python -m triforce.heart_value --unfit-from STEP --why TEXT [--route ROUTE] [--out FILE]
 
@@ -339,13 +340,15 @@ def realign_table(table: dict, old: List[dict], new: List[dict], revision: str) 
     return out
 
 
-# What the last heart is worth on a flat table, and the containers its curves go up to (the game's most).
-FLAT_LAST, FLAT_HEARTS = 0.05, 16
+# On a flat table: what a heart is worth (1.0 at potential 20; the fitted any% table's average is 0.92), what the last half heart is
+# worth beyond its part of the line, and the containers its curves go up to (the game's most).
+FLAT_HEART, FLAT_LAST, FLAT_HEARTS = 0.05, 0.05, 16
 
 
 def flat_table(steps: List[dict], route: str, why: str) -> dict:
     """A table of ``route`` that prices every heart alike (the module doc); ``why``: kept in the table."""
-    curve = {'max_hearts': FLAT_HEARTS, 'visits': 0, 'values': [1 - FLAT_LAST] + [1.0] * (2 * FLAT_HEARTS)}
+    line = [round(1 - FLAT_HEART * (FLAT_HEARTS - half / 2), 4) for half in range(2 * FLAT_HEARTS + 1)]
+    curve = {'max_hearts': FLAT_HEARTS, 'visits': 0, 'values': [round(line[0] - FLAT_LAST, 4)] + line[1:]}
     return {'route': route, 'flat': why, 'sources': [], 'steps': [
         {'step': k, 'room': room_key(s), 'entry': s['entry'], 'exit': s['exit'], 'visit': s['visit'], 'way': s['way'],
          'specialist': s['specialist'], **{way: dict(curve) if _on_way(s, way) else None for way in WAYS}}

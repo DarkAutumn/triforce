@@ -14,6 +14,8 @@ arrivals_from: relay-2.0.6.1
 # This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).
 ram_randomization: {bombs_to_bag: true}
 curriculum:
+  # A track whose stage he wins under 5% of the time is given up: the probe refused stages of this route's.
+  stuck: {episodes: 300, success: 0.05}
   # d3first's phase starts are moments of its own doors and games; its teacher, which this route's goes on from,
   # has practised them.
   phase_starts: 0

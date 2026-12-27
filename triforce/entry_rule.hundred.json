@@ -2,7 +2,7 @@
 "route":"hundred",
 "planned_share":0.5,
 "planned_share_why":"the owner, Nov 25: \"I don't want you to train on the planned layout exclusively at all [...] I want all valid starting positions something we train on\"; the route's own layout weighted more strongly, one half (the lead)",
-"source":"scripts/experiments/r43_seeds.py reach + harvested over the arrivals of 261226-relay2061-hundred",
+"source":"scripts/experiments/r43_seeds.py reach + harvested over the arrivals of 261227-relay2061-hundred",
 "doors":[
 {
 "level":0,
