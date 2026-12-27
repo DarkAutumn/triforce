@@ -1,6 +1,6 @@
 # Training starts against chain arrivals
 
-`scripts/training_starts.py report --train 2.1.0.0=tree:. --arrivals 2.0.6.1=/home/leculver/zelda/research/lessons/v210/set/route-po.jsonl,/home/leculver/zelda/research/lessons/v210/set/route-po-fresh.jsonl`
+`scripts/training_starts.py report --train 2.1.0.0=tree:. --arrivals 2.0.6.1=/home/leculver/zelda/research/lessons/v210/set/route-po.jsonl,/home/leculver/zelda/research/lessons/v210/set/route-po-fresh.jsonl --data harvested=261226-gen8h2 --data demos=261226-gen17`
 
 - arrivals `2.0.6.1`: 2 chain files, 758535 arrivals at 266 doors; left out: 173 another room or side than most runs entered at its recorded step, 462 entered by no route exit (the visit before ended otherwise: a wrong exit, a retreat), 124 no route step recorded
 
@@ -23,47 +23,47 @@ None.
 **Notes**
 
 - boss-aquamentus@d3first: draws `room_low_hearts: {"(7, 0x2a)": {"share": 0.2, "hearts": [0.5, 1.0], "bombs": 0}}`, the generation `null`; reason: Stage78 (Dec 5): the owner's rule (Dec 4) "low-heart starts only if it hides"; gen3-boss-aquamentus/s1 hid at Boss71's probe (7x2a at 1 heart, no bomb: 95 of 100 stalled to max-steps, 0 won; ~/zelda/2.0.3.0-one-heart.md). The generation's draws put Link there in about 1% of the seed resets into 7x2a: the `hp` draw's floor is 1.5 of its 9 hearts, and 19 of the fitted table's 1397 arrivals at 7_2aw (2.0.3.0's whole games, 2.0.4.0's refit; 56 of 695 in 2.0.2.0's) hold 1 heart or less and no bomb, drawn by half the resets. A fifth of the seed resets into 7x2a now hold 0.5-1 heart and no bomb; 1x35 is unchanged.
-- boss-aquamentus@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
+- boss-aquamentus@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
 - boss-digdogger@d3first: draws `hp: [0.15, 0.45]`, the generation `[0.15, "max"]`; reason: Teach61 (Dec 2): the half of the resets not from the chain table start hurt, 15-45% of max: Stage60's chains from D5's triforce bring Link to 7:0x1c with 2-3.5 hearts in 38 of 244 arrivals and gen2-boss-digdogger/s1-c1 passed 13 of them (gen1 34 of 38); the table draws 2-3.5 hearts in 17% of 7:0x1c's resets, this draw 42%.
-- boss-digdogger@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- boss-dodongo@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
+- boss-digdogger@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- boss-dodongo@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
 - boss-gleeok@d3first: draws `full_hp: 0.25`, the generation `0.5`; reason: Teach61 (Dec 2; M18): a quarter of the resets at full health (was a half, from 2 hearts up): Stage60's chains bring Link to 4:0x13 at 1 heart or less in 106 of 275 arrivals (D4 from its entrance), where gen2-boss-gleeok/s1-c3 (trained from 2 hearts up) passed 25 of 106.
-- boss-gleeok@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- boss-gohma@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- boss-manhandla@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- d2-rope@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- darknut@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- darknut@d3first[5x05]: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- dodongo-crossing@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- equipment-room@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
+- boss-gleeok@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- boss-gohma@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- boss-manhandla@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- d2-rope@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- darknut@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- darknut@d3first[5x05]: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- dodongo-crossing@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- equipment-room@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
 - ganon@d3first: draws `hp: [0.07, 0.6]`, the generation `[0.15, "max"]`; reason: Stage78 (M23), confirmed by 2.0.4.0's refit: 2.0.3.0 brought Link to 9:0x42 (from S) with 5.5 hearts of 14 on average, 72% at half the containers or less, 16% at 2 hearts or less (977 arrivals of its 2000 whole games). The resets that do not draw the table take 1 to 8.4 hearts of 14.
 - ganon@d3first: draws `full_hp: 0.0`, the generation `0.5`; reason: Stage78 (M23), 2.0.4.0's refit: 5 of 977 arrivals at 9:0x42 came in at full health.
-- ganon@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- gibdo@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- goriya@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
+- ganon@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- gibdo@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- goriya@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
 - goriya@d3first[7x1b]: draws `room_bombs: {"(7, 0x1b, W)": [6, 8]}`, the generation `null`; reason: 7x1b W's room teacher draws its crossing (6-8 bombs, routes.yaml treasure_below_rooms 7:0x1b below 6): 2.0.5.0's arrivals cross on 19 of 4,133 (0.46%), the generation's draw on about 4% of the teacher's episodes (the owner, Dec 20: 'Both pass through and fight for bombs').
 - goriya@d3first[7x1b]: draws `room_bombs_share: 0.25`, the generation `null`; reason: A quarter of the resets into 7x1b W hold 6-8 bombs, so about 27-30% of the room teacher's episodes cross and the rest fight on the generation's draw of the real bags (the fight is the room's hard part: hits a visit 5.7 -> 1.0 over gen7-goriya/r1).
-- goriya@d3first[7x1b]: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- lanmola@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- like-like@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- moldorm@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-boulder@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-ghini@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-leever@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-lynel@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-moblin@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-octorok@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-peahat@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-start@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-tektite@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- ow-zora@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- patra@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- pols-voice@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- stalfos-keese-gel@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- trap-room@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- vire@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- wizzrobe@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
-- zol@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h (arrivals of 2.0.6.1, 79772 states)
+- goriya@d3first[7x1b]: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- lanmola@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- like-like@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- moldorm@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-boulder@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-ghini@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-leever@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-lynel@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-moblin@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-octorok@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-peahat@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-start@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-tektite@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- ow-zora@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- patra@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- pols-voice@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- stalfos-keese-gel@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- trap-room@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- vire@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- wizzrobe@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
+- zol@d3first: 50% of resets from /home/leculver/triforce-shared/data/harvested/261226-gen8h2 (arrivals of 2.0.6.1, 79772 states)
 
 ## boss-aquamentus@d3first
 

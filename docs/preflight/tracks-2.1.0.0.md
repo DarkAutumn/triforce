@@ -18,7 +18,7 @@
 | equipment-room@d3first | 17 | 144 | 83 | 1 | 60 |
 | ganon@d3first | 7 | 60 | 51 | 0 | 9 |
 | gibdo@d3first | 8 | 53 | 32 | 0 | 21 |
-| goriya@d3first | 49 | 429 | 137 | 11 | 281 |
+| goriya@d3first | 49 | 429 | 151 | 3 | 275 |
 | lanmola@d3first | 3 | 21 | 21 | 0 | 0 |
 | like-like@d3first | 11 | 95 | 51 | 0 | 44 |
 | moldorm@d3first | 1 | 9 | 3 | 0 | 6 |
@@ -36,7 +36,7 @@
 | pols-voice@d3first | 3 | 26 | 17 | 0 | 9 |
 | stalfos-keese-gel@d3first | 0 | 0 | 0 | 0 | 0 |
 | trap-room@d3first | 7 | 56 | 47 | 0 | 9 |
-| vire@d3first | 12 | 92 | 44 | 3 | 45 |
+| vire@d3first | 12 | 92 | 49 | 0 | 43 |
 | wallmaster@d3first | 2 | 18 | 11 | 0 | 7 |
 | wizzrobe@d3first | 22 | 190 | 99 | 0 | 91 |
 | zol@d3first | 10 | 71 | 48 | 1 | 22 |
@@ -50,17 +50,6 @@
 - equipment-room@d3first `d3first_9_4fcave_0` (length 106, stride 11): point 29: exit-wrong, exit-wrong, exit-wrong
 - goriya@d3first `d3first_7_1bw_0~rule1001` (length 467, stride 47): point 326: exit-wrong, exit-wrong, exit-wrong
 - goriya@d3first `d3first_7_1bw_0~rule1006` (length 349, stride 35): point 279: exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule1030` (length 62, stride 7): point 55 (its first stage): exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule1030` (length 62, stride 7): point 48: exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule1030` (length 62, stride 7): point 41: exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule1030` (length 62, stride 7): point 34: exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule1030` (length 62, stride 7): point 27: exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule1030` (length 62, stride 7): point 13: exit-wrong, exit-wrong, exit-wrong
 - goriya@d3first `d3first_7_1bw_0~rule2500` (length 353, stride 36): point 245: exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule2600` (length 303, stride 31): point 241: exit-wrong, exit-wrong, exit-wrong
-- goriya@d3first `d3first_7_1bw_0~rule2701` (length 385, stride 39): point 307: exit-wrong, exit-wrong, exit-wrong
-- vire@d3first `d3first_6_39n_0` (length 67, stride 7): point 60 (its first stage): drops-left, drops-left, drops-left
-- vire@d3first `d3first_6_39n_0` (length 67, stride 7): point 53: drops-left, drops-left, drops-left
-- vire@d3first `d3first_6_39n_0` (length 67, stride 7): point 46: drops-left, drops-left, drops-left
 - zol@d3first `d3first_3_4bs_0` (length 161, stride 17): point 76: exit-wrong, exit-wrong, exit-wrong
 

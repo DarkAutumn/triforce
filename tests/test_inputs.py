@@ -445,13 +445,13 @@ D3FIRST_EFFECTIVE = {
     'boss-gleeok': '5eccccd1be2d634e', 'boss-gohma': '0742f74625d2967a', 'boss-manhandla': 'dd9bd5297b3a48b3',
     'd2-rope': '0d25ca4a713169f1', 'darknut': 'c979d632db2589ec', 'dodongo-crossing': '479cb544647e6fca',
     'equipment-room': 'bcedd0f362356c68', 'ganon': '02b86380d36d1849', 'gibdo': '4d058dca69f1f683',
-    'goriya': 'fc451f985956a86b', 'lanmola': '1f4be8394edd6c3e', 'like-like': 'a8b50da6e96b5e5a',
+    'goriya': '6c1c26cf8c808f2c', 'lanmola': '1f4be8394edd6c3e', 'like-like': 'a8b50da6e96b5e5a',
     'moldorm': '5f22392c41035fd2', 'ow-boulder': '663154d40a43fd22', 'ow-ghini': 'e7887c197bd5d664',
     'ow-leever': 'e653f18c34fa1686', 'ow-lynel': '15405e2456900df3', 'ow-moblin': '081339c2cb81c956',
     'ow-octorok': '0e1aad11b620e16d', 'ow-peahat': 'f9800a1beced7684', 'ow-start': '2b708d2dbaa8cf74',
     'ow-tektite': '4d062b8fc048db75', 'ow-zora': '454cb051fb9bae83', 'patra': '6b565bb5b4929901',
     'pols-voice': '307594f4c3343353', 'stalfos-keese-gel': '0a99003ac29e1eff', 'trap-room': 'c30b5736ff7a3f71',
-    'vire': '5477a5af7d2e0ad8', 'wallmaster': '5cf7c126063cf935', 'wizzrobe': '14ded37b5da1113e',
+    'vire': '80e467286339083a', 'wallmaster': '5cf7c126063cf935', 'wizzrobe': '14ded37b5da1113e',
     'zol': '4ac991f11712fd95',
 }
 D3FIRST_CHAIN = {
