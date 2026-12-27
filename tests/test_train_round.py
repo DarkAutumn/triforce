@@ -179,7 +179,10 @@ def test_the_wrapper_dry_call_writes_the_round_work_and_creates_nothing(round_, 
     args = round_.parse_args(argv)
     expected = round_.round_work(args, [SPECIALIST], *round_.effective_schedule(args))
     assert expected['train_steps'] == 2 * 4096 and expected['chain_steps'] > 0
-    assert json.loads(estimate.read_text()) == {'kind': 'round', 'work': expected, 'name': 'dry'}
+    answer = json.loads(estimate.read_text())
+    card = answer.pop('card')                    # trainings: no first number, so refused without one on record
+    assert card['key'].startswith('round #') and card['first'] is None
+    assert answer == {'kind': 'round', 'work': expected, 'name': 'dry'}
     assert sorted(p.name for p in tmp_path.iterdir()) == ['estimate.json']
 
 

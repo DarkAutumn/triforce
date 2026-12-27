@@ -11,3 +11,5 @@ demos:
   files: [mined-6_1cs.npz]
   groups: [6_1cs]
   coeff: 0.05
+# 2.1.0.0: a stall fails the room after 1,800 quiet frames (`_generation.yaml`); 2.0.6.1's longest here was 37 actions.
+no_damage_frames: 1800

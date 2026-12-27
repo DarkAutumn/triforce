@@ -176,9 +176,9 @@ fn idle_states_are_named_by_their_frames() {
     let longest = longest_delay();
     assert_eq!(power_on::nearest_idle(longest), IDLE_STATES * IDLE_STEP);
     assert!(longest - power_on::nearest_idle(longest) < IDLE_STEP);
-    assert_eq!(power_on::idle_state_name(2000), "power_on/idle_02000");
-    assert_eq!(power_on::idle_state_name(30000), "power_on/idle_30000");
-    assert_eq!(power_on::idle_state_name(130_000), "power_on/idle_130000");
+    assert_eq!(power_on::idle_state_name(2000), "power_on_v2/idle_02000");
+    assert_eq!(power_on::idle_state_name(30000), "power_on_v2/idle_30000");
+    assert_eq!(power_on::idle_state_name(130_000), "power_on_v2/idle_130000");
 }
 
 /// Walks Link from the first gameplay frame into the sword cave (up, left, up onto the entrance) and waits out

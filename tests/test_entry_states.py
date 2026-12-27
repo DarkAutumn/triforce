@@ -155,9 +155,7 @@ def test_start_state_is_the_first_controllable_frame(tmp_path):
 
 
 def test_idle_writes_the_shipped_power_on_idle_states(tmp_path, capsys):
-    """The command that regenerates ``triforce/states/power_on`` writes the machines that are checked in.  The format
-    version is no part of that: the shipped files are ``TFZSTATE`` 6 until they are next regenerated, the command
-    writes 7, and a state the emulator alone writes is otherwise the same bytes (no section; ``zcore::state_file``)."""
+    """The command that regenerates ``triforce/states/power_on_v2`` writes the files that are checked in."""
     require_rom()
     assert entry_states.main(['idle', '--out', str(tmp_path)]) == 0
     names = [f'idle_{frames:05}.state' for frames in range(2000, 130_001, 2000)]
@@ -165,17 +163,7 @@ def test_idle_writes_the_shipped_power_on_idle_states(tmp_path, capsys):
     assert written == sorted(names)
     assert capsys.readouterr().out.splitlines() == [str(tmp_path / name) for name in names]
     shipped = REPO_STATES_DIR / native.IDLE_STATES_DIR
-    if not shipped.is_dir():
-        pytest.skip(f'{shipped.name}: the second timing has no idle states yet')
-
-    def machine(path):
-        data = path.read_bytes()
-        info = native.state_info(data)
-        assert info['version'] in (6, native.STATE_VERSION) and info['sections'] == {} and info['watch'] is None
-        return data[:8] + data[10:]
-
-    assert native.state_info((tmp_path / names[0]).read_bytes())['version'] == native.STATE_VERSION == 7
-    stale = [name for name in written if machine(tmp_path / name) != machine(shipped / name)]
+    stale = [name for name in written if (tmp_path / name).read_bytes() != (shipped / name).read_bytes()]
     assert not stale, f"regenerate them with `python -m triforce.entry_states idle`: {stale}"
 
 
@@ -786,6 +774,35 @@ def test_a_door_whose_step_changed_its_exit_waits_for_the_walk(tmp_path):
     assert pending({}) == 'rebuild'
     assert pending({'exit': 'S'}) == 'rebuild'
     assert pending({'exit': 'N'}) is None
+
+
+def test_a_walk_and_an_installed_route_are_of_one_console_timing(tmp_path):
+    """A walk is not resumed on the other timing (its machine is carried from door to door), nor are doors of two
+    timings installed side by side. A record that names none is of ``V1``."""
+    here = native.ZCORE_TIMING
+    other = 'V2' if here == 'V1' else 'V1'
+
+    def record(folder, door, timing):
+        folder.mkdir(exist_ok=True)
+        name = f'd3first_{door}_0.state'
+        walk = {'commit': door, **({} if timing == 'V1' else {'timing': timing})}
+        entry_states.write_json_atomic(folder / 'walk.json', {
+            'route': 'd3first', 'current': door, 'walks': {door: walk},
+            'doors': {name: {'walk': door, 'route_step': 1, 'sha256': 'x'}}})
+        entry_states.write_json_atomic(folder / 'build.json', {'failed': []})
+        (folder / name).write_bytes(b'state')
+        return name
+
+    record(tmp_path / 'walk', '1_45w', other)
+    with pytest.raises(ValueError, match=f'was walked on a {other} console'):
+        entry_states.walk('d3first', str(tmp_path / 'walk'), 1, 1, start_step=1, source='carry/x.state')
+    states = tmp_path / 'states'
+    first = record(tmp_path / 'first', '1_44w', other)
+    entry_states.install(str(tmp_path / 'first'), str(states))
+    second = record(tmp_path / 'second', '1_43n', here)
+    with pytest.raises(RuntimeError, match='two timings'):
+        entry_states.install(str(tmp_path / 'second'), str(states), partial=True)
+    assert (states / first).is_file() and not (states / second).exists()
 
 
 def test_doors_after_a_crossing_the_route_changed_wait_for_the_walk(tmp_path):

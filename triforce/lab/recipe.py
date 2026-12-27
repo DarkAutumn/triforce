@@ -46,7 +46,8 @@ SWITCH_KEYS = {'threat': (ENTITY_THREAT_KEY,), 'chase': (CHASE_KEY, ENTITY_CHASE
 # Settings a manifest holds only when one of them is set (the pattern of a checkpoint's ``split_swing``: off, and
 # not written then): setting -> its default.  A run from before they existed then has the recipe of one that leaves
 # them off, and is resumed and compared without ``--except``.
-WHEN_SET = {'rollback_lr_factor': PPOConfig.rollback_lr_factor, 'rollback_lr_clean': PPOConfig.rollback_lr_clean}
+WHEN_SET = {'rollback_lr_factor': PPOConfig.rollback_lr_factor, 'rollback_lr_clean': PPOConfig.rollback_lr_clean,
+            'rehearse_value_coeff': 0.0}
 
 
 def when_set(values: dict) -> dict:

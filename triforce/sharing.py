@@ -222,7 +222,8 @@ def surroundings(route: str) -> Callable[[dict], Dict[str, dict]]:
         if step['level']:
             found.update({name: bool(rules.get(name)) for name in RULE_SWITCHES})
         if step['exit'] == 'recorder':
-            found.update({'whirlwind macro': at in whirlwinds, 'unaided_docks': bool(macros.get('unaided_docks'))})
+            found.update({'whirlwind macro': at in whirlwinds,
+                          **{name: bool(macros.get(name)) for name in ('unaided_docks', 'whirlwind_spots')}})
         if at == (9, 0x42, False):
             found['ganon_opening'] = bool(macros.get('ganon_opening'))
         if step['exit'] == 'cave' and at[:2] in burn_entrances():

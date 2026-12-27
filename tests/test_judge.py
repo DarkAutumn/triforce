@@ -232,7 +232,7 @@ def test_checkpoints_are_planned_one_chain_a_job_then_collected_in_one_table(sha
     out = capsys.readouterr().out
     assert '0 of 4 chains played; the control control-t1-r4 (t1): 0 of 2' in out
     lines = _job_lines(out)
-    assert len(lines) == 6 and all('--express --timeout 10m --detach' in line for line in lines)
+    assert len(lines) == 6 and all('--priority 1 --timeout 10m --detach' in line for line in lines)
     assert "eval-batch control-t1-r4 --team t1 --chain 'post-d3: --runs 4 --act model --route d3first --from " \
         "0_74c_0 --stop-at step:53 --output" in lines[0]
     assert ("eval-batch gen1-gleeok-s1-r4-it000002 --teacher boss-gleeok=gen1-gleeok/s1@it2 --base t1 --scopes to-d4 "

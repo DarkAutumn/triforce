@@ -653,6 +653,11 @@ pub fn plan(view: &GameView, kind: ActionKind, d: Direction) -> Option<u32> {
     explain(view, kind, d).ok()
 }
 
+/// [`plan`] for Link as `link` has him, `view`'s room around him.
+pub fn plan_at(view: &GameView, kind: ActionKind, d: Direction, link: Link) -> Option<u32> {
+    play_until_press(view, link, |s| next(kind, d, s), |_| Refusal::Other).ok().map(|(frames, _)| frames)
+}
+
 /// [`plan`] with the reason of a refusal.
 pub fn explain(view: &GameView, kind: ActionKind, d: Direction) -> Result<u32, Refusal> {
     simulate(view, kind, d).map(|(frames, _)| frames)
@@ -695,13 +700,22 @@ fn held_band_or_doorway(s: &Link, d: Direction) -> Refusal {
     }
 }
 
-/// Plays `next`'s inputs on the input model from `view` until the press: (turn frames, Link at the press), or why not.
 fn simulate_with(
     view: &GameView,
     next: impl Fn(&Link) -> Next,
     refusal: impl Fn(&Link) -> Refusal,
 ) -> Result<(u32, Link), Refusal> {
-    let mut s = Link::read(&view.ram()[..0x800]);
+    play_until_press(view, Link::read(&view.ram()[..0x800]), next, refusal)
+}
+
+/// Plays `next`'s inputs on the input model from Link `s` in `view` until the press: (turn frames, Link at the press),
+/// or why not.
+fn play_until_press(
+    view: &GameView,
+    mut s: Link,
+    next: impl Fn(&Link) -> Next,
+    refusal: impl Fn(&Link) -> Refusal,
+) -> Result<(u32, Link), Refusal> {
     for frames in 0..=MAX_TURN_FRAMES {
         match next(&s) {
             Next::Press(press) if press_leaves(view, &s, press) => return Err(Refusal::Leaves),

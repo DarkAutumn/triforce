@@ -1,7 +1,7 @@
 """Does a solved room's way hold in every random phase?  Scripted inputs over thousands of seeds, in the route's own
 layout (the owner, Nov 25, on 5x37: "I'm not sure if holding pure north is possible with every possible rng").
 
-    triforce job run --agent A --task T --subtask S --desc '...' --express --timeout 10m -- \\
+    triforce job run --agent A --task T --subtask S --desc '...' --priority 1 --timeout 10m -- \\
         .venv/bin/python scripts/solved_phases.py ROOM [--seeds N] [--first-seed S] [--workers W] \\
         [--out DIR] [--keep K] [--json FILE]
 

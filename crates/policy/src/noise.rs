@@ -36,9 +36,14 @@ pub fn uniform(key: u64) -> f64 {
 /// Standard Gumbel noise from `key` alone, `out.len()` columns ([`keyed_noise`] is this with a (job, step) key).
 pub fn gumbel(key: u64, out: &mut [f32]) {
     for (c, o) in out.iter_mut().enumerate() {
-        let uniform = uniform(key ^ (c as u64).wrapping_mul(0xD1B5_4A32_D192_ED03));
-        *o = (-(-uniform.ln()).ln()) as f32;
+        *o = gumbel_at(key, c);
     }
+}
+
+/// Column `c` of [`gumbel`]'s noise.
+pub fn gumbel_at(key: u64, c: usize) -> f32 {
+    let uniform = uniform(key ^ (c as u64).wrapping_mul(0xD1B5_4A32_D192_ED03));
+    (-(-uniform.ln()).ln()) as f32
 }
 
 #[cfg(test)]

@@ -1028,11 +1028,12 @@ def replay_rows(row: dict, route: str, replay: dict, game, links: Path, actions:
 
     lo = int(np.searchsorted(replay['frames'], row['frame_in']))
     link = V.visit_start(row, route, int(replay['frames'][lo]), game, links, replay['set_dir'])
-    env = V.demo_env(row['specialist'], route)
+    env = V.demo_env(row['specialist'], route, replay['timing'])
     env.record_frames(True)
     observations, info = [], {}
     try:
-        env, obs = V.reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
+        env, obs = V.reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)),
+                                 replay['timing'])
         for k, action in enumerate(actions):
             action = tuple(int(x) for x in action)
             if seen is not None:

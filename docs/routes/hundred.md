@@ -276,7 +276,9 @@ before the magic key. The plain way of Level 4's island spends the same key as t
 - **"whistle to d3"** (0x4d after Level 8, every piece but Level 7's, the index on Level 4): walked, one play facing
   S lands in 0x74.
 - **"go one screen south ... warp whistle to d1"** (0x52 after Level 7, all eight, the index on Level 3): walked, two
-  plays facing W (WW, a turn first) land in 0x37 (window 70 frames). N and E step the index up, S and W down.
+  plays facing W (WW, a turn first) land in 0x37 (window 70 frames). N and E step the index up, S and W down. He comes
+  in by the N edge, where the game drops the press; with his own tile as the target no game of the relay's 1,000 took the
+  one step S (Dec 26), so the target there is the nearest place where the recorder plays (`macros: {whirlwind_spots}`).
 
 ## Walked
 
@@ -395,16 +397,17 @@ needed beyond d3first's data:
 | 0x42 S to 0x52, the whistle to Level 1, the way to Level 9 | 304-313 | 0x52's whirlwind |
 | Level 9: the red ring, the silver arrow, Ganon, Zelda | 314-361 | d2first's ring detour, d3first's way to Ganon |
 
-**Walked from power on to Zelda's room** (Dec 22-25, `python -m triforce.entry_states walk --route hundred`): every
-door of the clip way and of the plain ways, each entered from the machine the walk itself carried there. At all of
-them Link held exactly what the route's data gives the step. What the explorer did not play by itself:
+**Walked from power on to Zelda's room** (`python -m triforce.entry_states walk --route hundred`; first Dec 22-25, the
+installed walk Dec 26, on the console's second timing): all 354 doors of the clip way and of the plain ways, each
+entered from the machine the walk itself carried there. At all of them Link held exactly what the route's data gives
+the step. What the explorer did not play by itself:
 
 | Where | How |
 |---|---|
-| 3:0x59 from N (its Darknuts), 2:0x4f's Goriyas, 5:0x05 (d3first's walk too), 5:0x66 (d3first's too) | the fight ended by the game's own deaths (the sparkle), then crossed by the explorer |
-| 0x46 (step 158), 9:0x61 from the cave (step 349) | the explorer once more with Link's hearts filled |
-| 9:0x61 to its stairs (step 338) | the block clip by `scripts/experiments/r44_clip61.py --route hundred`, unhurt |
-| 9:0x42, Ganon (step 360) | a scripted fighter, unhurt from the one heart the walk had left; its actions are in the walk's record |
+| 3:0x59 (step 13), 4:0x32 (38), 2:0x4f (91), 5:0x05 (137), 5:0x66 (144) | the fight ended by the game's own deaths (the sparkle), then crossed by the explorer |
+| 0x21 out of the cave (step 202) | a script: S on the W side, where any%'s games leave (docs/routes/d3first.md) |
+| 9:0x61 to its stairs (step 338) | the block clip by `scripts/experiments/r44_clip61.py`'s way, unhurt |
+| 9:0x42, Ganon (step 360) | a scripted fighter, unhurt from the half heart the walk had left; its actions are in the walk's record |
 
 What the walk found wrong and what was fixed: 0x24's Armos hid the bracelet from the objective (the side it may be
 touched from was asked only of an entrance); the families of 0x48 and 0x28 never held the candle, so their trees could
@@ -429,7 +432,11 @@ that lies in a room of the route (the eight bosses' heart containers, 0x5f's, 2:
 bracelet) is missed the moment Link leaves the room without it, and the game ends there: `left (1, 0x35) without the
 heart container` (the lead, Dec 26). So it does when he goes past such a room and enters one the route reaches after it:
 `went past (2, 0x4f) without the magic boomerang` (359 of the relay's 596 games at 2:0x4e left it by N, any%'s way, and
-played on off the route to the end). It ends the same way for a Link who comes to a more-bombs man with fewer than his
+played on off the route to the end). So it does past a cave whose rupees the route counts on, though no step counts his
+rupees: `went past (0, 0x0f) without the rupees` (Dec 26: 268 of the relay's 277 games left 0x1e by W and were on the
+route again at 0x1d; with 0x0f's rupees still the waypoint, the candle's shop led them out and its door back in to the
+end). In the cave's own room nothing is missed yet: out of the cave without them he is led back in. It ends the same way
+for a Link who comes to a more-bombs man with fewer than his
 100 rupees. The loader refuses
 the route if its steps end short of the list, and a chain that reaches the end without the whole list ends as an error
 (`missing_at_the_end`). (`items: enforced` is the same without the two checks at the end, for a route still being
@@ -555,14 +562,20 @@ The route's start states are `hundred_*` files in the one states folder, and onl
   `python -m triforce.route_tasks` (run it after any change to the route's steps or own rooms; a test holds the
   folder to it). Each extends `d3first`'s task of the family, so a change to a family reaches both routes and a
   chain of the route reads the switches `d3first`'s teachers trained with; names `state_routes: [hundred]`; lists
-  the rooms the route's map tags with the family, its own among them with their start-state globs; and turns its
-  two fitted tables off with the reason: the arrivals (`chain_hp`, `chain_bombs`) and the heart price. No whole
-  game of the route exists to fit either from.
+  the rooms the route's map tags with the family, its own among them with their start-state globs; draws the hearts,
+  bombs and harvested arrivals of the relay (`arrivals_from: relay-2.0.6.1`, in `d3first`'s shares); and leaves the heart
+  price off, whose table waits for games of the route's own network.
 - **No arrival table, no training**: `inputs.check_route_tables`, one of the checks every training makes before it
   starts, refuses a task that draws a namespace without `triforce/chain_hp.<namespace>.json`, whatever shares the
-  task draws. The tasks above load, are played in a chain and are walked; none can be trained until a table fitted
-  from the route's own games exists. It comes from the relay (`triforce/relay.py`): 2.0.6.0's any% network plays the
-  route in nine legs, each from the games that finished the leg before.
+  task draws. The table comes from the relay (`triforce/relay.py`; Dec 26): 2.0.6.1's any% network, repaired, played the
+  route in nine legs, each from the games that finished the leg before, and 597 of 1,000 games of the last reached Zelda;
+  every arrival goes back to power on. It holds 339 doors; the 15 of the plain way, which no clip game enters, are declared
+  in it. The games were played on the console's first timing and the table and the harvest say so (`relay.timing: V1`); it
+  was taken over onto the second timing's walk by `chain_hp --stamp`, for hearts and bombs on arrival don't depend on it.
+- **No reset rule, no training** either: `triforce/entry_rule.hundred.json`, the monster layouts a door may be entered with
+  (307 doors). In the dungeons they are every value the game's maps bring there (`scripts/experiments/r43_seeds.py reach
+  --harvest`), on the overworld those the relay's games and the walk brought (`harvested`); `python -m triforce.start_audit
+  --route hundred` reads every start against it.
 - **The audit** (`python -m triforce.entry_states audit [--route hundred]`) reads each route's own tasks for
   the states they configure, so a `hundred_*` state is no orphan.
 
@@ -607,7 +620,7 @@ the magic key, which any% never does.
 | `exit` | 30 |
 | `entry` | 30 |
 | `room data` (0x1e and 0x31: any%'s screen wraps among them) | 23 |
-| `room` | 14 |
+| `room` | 12 |
 | `route rules` | 11 |
 | `treasure` | 3 |
 | `objective` | 3 |

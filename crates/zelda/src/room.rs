@@ -4,8 +4,8 @@
 
 use crate::enums::{Direction, MapLocation, Tile};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
-use std::sync::OnceLock;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const COLS: i32 = 32;
 pub const ROWS: i32 = 22;
@@ -256,6 +256,80 @@ impl From<bool> for Skips {
     }
 }
 
+/// The path search's own view of a room: what it asks of a tile again and again.
+#[derive(PartialEq, Eq)]
+struct StepTable {
+    /// Per tile, bit `k`: Link's step from it in [`NEIGHBORS`]`[k]`'s direction is open ([`Room::can_move`]).
+    open: [u8; CELLS],
+    /// [`ladder_only_tiles`].
+    ladder_only: [bool; CELLS],
+}
+
+/// One [`Room::wavefront`] or [`Room::step_wavefront`]: what it was asked, and its answer.
+struct Search {
+    targets: Vec<Target>,
+    impassible: Vec<Tile>,
+    locked_doors: Vec<Direction>,
+    skips: Skips,
+    /// Without the room's `path_costs`.
+    plain: bool,
+    wavefront: Arc<Wavefront>,
+}
+
+/// What was worked out from a [`Room`] and is kept with it, each on first use. A clone keeps nothing: it is made to be
+/// changed.
+#[derive(Default)]
+struct Derived {
+    /// The room's skips as path-search jumps (`crate::clips::skip_jumps`).
+    jumps: OnceLock<Vec<Jump>>,
+    /// [`Room::skip_jumps`] and the `wrap_way` exit's ([`Room::way_jumps`]).
+    way_jumps: OnceLock<Vec<Jump>>,
+    /// What the path search asks of every tile.
+    steps: OnceLock<Box<StepTable>>,
+    /// The last [`SEARCHES_KEPT`] searches, the one asked for last at the end. One decision asks for the same way
+    /// several times (the linger and aimless measures, the observation, the reward), and in a cleared room so does the
+    /// next one.
+    searches: Mutex<VecDeque<Search>>,
+}
+
+const SEARCHES_KEPT: usize = 8;
+
+impl Clone for Derived {
+    fn clone(&self) -> Derived {
+        Derived::default()
+    }
+}
+
+impl std::fmt::Debug for Derived {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Derived")
+    }
+}
+
+/// The tiles of [`Room::hotspot_tiles`]: one or two.
+#[derive(Clone, Copy, Debug)]
+pub struct HotspotTiles {
+    tiles: [Tile; 2],
+    count: usize,
+}
+
+impl std::ops::Deref for HotspotTiles {
+    type Target = [Tile];
+
+    fn deref(&self) -> &[Tile] {
+        &self.tiles[..self.count]
+    }
+}
+
+impl IntoIterator for HotspotTiles {
+    type Item = Tile;
+    type IntoIter = std::iter::Take<std::array::IntoIter<Tile, 2>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.tiles.into_iter().take(self.count)
+    }
+}
+
 /// A room's walkability model.
 #[derive(Clone, Debug)]
 pub struct Room {
@@ -271,8 +345,8 @@ pub struct Room {
     ladder_axes: [u8; CELLS],
     /// Overworld room `$1F`'s gap at X `$80` (`GAP_ROOM`).
     link_gap: bool,
-    /// The room's skips as path-search jumps, built on first use (`crate::clips::skip_jumps`).
-    jumps: OnceLock<Vec<Jump>>,
+    /// Emptied by whatever changes a field above or below ([`Room::changed`]).
+    derived: Derived,
     /// Link's tile rows (game.yaml `span`) of the room's W wrap exit (`crate::game_map::RoomExit::wrap`), left only
     /// by `CLIP E` ([`Room::with_wrap_exit`]).
     wrap_exit: Option<(i32, i32)>,
@@ -281,8 +355,6 @@ pub struct Room {
     wrap_in: Option<(Direction, (i32, i32))>,
     /// The same of the room's game.yaml `wrap_way` exit ([`Room::with_wrap_way`]).
     wrap_way: Option<(Direction, (i32, i32))>,
-    /// [`Room::skip_jumps`] and the `wrap_way` exit's, built on first use ([`Room::way_jumps`]).
-    way_jumps: OnceLock<Vec<Jump>>,
     /// Where Link stands to sail from the room's raft dock (game.yaml `raft_exits` `dock`, in pixels: X, Y), round 36:
     /// the dock warp's water spot is the dock's row W of it ([`Room::with_dock`]).
     dock: Option<(i32, i32)>,
@@ -323,13 +395,12 @@ impl Room {
             ladder: ladder && (!overworld || lays_ladder_in(location)),
             ladder_axes: [0; CELLS],
             link_gap: location == MapLocation::new(0, GAP_ROOM, false),
-            jumps: OnceLock::new(),
+            derived: Derived::default(),
             exits: Exits::default(),
             cave_tile: None,
             wrap_exit: None,
             wrap_in: None,
             wrap_way: None,
-            way_jumps: OnceLock::new(),
             dock: None,
             path_cost: Vec::new(),
             hud: false,
@@ -355,6 +426,19 @@ impl Room {
         room
     }
 
+    /// This model is the one `built` is, and what it worked out from itself is `built`'s.
+    pub(crate) fn is_model_of(&self, built: &Room) -> bool {
+        format!("{self:?}") == format!("{built:?}")
+            && self.skip_jumps() == built.skip_jumps()
+            && self.way_jumps() == built.way_jumps()
+            && self.steps() == built.steps()
+    }
+
+    /// Drops what was worked out from the room as it was before it was changed.
+    fn changed(&mut self) {
+        self.derived = Derived::default();
+    }
+
     /// The top-left tiles of the room's stairs squares (tiles $70-$73; asm:Warp_CheckUnderLink sends Link down from a
     /// square-aligned stand on one): where Link enters an underworld cellar.
     pub fn stairs_tiles(&self) -> Vec<Tile> {
@@ -378,6 +462,7 @@ impl Room {
         }
         self.threshold = limit;
         self.exits = self.exit_tiles();
+        self.changed();
         self
     }
 
@@ -396,6 +481,7 @@ impl Room {
             self.add_locked_door_corridor(direction);
             self.exits.set(direction, vec![Self::door_exit_tile(direction)], true);
         }
+        self.changed();
         self
     }
 
@@ -413,7 +499,7 @@ impl Room {
     /// the wrap exit's jumps lead there ([`Room::skip_jumps`], with clips).
     pub fn with_wrap_exit(mut self, rows: Option<(i32, i32)>) -> Room {
         self.wrap_exit = rows;
-        self.jumps = OnceLock::new();
+        self.changed();
         if let Some((lo, hi)) = rows {
             let mut tiles = self.exits.get(Direction::W).unwrap_or_default().to_vec();
             let edge: Vec<Tile> = (lo..=hi).map(|r| (0, r)).filter(|t| !tiles.contains(t)).collect();
@@ -433,7 +519,7 @@ impl Room {
     /// E from the dock side), a jump of the path search with clips ([`Room::skip_jumps`]).
     pub fn with_wrap_in(mut self, wrap_in: Option<(Direction, (i32, i32))>) -> Room {
         self.wrap_in = wrap_in;
-        self.jumps = OnceLock::new();
+        self.changed();
         self
     }
 
@@ -444,10 +530,10 @@ impl Room {
 
     /// The room with its game.yaml `wrap_way` exit (`GameView::room`): the screen wrap toward the exit `direction`'s
     /// side on `rows` is the route's way to it (0x1e E on `d3first`), a jump of the path search under [`Skips::Ways`]
-    /// alone ([`Room::way_jumps`]). The other `with_` calls that change the skips come before the first search.
+    /// alone ([`Room::way_jumps`]).
     pub fn with_wrap_way(mut self, wrap_way: Option<(Direction, (i32, i32))>) -> Room {
         self.wrap_way = wrap_way;
-        self.way_jumps = OnceLock::new();
+        self.changed();
         self
     }
 
@@ -460,6 +546,7 @@ impl Room {
     /// (col * 8, row * 8 + `$3D`), the dock's trigger (asm:Dock_Update tests Link's X and Y only).
     pub fn with_dock(mut self, dock: Option<Tile>) -> Room {
         self.dock = dock.map(|(c, r)| (c * 8, r * 8 + 0x3D));
+        self.changed();
         self
     }
 
@@ -487,6 +574,7 @@ impl Room {
             }
         }
         self.path_cost = grid;
+        self.changed();
         self
     }
 
@@ -513,7 +601,7 @@ impl Room {
     /// screen wrap and the skips inside the band are the room's skips (`crate::clips`).
     pub fn with_hud(mut self, hud: bool) -> Room {
         self.hud = hud && self.overworld && !self.location.in_cave;
-        self.jumps = OnceLock::new();
+        self.changed();
         self
     }
 
@@ -579,14 +667,14 @@ impl Room {
 
     /// The room's grid-point skips as path-search jumps (`crate::clips::skip_jumps`), built once per room model.
     pub fn skip_jumps(&self) -> &[Jump] {
-        self.jumps.get_or_init(|| crate::clips::skip_jumps(self))
+        self.derived.jumps.get_or_init(|| crate::clips::skip_jumps(self))
     }
 
     /// The room's skips with its `wrap_way` exit's screen wrap (`crate::clips::wrap_jumps`), built once per room model;
     /// [`Room::skip_jumps`] itself in a room without one.
     pub fn way_jumps(&self) -> &[Jump] {
         let Some(way) = self.wrap_way else { return self.skip_jumps() };
-        self.way_jumps.get_or_init(|| {
+        self.derived.way_jumps.get_or_init(|| {
             let mut jumps = self.skip_jumps().to_vec();
             jumps.extend(crate::clips::wrap_jumps(self, way));
             jumps
@@ -747,18 +835,14 @@ impl Room {
     }
 
     /// The tile(s) the NES collision check reads when Link at (px, py) moves in `direction`.
-    pub fn hotspot_tiles(px: i32, py: i32, direction: Direction) -> Vec<Tile> {
+    pub fn hotspot_tiles(px: i32, py: i32, direction: Direction) -> HotspotTiles {
+        let one = |tile: Tile| HotspotTiles { tiles: [tile; 2], count: 1 };
+        let two = |(col, row): Tile| HotspotTiles { tiles: [(col, row), (col + 1, row)], count: 2 };
         match direction {
-            Direction::N => {
-                let (row, col) = ((py - 61).div_euclid(8), px.div_euclid(8));
-                vec![(col, row), (col + 1, row)]
-            }
-            Direction::S => {
-                let (row, col) = ((py - 45).div_euclid(8), px.div_euclid(8));
-                vec![(col, row), (col + 1, row)]
-            }
-            Direction::W => vec![((px - 8).div_euclid(8), (py - 53).div_euclid(8))],
-            Direction::E => vec![((px + 16).div_euclid(8), (py - 53).div_euclid(8))],
+            Direction::N => two((px.div_euclid(8), (py - 61).div_euclid(8))),
+            Direction::S => two((px.div_euclid(8), (py - 45).div_euclid(8))),
+            Direction::W => one(((px - 8).div_euclid(8), (py - 53).div_euclid(8))),
+            Direction::E => one(((px + 16).div_euclid(8), (py - 53).div_euclid(8))),
             _ => panic!("unsupported direction {direction:?}"),
         }
     }
@@ -967,37 +1051,99 @@ impl Room {
         impassible: &[Tile],
         locked_doors: &[Direction],
         skips: impl Into<Skips>,
-    ) -> Wavefront {
-        let jumps: &[Jump] = match skips.into() {
-            Skips::Off => &[],
-            Skips::Clips => self.skip_jumps(),
-            Skips::Ways => self.way_jumps(),
+    ) -> Arc<Wavefront> {
+        let skips = skips.into();
+        self.searched(targets, impassible, locked_doors, skips, false, |room| {
+            let jumps: &[Jump] = match skips {
+                Skips::Off => &[],
+                Skips::Clips => room.skip_jumps(),
+                Skips::Ways => room.way_jumps(),
+            };
+            if locked_doors.is_empty() {
+                return room.wavefront_inner(targets, impassible, jumps);
+            }
+            let mut opened = room.clone();
+            for &direction in locked_doors {
+                opened.add_locked_door_corridor(direction);
+                opened.exits.lists[exit_slot(direction)] = Some(vec![Self::door_exit_tile(direction)]);
+            }
+            opened.wavefront_inner(targets, impassible, jumps)
+        })
+    }
+
+    /// The answer of a search asked before, or `search`'s on this room, kept ([`Derived::searches`]). The check of a
+    /// kept one searches a room that has nothing worked out yet.
+    fn searched(
+        &self,
+        targets: &[Target],
+        impassible: &[Tile],
+        locked_doors: &[Direction],
+        skips: Skips,
+        plain: bool,
+        search: impl Fn(&Room) -> Wavefront,
+    ) -> Arc<Wavefront> {
+        let lock = || self.derived.searches.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = |s: &Search| {
+            (s.skips, s.plain) == (skips, plain)
+                && s.targets == targets
+                && s.impassible == impassible
+                && s.locked_doors == locked_doors
         };
-        if locked_doors.is_empty() {
-            return self.wavefront_inner(targets, impassible, jumps);
+        {
+            let mut kept = lock();
+            if let Some(i) = kept.iter().rposition(asked) {
+                let s = kept.remove(i).expect("just found");
+                debug_assert_eq!(*s.wavefront, search(&self.clone()), "a kept search of {:?}", self.location);
+                let wavefront = s.wavefront.clone();
+                kept.push_back(s);
+                return wavefront;
+            }
         }
-        let mut room = self.clone();
-        for &direction in locked_doors {
-            room.add_locked_door_corridor(direction);
-            room.exits.lists[exit_slot(direction)] = Some(vec![Self::door_exit_tile(direction)]);
+        let wavefront = Arc::new(search(self));
+        let mut kept = lock();
+        if kept.len() == SEARCHES_KEPT {
+            kept.pop_front();
         }
-        room.wavefront_inner(targets, impassible, jumps)
+        kept.push_back(Search {
+            targets: targets.to_vec(),
+            impassible: impassible.to_vec(),
+            locked_doors: locked_doors.to_vec(),
+            skips,
+            plain,
+            wavefront: wavefront.clone(),
+        });
+        wavefront
     }
 
     /// The wavefront toward `targets` in plain steps: no skips, no locked door opened, and no game.yaml
     /// `path_costs` (they price a walk for the route's way; this one counts it: `GameView::monster_beyond_walk`).
-    pub fn step_wavefront(&self, targets: &[Target]) -> Wavefront {
+    pub fn step_wavefront(&self, targets: &[Target]) -> Arc<Wavefront> {
         if self.path_cost.is_empty() {
-            return self.wavefront_inner(targets, &[], &[]);
+            return self.wavefront(targets, &[], &[], false);
         }
-        let mut plain = self.clone();
-        plain.path_cost.clear();
-        plain.wavefront_inner(targets, &[], &[])
+        self.searched(targets, &[], &[], Skips::Off, true, |room| {
+            let mut plain = room.clone();
+            plain.path_cost.clear();
+            plain.wavefront_inner(targets, &[], &[])
+        })
+    }
+
+    fn steps(&self) -> &StepTable {
+        self.derived.steps.get_or_init(|| {
+            let mut table = Box::new(StepTable { open: [0; CELLS], ladder_only: ladder_only_tiles(self) });
+            for tc in 0..COLS {
+                for tr in 0..ROWS {
+                    for (k, &(_, direction)) in NEIGHBORS.iter().enumerate() {
+                        table.open[index(tc, tr)] |= u8::from(self.can_move(tc, tr, direction)) << k;
+                    }
+                }
+            }
+            table
+        })
     }
 
     fn wavefront_inner(&self, targets: &[Target], impassible: &[Tile], jumps: &[Jump]) -> Wavefront {
-        let impassible: HashSet<Tile> = impassible.iter().copied().collect();
-        let mut starts: HashSet<Tile> = HashSet::new();
+        let mut starts: Vec<Tile> = Vec::new();
         let mut groups: Vec<(Direction, Vec<Tile>)> = Vec::new();
         let mut group = |direction: Direction, tiles: &[Tile]| match groups
             .iter_mut()
@@ -1019,20 +1165,18 @@ impl Room {
                 }
                 Target::Tile(tile) => match self.exits.direction_of(tile) {
                     Some(direction) => group(direction, &[tile]),
-                    None => {
-                        starts.insert(tile);
-                    }
+                    None => starts.push(tile),
                 },
             }
         }
         for (direction, tiles) in &groups {
             let (dx, dy) = offset(*direction);
-            for &(x, y) in tiles {
-                starts.insert((x + dx, y + dy));
-            }
+            starts.extend(tiles.iter().map(|&(x, y)| (x + dx, y + dy)));
         }
         starts.retain(|t| !impassible.contains(t));
-        Wavefront::compute(self, starts, &impassible, jumps)
+        starts.sort_unstable();
+        starts.dedup();
+        Wavefront::compute(self, starts, impassible, jumps)
     }
 }
 
@@ -1071,6 +1215,9 @@ fn ladder_banks(room: &Room, (tc, tr): Tile) -> impl Iterator<Item = (Tile, i32)
 /// where the wrap from 0x60 lands him: the way back E is walked from there; the 2.0.4.0 schema 5 comparison, Dec 9).
 fn ladder_only_tiles(room: &Room) -> [bool; CELLS] {
     let mut only = [false; CELLS];
+    if !room.ladder || !lays_ladder_in(room.location) {
+        return only;
+    }
     for tr in 0..ROWS {
         for tc in 0..COLS {
             only[index(tc, tr)] = room.ladder_stand(tc, tr) && ladder_banks(room, (tc, tr)).next().is_some();
@@ -1091,9 +1238,8 @@ pub struct Wavefront {
 }
 
 impl Wavefront {
-    fn compute(room: &Room, starts: HashSet<Tile>, impassible: &HashSet<Tile>, jumps: &[Jump]) -> Wavefront {
-        let mut starts: Vec<Tile> = starts.into_iter().collect();
-        starts.sort_unstable();
+    /// `starts`: sorted, each once.
+    fn compute(room: &Room, starts: Vec<Tile>, impassible: &[Tile], jumps: &[Jump]) -> Wavefront {
         if room.hud {
             return Self::compute_hud(room, &starts, impassible, jumps);
         }
@@ -1127,18 +1273,25 @@ impl Wavefront {
         // The walking neighbours that reach `(tx, ty)` (from off screen, every in-bounds neighbour). Link standing on
         // a ladder that leads nowhere steps nowhere the search counts: on it he can't turn, and on along it is water
         // (`Wavefront::place_ladder_stands` gives those tiles their distances).
-        let ladder_only = ladder_only_tiles(room);
+        let StepTable { open, ladder_only } = room.steps();
         let neighbours = |grid: &[i32], (tx, ty): Tile| -> [Option<Tile>; 4] {
             let source_offscreen = !in_bounds(tx, ty);
-            NEIGHBORS.map(|((dx, dy), direction)| {
+            let mut out = [None; 4];
+            for (k, &((dx, dy), _)) in NEIGHBORS.iter().enumerate() {
                 let (nx, ny) = (tx + dx, ty + dy);
-                let open = in_bounds(nx, ny)
-                    && grid[index(nx, ny)] < 0
+                if !in_bounds(nx, ny) {
+                    continue;
+                }
+                let i = index(nx, ny);
+                if grid[i] < 0
+                    && (source_offscreen || open[i] >> k & 1 != 0)
+                    && !ladder_only[i]
                     && !impassible.contains(&(nx, ny))
-                    && !ladder_only[index(nx, ny)]
-                    && (source_offscreen || room.can_move(nx, ny, direction));
-                open.then_some((nx, ny))
-            })
+                {
+                    out[k] = Some((nx, ny));
+                }
+            }
+            out
         };
         if jumps.is_empty() && room.path_cost.is_empty() && seeds.len() == starts.len() {
             // Unit steps: breadth first.
@@ -1150,7 +1303,7 @@ impl Wavefront {
                 }
             }
             let mut w = Wavefront { grid, band: Vec::new(), offscreen, jumps: Vec::new() };
-            w.place_ladder_stands(room, &ladder_only, &toward);
+            w.place_ladder_stands(room, ladder_only, &toward);
             return w;
         }
         // Jumps cost more than a step, and a `path_costs` tile more than a plain one: Dijkstra, a jump relaxing its
@@ -1183,7 +1336,7 @@ impl Wavefront {
             }
         }
         let mut w = Wavefront { grid, band: Vec::new(), offscreen, jumps: jumps.to_vec() };
-        w.place_ladder_stands(room, &ladder_only, &toward);
+        w.place_ladder_stands(room, ladder_only, &toward);
         w
     }
 
@@ -1193,7 +1346,7 @@ impl Wavefront {
     /// band's first (`$E5` up to `$DD`); from the play area the band is reached only by a jump (the vertical wrap:
     /// walking, its screen edges change the room). Off the band's W and E edges its exit starts (columns -1 and 32),
     /// reached from X `$00` and `$F0`; X `$F8` walks E onto X `$00` of the same row.
-    fn compute_hud(room: &Room, starts: &[Tile], impassible: &HashSet<Tile>, jumps: &[Jump]) -> Wavefront {
+    fn compute_hud(room: &Room, starts: &[Tile], impassible: &[Tile], jumps: &[Jump]) -> Wavefront {
         let node = |(tc, tr): Tile| -> Option<usize> {
             if in_bounds(tc, tr) {
                 return Some(index(tc, tr));
@@ -1201,7 +1354,7 @@ impl Wavefront {
             let k = band_k(tr)?;
             (0..COLS).contains(&tc).then(|| CELLS + band_index(tc, k))
         };
-        let ladder_only = ladder_only_tiles(room);
+        let ladder_only = &room.steps().ladder_only;
         // The tiles one walk onto `(tx, ty)` starts from.
         let walkers = |(tx, ty): Tile| -> Vec<Tile> {
             let mut from = Vec::new();
@@ -1299,6 +1452,9 @@ impl Wavefront {
     /// the skip (4:0x21's island: onto the ladder, then the ladder clip); one the search left unreached (its skips
     /// lead nowhere the targets are: 0x5F's ladder clip E from the heart's platform) is placed from its banks.
     fn place_ladder_stands(&mut self, room: &Room, ladder_only: &[bool; CELLS], toward: &HashMap<Tile, i32>) {
+        if !ladder_only.contains(&true) {
+            return;
+        }
         let stand = |t: Tile| in_bounds(t.0, t.1) && ladder_only[index(t.0, t.1)];
         let mut placed = Vec::new();
         let mut is_placed = [false; CELLS];
@@ -1568,6 +1724,59 @@ mod tests {
         assert_eq!(twice.path_cost(16, 15), 2, "overlapping rectangles add up");
         // `step_wavefront` counts plain steps (`GameView::monster_beyond_walk`): the band is no detour there.
         assert_eq!(costed.step_wavefront(&north).get((15, 16)), Some(14), "plain steps, straight up the band");
+    }
+
+    #[test]
+    fn a_search_asked_again_is_the_kept_one_and_any_other_is_not() {
+        let room = room(rows(7..9), true);
+        let (north, south) = ([Target::Tile((15, 2))], [Target::Tile((15, 18))]);
+        let first = room.wavefront(&north, &[], &[], false);
+        assert!(Arc::ptr_eq(&first, &room.wavefront(&north, &[], &[], false)), "asked again");
+        let others = [
+            room.wavefront(&south, &[], &[], false),
+            room.wavefront(&north, &[(10, 10)], &[], false),
+            room.wavefront(&north, &[], &[Direction::N], false),
+            room.wavefront(&north, &[], &[], Skips::Clips),
+            room.wavefront(&north, &[], &[], Skips::Ways),
+        ];
+        assert!(others.iter().all(|w| !Arc::ptr_eq(&first, w)));
+        assert_eq!(others[0].get((15, 18)), Some(0));
+        assert_eq!(others[1].get((10, 10)), None);
+        // Asked for in between, the first outlives the ones asked for once.
+        for x in 4..4 + SEARCHES_KEPT as i32 {
+            room.wavefront(&[Target::Tile((x, 4))], &[], &[], false);
+            assert!(Arc::ptr_eq(&first, &room.wavefront(&north, &[], &[], false)), "{x}");
+        }
+        // Not asked for, it goes, and comes out the same when it is searched again.
+        for x in 4..4 + SEARCHES_KEPT as i32 {
+            room.wavefront(&[Target::Tile((x, 5))], &[], &[], false);
+        }
+        let again = room.wavefront(&north, &[], &[], false);
+        assert!(!Arc::ptr_eq(&first, &again) && first == again);
+    }
+
+    #[test]
+    fn plain_steps_and_priced_ones_are_kept_apart() {
+        let priced = crate::game_map::PathCost { cols: (14, 17), rows: (8, 12), cost: 5 };
+        let room = room([], false).with_path_costs(&[priced]);
+        let north = [Target::Tile((15, 4))];
+        for _ in 0..2 {
+            assert_eq!(room.step_wavefront(&north).get((15, 16)), Some(12));
+            assert!(room.wavefront(&north, &[], &[], false).get((15, 16)) > Some(12));
+        }
+    }
+
+    #[test]
+    fn a_changed_copy_of_a_searched_room_is_searched_as_it_is() {
+        let north = [Target::Tile((15, 4))];
+        let open = room([], false);
+        let walk = open.wavefront(&north, &[], &[], Skips::Ways);
+        let mut walled = open.clone();
+        for c in 0..COLS {
+            walled.tiles[index(c, 7)] = 0xD8;
+        }
+        assert_eq!(walk.get((15, 16)), Some(12));
+        assert_eq!(walled.wavefront(&north, &[], &[], Skips::Ways).get((15, 16)), None);
     }
 
     /// Round 26: 0x42's drained pond. The pond's water ($90/$95) blocks Link until the game raises its walkable limit

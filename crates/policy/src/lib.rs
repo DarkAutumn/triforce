@@ -431,11 +431,10 @@ pub struct Scratch {
     logits: Vec<f32>,
     empty: Vec<bool>,
     masked: Vec<bool>,
-    /// [`Policy::act`]: the joint log-probs, the acting probabilities, their sort order and the joint noise.
+    /// [`Policy::act`]: the joint log-probs, the acting probabilities and their sort order.
     joint: Vec<f32>,
     acting: Vec<f64>,
     order: Vec<usize>,
-    joint_noise: Vec<f32>,
 }
 
 /// What [`Policy::act`] adds to the [`Output`]: the log-prob of the chosen action under the distribution it was
@@ -781,7 +780,6 @@ impl Policy {
             joint: vec![0.0; self.joint_size()],
             acting: vec![0.0; self.joint_size()],
             order: vec![0; self.joint_size()],
-            joint_noise: vec![0.0; self.joint_size()],
         }
     }
 
@@ -1313,8 +1311,7 @@ impl Policy {
             }
             (Choose::Draw(rule), None) => {
                 rule.probabilities(&s.joint, &mut s.acting, &mut s.order);
-                noise::gumbel(act::joint_noise_key(job, step), &mut s.joint_noise);
-                let index = Rule::draw(&s.acting, &s.joint_noise);
+                let index = Rule::draw(&s.acting, act::joint_noise_key(job, step));
                 let acting = Acting {
                     log_prob: s.acting[index].ln() as f32,
                     entropy: act::entropy(&s.acting) as f32,

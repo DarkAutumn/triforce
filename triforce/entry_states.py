@@ -95,7 +95,7 @@ PENDING-WALK, its only flag, until the walk rebuilds
 it; a door whose name is no step of the route any more is RETIRED, removed by the walk's ``install``.  Both keep the
 audit from being clean, and a task that would start from one is refused (``triforce.inputs.check_pending_walk``).
 
-``idle`` writes the power-on idle states (``<states>/power_on/idle_<frames>.state``: the machine after 2000,
+``idle`` writes the power-on idle states (``<states>/power_on_v2/idle_<frames>.state``: the machine after 2000,
 4000, ..., 130000 idle frames on the file-select screen), which let a power-on run skip most of its delay.
 Regenerate them whenever the state format or the emulator's behaviour changes.
 """
@@ -115,8 +115,9 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
 from . import jobs
-from ._native import (DEFAULT_ROUTE, IDLE_STATES_DIR, AcceptSpec, Explorer, Game, Snapshot, game_rooms,
-                      power_on_idle_states, state_info)
+from .actions import Action
+from ._native import (DEFAULT_ROUTE, IDLE_STATES_DIR, ZCORE_TIMING, AcceptSpec, Explorer, Game, Snapshot,
+                      game_rooms, power_on_idle_states, state_info)
 from ._native import route_alternates, route_namespace, route_state
 from ._native import route_steps as native_route_steps
 from ._native import routes as native_routes
@@ -125,7 +126,7 @@ from .events import write_json_atomic
 from .paths import BASE_MOVIE, STATES_DIR, scratch
 from .route_tasks import burn_entrances
 from .specialist import SpecialistConfig, list_specialists, load_specialist
-from .zelda_enums import Direction, MapLocation
+from .zelda_enums import ActionKind, Direction, MapLocation
 
 MANIFEST = 'entry_states.json'
 BUILD_RECORD = 'build.json'
@@ -305,7 +306,7 @@ def write_start_state(out: str = STATES_DIR, max_frames: int = 600) -> str:
 
 def write_idle_states(out: Optional[str] = None) -> List[str]:
     """Writes the power-on idle states (``_native.power_on_idle_states``) as ``<out>/<name>.state``, atomically;
-    ``out`` defaults to ``<states dir>/power_on`` (``power_on_v2`` in the console's second timing), where power-on
+    ``out`` defaults to ``<states dir>/power_on_v2`` (``power_on`` in the console's first timing), where power-on
     runs look for them.  Returns the paths."""
     out = out or os.path.join(STATES_DIR, IDLE_STATES_DIR)
     os.makedirs(out, exist_ok=True)
@@ -330,8 +331,9 @@ def step_config(step: RouteStep, source: str, route: str = DEFAULT_ROUTE,
     (elsewhere ``never``, not even the 10th kill's, so a built state carries the bombs the route does): a boss's
     (Dodongo, Manhandla) as a weapon (``free``), a wall's (0x2c's and 0x67's rock walls, the dungeon bomb walls) only
     where the bomb opens it (``required``, round 22).  The grid-point skips (CLIP) follow the step's family's
-    ``clips:`` switch, as in a chain: 4:0x21 entered from S is left only by the ladder clip.  The run-time switch is
-    no draw: on, off on a step of a stretch's plain way (round 22).  The recorder and food follow the family
+    ``clips:`` switch, as in a chain: 4:0x21 entered from S is left only by the ladder clip, and with them the screen
+    wraps game.yaml names as a step's way (``wrap_way``: 0x1e, 0x31).  The run-time switch is no draw: on, off on a step
+    of a stretch's plain way (round 22).  The recorder and food follow the family
     (round 24), and the arrows (round 27: Gohma dies to nothing else); the candle too, and it is offered where the step
     burns the tree over its cave (``route_tasks.burn_entrances``: the 100% route's 0x48, whose family never held one).
     ``fresh_rooms=False``: the walk's (round 44), whose starts load as saved."""
@@ -340,7 +342,8 @@ def step_config(step: RouteStep, source: str, route: str = DEFAULT_ROUTE,
     if rooms.get(step.location.as_tuple(), {}).get('requires_bombs'):
         bombs = 'free' if step.specialist.startswith('boss-') else 'required'
     family = load_specialist(step.specialist)
-    clips = {'enabled': family.clips.enabled, 'off_share': 1.0 if step.way == 'plain' else 0.0}
+    clips = {'enabled': family.clips.enabled, 'off_share': 1.0 if step.way == 'plain' else 0.0,
+             'wrap_ways': family.clips.enabled}
     # The recorder, food, candle and arrows as the family has them (round 24: Digdogger needs the recorder).
     items = {'bombs': bombs,
              **{kind: getattr(family.items, kind) for kind in ('recorder', 'food', 'candle', 'arrows')}}
@@ -760,9 +763,11 @@ def walk_crossing(step: RouteStep, target: RouteStep, source: str, route: str, r
                 pre_entry, state = follow_to(explorer.snapshot(), target.location, states_dir)
             if pre_entry is not None and not (left and room_flags(state, step.room) & FLAG_ITEM_TAKEN) \
                     and accept.accepts(state):
+                played = [Action.from_indices(*indices) for indices in result.actions]
+                skips = [str(action) for action in played if action.kind == ActionKind.CLIP]
                 found = (result.health, -number, pre_entry,
                          dict(steps=len(result.actions), health=result.health, ending=result.ending, how=how,
-                              attempt=number))
+                              attempt=number, skips=skips))
         return result, found
 
     for start, spec, how in plan:
@@ -798,15 +803,15 @@ def walk_crossing(step: RouteStep, target: RouteStep, source: str, route: str, r
     return None, stats
 
 
-def _git_commit() -> dict:
-    """The commit the walk runs from, and whether the tree has edits (its record says so)."""
+def _walked_by() -> dict:
+    """The commit the walk runs from, whether the tree has edits, and the console's timing (its record says so)."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
         head = os.popen(f"git -C {shlex.quote(root)} rev-parse HEAD").read().strip()
         dirty = bool(os.popen(f"git -C {shlex.quote(root)} status --porcelain --untracked-files=no").read().strip())
     except OSError:
         head, dirty = '', True
-    return {'commit': head, 'dirty': dirty}
+    return {'commit': head, 'dirty': dirty, 'timing': ZCORE_TIMING}
 
 
 def _sha256(path: str) -> str:
@@ -873,9 +878,12 @@ def walk(route: str, out: str, iterations: int, patience: int, attempts: int = 6
         if source is None or segment is not None:
             raise ValueError(f"{out} holds a walk already: resume it with --start-step and --source (a carried state)")
         this = record['walks'][record['current']]
+        walked_on = this.get('timing', 'V1')
+        if walked_on != ZCORE_TIMING:
+            raise ValueError(f"{out} was walked on a {walked_on} console, this process's are {ZCORE_TIMING}")
         # A resumption at or after this one was on the abandoned branch.
         this['resumed'] = [r for r in this.get('resumed', []) if r['start_step'] < start_step]
-        this['resumed'].append({'start_step': start_step, 'source': os.path.basename(source), **_git_commit(),
+        this['resumed'].append({'start_step': start_step, 'source': os.path.basename(source), **_walked_by(),
                                 'command': command})
         # The doors after the resumption point belong to the abandoned branch: they go (file, carried state, manifest
         # entry), so the record holds one walk, every door descending from the next.
@@ -899,7 +907,7 @@ def walk(route: str, out: str, iterations: int, patience: int, attempts: int = 6
                              'sha256': _sha256(source)}} if segment is not None else \
             {'boot': {'name': boot[0], 'delay': boot[1]}}
         record = {'route': route, 'current': walk_id, 'hearts': 'filled to the containers in each state file only',
-                  'walks': {walk_id: {**start, **_git_commit(), 'command': command}}, 'doors': {}}
+                  'walks': {walk_id: {**start, **_walked_by(), 'command': command}}, 'doors': {}}
     if source is None:
         source = walk_boot(out, *boot, route=route)
     game = Game(seed=0, states_dir=str(states_dir), route=route)
@@ -940,6 +948,7 @@ def walk(route: str, out: str, iterations: int, patience: int, attempts: int = 6
                                  'sha256': _sha256(path), **facts}
         write_json_atomic(record_path, record, indent=1)
         log(f"{label} -> {name}: {stats['how']}, {stats['steps']} steps, {stats['env_steps']} env steps, "
+            f"{''.join(f'{skip}, ' for skip in stats.get('skips', ()))}"
             f"$524 {facts['spawn_cycle']}, drop cycle {facts['drop_cycle']}, hearts {facts['hearts']}, "
             f"{time.time() - started:.0f}s")
         return carry
@@ -1130,6 +1139,8 @@ def install(staged: str, states_dir: str = STATES_DIR, partial: bool = False) ->
     if record['failed'] and not partial:
         raise RuntimeError(f"{staged}: the build failed at {', '.join(record['failed'])}; --partial installs the "
                            "states it wrote anyway")
+    if os.path.exists(os.path.join(staged, WALK_RECORD)):
+        _merged_walk(staged, states_dir)        # refused before a file is copied
     staged_manifest = read_manifest(staged)
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(staged, '*.state')))
     os.makedirs(states_dir, exist_ok=True)
@@ -1158,29 +1169,41 @@ def read_walk_record(namespace: str, states_dir: str = STATES_DIR) -> Optional[d
         return json.load(file)
 
 
-def _install_walk(staged: str, states_dir: str, partial: bool):
-    """``install``'s part for a walk (round 44): its record merged into ``<ns>_walk.json`` (a door from this build
-    replaces the door of that name; a walk no door names any more is dropped) and, unless ``partial``, the route's
-    other states removed: what remains is one state per door, each from a walk the record names.  A door of an
-    earlier walk whose name is no step of the route any more (2.0.3.0: ``pending_walk``'s ``retired``) leaves the
-    record with its file and manifest entry, on a segment's install too."""
+def _merged_walk(staged: str, states_dir: str) -> tuple:
+    """A staged walk's record merged into the installed one (a door from this build replaces the door of that name; a
+    walk no door names any more is dropped), and the doors whose name is no step of the route any more, left out of it.
+    Refuses walks of two console timings: a route's states come from one real walk."""
     with open(os.path.join(staged, WALK_RECORD), encoding='utf-8') as file:
         walked = walk_record_v2(json.load(file))
-    namespace = route_namespace(walked['route'])
-    old = read_walk_record(namespace, states_dir)
+    old = read_walk_record(route_namespace(walked['route']), states_dir)
     merged = walk_record_v2(old) if old is not None else {'route': walked['route'], 'walks': {}, 'doors': {}}
     merged['doors'].update(walked['doors'])
     steps = RouteIndex(walked['route']).by_name
     retired = sorted(name for name in merged['doors'] if state_label(name).rsplit('_', 1)[0] not in steps)
     for name in retired:
         del merged['doors'][name]
-        if os.path.exists(os.path.join(states_dir, name)):
-            os.remove(os.path.join(states_dir, name))
     merged['walks'].update(walked['walks'])
     used = {door['walk'] for door in merged['doors'].values()}
     merged['walks'] = {key: value for key, value in merged['walks'].items() if key in used}
+    timings = {walk.get('timing', 'V1') for walk in merged['walks'].values()}
+    if len(timings) > 1:
+        raise RuntimeError(f"{staged}: the installed doors it leaves and its own were walked on consoles of two "
+                           f"timings ({', '.join(sorted(timings))}): install the whole route's walk")
     merged.pop('current', None)
     merged['hearts'] = walked.get('hearts', merged.get('hearts'))
+    return merged, retired
+
+
+def _install_walk(staged: str, states_dir: str, partial: bool):
+    """``install``'s part for a walk (round 44): its record merged into ``<ns>_walk.json`` (``_merged_walk``) and,
+    unless ``partial``, the route's other states removed: what remains is one state per door, each from a walk the
+    record names.  A door of an earlier walk whose name is no step of the route any more (2.0.3.0: ``pending_walk``'s
+    ``retired``) leaves the record with its file and manifest entry, on a segment's install too."""
+    merged, retired = _merged_walk(staged, states_dir)
+    namespace = route_namespace(merged['route'])
+    for name in retired:
+        if os.path.exists(os.path.join(states_dir, name)):
+            os.remove(os.path.join(states_dir, name))
     write_json_atomic(walk_record_path(namespace, states_dir), merged, indent=1)
     manifest_path = os.path.join(states_dir, MANIFEST)
 

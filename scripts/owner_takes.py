@@ -3,7 +3,7 @@ archive, with an index (the owner, Nov 25: "Place these somewhere durable (along
 you, this may be an ongoing thing)"; and the same day: "not all save states I play need saving, only the ones I
 tell you about. I might save a few by accident, I might save some but make better ones and not use the others").
 
-    triforce job run --agent A --task T --subtask S --desc '...' --express --timeout 10m -- \\
+    triforce job run --agent A --task T --subtask S --desc '...' --priority 1 --timeout 10m -- \\
         .venv/bin/python scripts/owner_takes.py add PATH|NAME... [--from DIR] [--no-archive] [--entry-rule PATH]
     ... scripts/owner_takes.py sync [--no-archive] [--entry-rule PATH]
     ... scripts/owner_takes.py index [--entry-rule PATH]

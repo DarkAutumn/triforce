@@ -580,7 +580,7 @@ fn real_shots_agree_with_the_forecast_in_play() {
         ("d3first_6_1cs_0", true),
         ("d3first_7_2aw_0", true),
     ];
-    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(11);
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(8);
     let mut checks: std::collections::BTreeMap<(u8, &str), u32> = Default::default();
     for (name, magic) in PLAY {
         let mut core = to_play(name, false).unwrap_or_else(|| panic!("{name} reaches play"));

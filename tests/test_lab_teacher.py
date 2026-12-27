@@ -586,18 +586,6 @@ def test_the_mix_is_confirmed_on_a_second_block_of_seeds_against_the_best_single
 
 # ------------------------------------------------------------------------------------------------ the launch plan
 
-def _queue_row(group: str, parallel: int, megabytes: float, extra=()) -> dict:
-    return {'speed': {'gpu_peak_mb': megabytes},
-            'command': ['.venv/bin/python', '-m', 'triforce.lab.train', '--name', f'gen7-{group}', '--group', group,
-                        '--parallel', str(parallel), *extra]}
-
-
-PEAKS = [_queue_row('walkers', 18, 9590.0), _queue_row('walkers', 18, 9566.0), _queue_row('darknut', 20, 8244.0),
-         _queue_row('rooms', 8, 3016.0), _queue_row('boss-gohma', 8, 2070.0),
-         {'speed': {'gpu_peak_mb': 7398.0}, 'command': ['triforce', 'train', '--parallel', '20']},     # not a teacher
-         {'speed': {}, 'command': ['.venv/bin/python', '-m', 'triforce.lab.train', '--group', 'ganon']}]
-
-
 def _plan(tmp_path, teachers=None) -> dict:
     text = {
         'agent': 'Stage1Run207', 'task': '2.0.7.0', 'worktree': str(tmp_path / 'gen80'), 'harvest': '261219-gen7h',
@@ -611,34 +599,20 @@ def _plan(tmp_path, teachers=None) -> dict:
             {'group': 'darknut', 'run': 'r1', 'train': ['--parallel', '20']},
             {'group': 'boss-gohma', 'run': 'r1', 'train': ['--parallel', '8']},
             {'group': 'darknut-5x05', 'run': 'c1', 'continues': 'darknut', 'train': ['--parallel', '20']},
-            {'group': 'patra', 'run': 'r1', 'train': ['--parallel', '12']}]}
+            {'group': 'patra', 'run': 'r1', 'train': ['--parallel', '12'], 'gpu_gb': 4.5}]}
     path = tmp_path / 'plan.yaml'
     path.write_text(json.dumps(text))                          # JSON is YAML
     return launch.load(path)
 
 
-def test_lanes_go_by_the_gpu_memory_the_queue_recorded(tmp_path):
-    peaks = launch.peaks_of(PEAKS)
-    assert peaks == {'groups': {'walkers': pytest.approx(9590 / 1024), 'darknut': pytest.approx(8244 / 1024),
-                                'rooms': pytest.approx(3016 / 1024), 'boss-gohma': pytest.approx(2070 / 1024)},
-                     'games': {18: pytest.approx(9590 / 1024), 20: pytest.approx(8244 / 1024),
-                               8: pytest.approx(3016 / 1024)}}
-    found = launch.lanes(_plan(tmp_path), peaks)
-    assert [t['group'] for t in found['heavy']] == ['walkers', 'darknut', 'darknut-5x05', 'patra']
-    assert [t['group'] for t in found['light']] == ['rooms', 'boss-gohma']
-    assert found['memory']['darknut-5x05'][1] == 'the peak of trainings with 20 games'      # not its group's 8-game run
-    assert found['memory']['patra'] == (None, 'no record of the group or of its games: taken as heavy (give gpu_gb)')
-
-
 def test_every_read_is_chained_behind_its_training_and_a_room_teacher_is_fired_by_its_groups_run(tmp_path):
     config = _plan(tmp_path)
-    found = launch.plan(config, launch.peaks_of(PEAKS))
-    jobs = {job.key: job for job in found['jobs']}
-    # the heavy lane one after another, the light lane beside it; a failed training does not hold its lane
-    assert (jobs['train:walkers'].after, jobs['train:darknut'].after, jobs['train:patra'].after) == (
-        [], ['train:walkers'], ['train:darknut'])
-    assert (jobs['train:rooms'].after, jobs['train:boss-gohma'].after) == ([], ['train:rooms'])
-    assert not any(job.after_ok for job in found['jobs'] if job.kind == 'train')
+    found = launch.plan(config)
+    jobs = {job.key: job for job in found}
+    # every training joins the line at once: the queue has the card's memory to go by
+    trainings = [job for job in found if job.kind == 'train']
+    assert [job.teacher for job in trainings] == ['rooms', 'walkers', 'darknut', 'boss-gohma', 'patra']
+    assert not any(job.after for job in trainings)
     # every read behind its training, the bomb read behind the play
     for group in ('walkers', 'darknut', 'rooms', 'boss-gohma', 'patra'):
         for kind in ('read', 'sweep'):
@@ -647,25 +621,23 @@ def test_every_read_is_chained_behind_its_training_and_a_room_teacher_is_fired_b
     assert jobs['exit:walkers'].after == ['train:walkers'] and 'exit:darknut' not in jobs
     assert '--base-code' in jobs['exit:walkers'].command
     # the room teacher: no training yet (its --load names a run that does not exist), a fire job behind its group's
-    assert 'train:darknut-5x05' not in jobs and not any('--load' in job.command for job in found['jobs'])
+    assert 'train:darknut-5x05' not in jobs and not any('--load' in job.command for job in found)
     fire = jobs['fire:darknut-5x05']
-    assert (fire.after, fire.after_ok, fire.express) == (['train:darknut'], True, True)
+    assert (fire.after, fire.after_ok) == (['train:darknut'], True)
     assert fire.command[-5:] == ['launch', config['plan'], '--only', 'darknut-5x05', '--run']
-    assert found['jobs'][-1] is fire                             # after every training it could name
-    assert all(len(job.desc) <= 120 for job in found['jobs'])
+    assert found[-1] is fire                             # after every training it could name
+    assert all(len(job.desc) <= 120 for job in found)
     script = launch.commands(config, found)
-    assert '# HEAVY lane, one after another: walkers (9.4 GB' in script and 'patra (? GB' in script
+    assert script.count('--vram 4.5G') == 1 and script.count('--priority 1 ') == 1        # patra's training; the fire job
     assert '--after $TRAIN_WALKERS --after-ok' in script and '--after $READ_WALKERS --after-ok' in script
-    assert 'TRAIN_DARKNUT=$(' in script and '--after $TRAIN_WALKERS --timeout' not in script
+    assert 'TRAIN_DARKNUT=$(' in script
     assert "--ref 'gen7=" + str(tmp_path / 'gen80/target/s1run/reads/g7') + "/*'" in script     # quoted: a glob
     assert '--item 229' in script and script.count('--item') == 5       # walkers' five jobs
-    # the fire job's call: the continuation at the end of its lane, loading its group's run, with its own reads
-    fired = launch.plan(config, launch.peaks_of(PEAKS), 'darknut-5x05', {'heavy': '9805', 'light': '9700'})
-    train = fired['jobs'][0]
-    assert train.key == 'train:darknut-5x05' and train.after == ['9805']
-    assert train.command[train.command.index('--load') + 1] == 'gen8-darknut/r1'
-    assert [job.kind for job in fired['jobs']] == ['train', 'read', 'bombs', 'sweep']
-    assert '--after 9805 ' in launch.commands(config, fired)
+    # the fire job's call: the continuation, loading its group's run, with its own reads
+    fired = launch.plan(config, 'darknut-5x05')
+    assert fired[0].key == 'train:darknut-5x05' and not fired[0].after
+    assert fired[0].command[fired[0].command.index('--load') + 1] == 'gen8-darknut/r1'
+    assert [job.kind for job in fired] == ['train', 'read', 'bombs', 'sweep']
 
 
 def test_running_the_plan_queues_each_job_behind_the_ids_before_it_and_records_them(tmp_path):
@@ -678,7 +650,7 @@ def test_running_the_plan_queues_each_job_behind_the_ids_before_it_and_records_t
     def call(argv, cwd):
         calls.append((argv, cwd))
         return str(9800 + len(calls))
-    queued = launch.run(config, launch.peaks_of(PEAKS), log=lambda text: None, call=call)
+    queued = launch.run(config, log=lambda text: None, call=call)
     ids = {job.key: number for job, number in queued}
     assert ids['train:darknut'] == '9801' and all(cwd == config['worktree'] for _, cwd in calls)
     read = next(argv for argv, _ in calls if 'read-gen8-darknut-r1' in argv)
@@ -686,21 +658,20 @@ def test_running_the_plan_queues_each_job_behind_the_ids_before_it_and_records_t
     bombs = next(argv for argv, _ in calls if 'bombs-gen8-darknut-r1' in argv)
     assert bombs[bombs.index('--after') + 1] == ids['read:darknut']
     fire = next(argv for argv, _ in calls if 'fire-darknut-5x05' in argv)
-    assert fire[fire.index('--after') + 1] == '9801' and '--express' in fire
-    rows = launch.read_queued(Path(config['out']) / launch.QUEUED)
-    assert len(rows) == len(calls) and launch.last_trainings(rows) == {'heavy': '9801', 'light': ids['train:rooms']}
-    # the fire job, later: the continuation goes behind the heavy lane's last training on record
+    assert fire[fire.index('--after') + 1] == '9801' and fire[fire.index('--priority') + 1] == '1'
+    rows = [line.split('\t')[1:] for line in (Path(config['out']) / launch.QUEUED).read_text().splitlines()]
+    assert len(rows) == len(calls) and rows[0] == ['darknut', 'train', '9801', 'darknut-r1']
+    # the fire job, later
     calls.clear()
-    queued = launch.run(config, launch.peaks_of(PEAKS), only='darknut-5x05', log=lambda text: None, call=call)
+    launch.run(config, only='darknut-5x05', log=lambda text: None, call=call)
     train = calls[0][0]
-    assert train[train.index('--after') + 1] == '9801' and '--after-ok' not in train
+    assert '--after' not in train
     assert train[train.index('--load') + 1] == 'gen8-darknut/r1'
-    assert launch.last_trainings(launch.read_queued(Path(config['out']) / launch.QUEUED))['heavy'] == queued[0][1]
 
     def refuse(argv, cwd):
         raise launch.PlanError('the queue did not take it (exit 2): no run gen8-darknut/r1')
     with pytest.raises(launch.PlanError, match='train:darknut-5x05: .*queued so far: nothing'):
-        launch.run(config, launch.peaks_of(PEAKS), only='darknut-5x05', log=lambda text: None, call=refuse)
+        launch.run(config, only='darknut-5x05', log=lambda text: None, call=refuse)
 
 
 def test_a_plan_that_cannot_be_laid_out_says_what_to_change(tmp_path):
@@ -763,7 +734,6 @@ def test_the_cli_reads_tables_and_refuses_with_a_reason(tmp_path, capsys, monkey
     assert 'played no part in choosing it' in capsys.readouterr().err
     monkeypatch.undo()
     config = _plan(tmp_path, [{'group': 'rooms', 'run': 'r1', 'train': ['--parallel', '8']}])
-    monkeypatch.setattr(launch, 'read_peaks', lambda: launch.peaks_of(PEAKS))
     assert cli.main(['launch', config['plan']]) == 0
     assert 'TRAIN_ROOMS=$(' in capsys.readouterr().out
 

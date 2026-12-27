@@ -25,6 +25,26 @@ reward:
   # unwritten default, 0.85 V and 1.7 V.
   split_one_side: 0.6
   split_both: 2.0
+  # 2.1.0.0, no pay for range (the owner, Dec 25: "No from farther should pay just the damage it inflicts. I think we'll
+  # drop that from any% too for the next retrain"): a sword shot's hit pays what the blade's does, 0.25, whatever the
+  # distance. Until 2.0.6.1 it paid 0.50, 0.05 more from afar, 0.50 more for a kill out of the blade's reach, 0.10 for a
+  # shot lined up right whether it hit or not, and cost 0.02 a decision lined up and not fired. What it changes, room by
+  # room: docs/reward-faults.md.
+  beam_hit_reward: 0.25
+  beam_distance_reward: 0
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0
+  # 2.1.0.0, three faults put right (docs/reward-faults.md has each one's steps and rooms):
+  # - the shot is projected from where its first frame ends, not a frame late. It is read by the lined-up shot's two
+  #   terms alone, which are 0 above: a task that turns one on again gets the right projection.
+  beam_first_frame: true
+  # - a monster that leaves by itself, or starts over as it was born, pays nothing: only health a weapon took does
+  #   (6x78's Wizzrobes dying with their ringleader, what a Vire had left when it splits, ox5f's Zora coming up).
+  weapon_hits_only: true
+  # - the overworld's two rock walls (ox05, ox2c) pay for the bomb that opens them, as a dungeon's wall does: until now
+  #   the route's own bomb there was charged and nothing paid.
+  overworld_walls: true
   # The heart price is `_heart_price.yaml` (2.0.5.0): potential 20, a floor of 0.6 a heart, cap 1, the exit term, on
   # the 15 dungeon tasks that price hearts and the 10 overworld families. Not here: the other d3first tasks price
   # none. 2.0.4.0 stated `potential: 57` on the 15 (plan item 86: 2.0.3.0's refit lowered the mean heart 2.9 times,
@@ -50,6 +70,21 @@ reward:
   #   cap 1 + quit charge       0.70 / 0.98 / 0.97                                 0.71 / 0.86 / 0.93
   # Random play from the walk states at cap 1: a death -23.9 (4:0x02) and -22.9 (3:0x4c), a wrong exit -20.8, a
   # `stuck` -11.8 (2.0.3.0's code: -22.5, -22.8, -19.9, -11.2).
+# A stall is a failure in every task (2.1.0.0; the owner, Dec 26: "Yep" to a stall that costs the teachers from scratch).
+# Until 2.0.6.1 five tasks said so and 29 cut the episode at 600 quiet actions and paid what the network itself thought
+# the moment worth, so a network that stood off a fight never heard it was losing. Now `no_damage_frames` in one room
+# with no hit dealt or taken, or the whole budget (`max_steps`), end the room as lost: the 20 of any failure, and
+# where hearts are priced the capped price of the killing blow too, so standing off never comes cheaper than the same
+# hearts lost at the same moment (gen4-rooms learned to stall when a death cost 40 and a stall 20: the cap of 1, above).
+# In frames with Link in control (Ganon's scene is not his stall), as the discount goes: an action is 4 to 70 of them. The number, from every visit of 2.0.6.1's 5,000 games that
+# left its room rightly (1,267,814; `~/zelda/research/tasks210/stall.md`): 2,400, 40 seconds, but 1,800 for the overworld
+# and the rooms he only crosses or clears at once (their longest quiet stretch is about 1,470), and 1,440 for Gleeok. It would
+# have cut 18 of those visits, all long past their room's usual time: no good play. The Wallmasters keep the old cutoff
+# (wallmaster.yaml). Shorter costs more (nothing tells the network how long it has stood there, so it feels the failure
+# averaged over the stretch: 6.3 at 2,400 frames, 7.9 at 1,800), and at the stretch's start it is still small, 1.0 at
+# 2,400: so read the stalls at iteration 100-300.
+endings: {no-damage: hard-failure, max-steps: hard-failure}
+no_damage_frames: 2400
 # The boomerang off (2.0.5.0, the no-boomerang run; the owner, Dec 8: "try a run where the only thing we do is remove
 # the boomerang"; backlog "A run with the boomerang removed"): BOOMERANG masked in every task of the generation, and
 # Dungeon 1's boomerang never taken (the owner, Dec 13: "No boomerang means DONT pick it up. That room needs to bypass
@@ -110,6 +145,14 @@ clips: {enabled: true, off_share: 0}
 # under observation schema 14 (docs/bomb-proximity.md §9: base 261219-mined14, the same sample converted again, and
 # `demo_rewrite finish --rerender`, every visit's actions kept). The harvest and the tracks stay:
 # `--data harvested=261219-gen7h --data demos=261219-gen14`.
+# 2.1.0.0 (Lessons, Dec 26): everything is of 2.0.6.1's official games on seeds 40000-42999 (43000-44999 are held out for
+# the paired measurement, `scripts/training_set.py`). The harvest is 261226-gen8h2 (at most 300 a door: 79,772 arrivals at
+# 266 doors; 26 with the red candle before 7x4a's cellar set aside), played on the console's first timing and checked
+# against the walk of the second: a real state of the route is as good a start on either. The demonstrations are 150
+# qualifying visits a route step by strata (a dropped pack of bombs one of them), rewritten (wrong swings, missed and
+# spoiled bombs), with 0x31's screen wrap and 9x10's push from the corridor by script (`scripts/taught_ways.py`). The
+# tracks' snapshot is pinned in `triforce/data_pins.yaml`; these two are named at the launch:
+# `--data harvested=261226-gen8h2 --data demos=261226-gen16`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
@@ -126,7 +169,8 @@ harvested_fraction: 0.5
 # 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
 # 2.0.5.0: 2.0.4.0's (the same two sets of 2.0.4.0's games; the table refit on r45-int's route, Data205).
 # 2.0.5.1: 2.0.5.0's (its two official sets of 2,500 games from power on, seeds 0-4999; Data2051, Dec 18).
-arrivals_from: 2.0.5.0
+# 2.1.0.0: 2.0.6.1's (3,000 of its games, seeds 40000-42999; Lessons, Dec 26).
+arrivals_from: 2.0.6.1
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider

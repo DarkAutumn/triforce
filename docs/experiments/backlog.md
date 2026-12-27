@@ -321,6 +321,15 @@ been retrained on the corrected order):
     played blind against his 0.15. Played in 13 of 4,623 games.
   - 0:0x2d S -> N (109) and 0:0x4f S -> N (184) by the vertical wrap: about 10 frames each by the count of tiles, not
     played; CLIP N and S are offered on no any% room.
+- [ ] **9:0x10's block pushed W from the corridor** (the lead, Dec 26, on RoomSearch's find). Built, off:
+  `reward.push_trip` (docs/architecture.md "The push block's side"), `specialists/d3first/_push_trip.yaml`. By script
+  from 40 states at the last kill of real games, a room's frames from there to the stairs or door: 9:0x10 396 with the
+  nearest side (E every time), 343 with the whole trip's (W 28, E 12), 347 always W; the eight other rooms with a push
+  change by 3 frames or fewer. 2.0.6.0 untrained, the same arrivals and seeds both ways: 9:0x10 1,497 of 1,500 won both
+  ways and 26.3 ± 2.4 frames slower with the switch. It still pushes E in about four of five visits, 43 ± 4 frames later
+  than before; where it takes W instead of E (108 of 600) it saves 43 ± 10. The seven others looked at (500 each; 7:0x0d
+  is W by data): the same wins, -1.9 to +2.1 frames. So it stays off for 2.0.6.0 and is for a generation that trains
+  with it, 9:0x10 alone being worth it (`push_block: [W]` there, as 7:0x0d has, gives nearly as much in data alone).
 - [ ] **Later, the owner's stated goal:** a win without a cheated bomb. Drops only; the walls' shortfall is counted
   until the bomb economy closes it (old backlog "A win without a cheated bomb").
 
@@ -1829,7 +1838,8 @@ here is scheduled; each names its first test.
   difference). `gen7-walkers/r1` dithered there in 10 of 300 visits while the path map and reward were right. A
   longer scale (or a second, coarser distance) is an observation change for a future schema; measure how often a
   route target sits past 32 tiles first.
-- **The demonstration sampler's fastest tier drops every hurt pickup** (HeartDrops, Dec 21,
+- **Done for 2.0.6.0 (Dec 22) and 2.1.0.0 (Dec 26, dropped packs of bombs too): the sampler takes its visits by strata**
+  (docs/lab.md "Mined demonstrations"). **The demonstration sampler's fastest tier drops every hurt pickup** (HeartDrops, Dec 21,
   `~/zelda/research/heart-drops/README.md`): with 2.0.5.0's 5,000 games, doors with enough qualifying visits switch to
   the fastest 10%, and a hurt visit that heals (the criteria require taking a reachable heart while hurt) is slower,
   so 7x1c, 5x24 and 1x35's demonstrations hold no hurt pickup at all (gen12/gen14; 2.0.4.0's had 55, 17, 3). 2.0.6.0's
@@ -1837,7 +1847,7 @@ here is scheduled; each names its first test.
   Next generation: split the speed tier by whether a drop fell while Link was hurt (keep the fastest of each). The
   survival at stake this generation is small (about 0.1-0.3 points a game; drops before a triforce are worth nothing),
   and the reward in heart-priced tasks itself prefers leaving a heart more than 20-30 frames off the way.
-- **The demonstration sampler also drops whole fights** (Waiting, Dec 21, `~/zelda/research/waiting/README.md`): at
+- **Done, as above: the demonstration sampler also drops whole fights** (Waiting, Dec 21, `~/zelda/research/waiting/README.md`): at
   Patra's 9x16 W the fastest 10% of 2.0.5.0's visits are the walk-throughs (201 of 300 arrivals don't fight), so
   `261219-gen14` holds no fight row there (gen11: 4,725), and the teacher's fight there is passive (long WAIT streaks,
   every enemy more than 32 px away). The sampler fix for the heart drops should keep each door's fights and its hurt

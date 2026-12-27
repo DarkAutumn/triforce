@@ -2,7 +2,7 @@
 plays darknut@d3first's demonstrations, group by group (argmax agreement and mean log-prob of the demonstrated action),
 as PPO's cloning term scores them.  A job of the queue:
 
-    triforce job run ... --express --timeout 10m -- .venv/bin/python scripts/experiments/r43_demo_fit.py CKPT...
+    triforce job run ... --priority 1 --timeout 10m -- .venv/bin/python scripts/experiments/r43_demo_fit.py CKPT...
 """
 import sys
 import torch

@@ -385,7 +385,7 @@ fn two_gibdos_exchanged_read_as_their_rows_exchanged() {
 
 #[test]
 fn the_shot_beat_is_unknown_until_a_shot_is_seen_then_tells_the_next() {
-    // 9x15 from the west: three Blue Wizzrobes. Link is put mid-room, where they line up with him and shoot.
+    // 9x15 from the west: three Blue Wizzrobes. Link is put in the E half, where they line up with him and shoot.
     let Some((mut room, _)) = Room::load("d3first_9_15w_0") else { return };
     let (known, time) = (r("shot_beat_known"), r("shot_beat_time"));
     let phases = [r("frame_phase_32"), r("frame_phase_64")];
@@ -394,7 +394,7 @@ fn the_shot_beat_is_unknown_until_a_shot_is_seen_then_tells_the_next() {
     let (mut shots, mut last_time) = (0, 0.0);
     for frame in 0..900 {
         if frame == 5 {
-            room.s.apply_ram(&[(Var::LinkX, 0x78), (Var::LinkY, 0x8D)]);
+            room.s.apply_ram(&[(Var::LinkX, 0xC0), (Var::LinkY, 0x8D)]);
         }
         let obs = room.frame(0);
         let ram = room.ram();

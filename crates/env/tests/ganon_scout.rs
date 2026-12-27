@@ -314,7 +314,7 @@ fn moved(state: &GameView, slot: usize, k: u8, map: &Arc<GameMap>) -> GameView {
 
 fn observe(builder: &ObservationBuilder, state: &GameView, objective: &Objective) -> Observation {
     let wavefront = target_wavefront(objective, state, &RewardConfig::default());
-    builder.clone().after_frames(state, objective, wavefront.as_ref(), &compute_action_mask(state), 1)
+    builder.clone().after_frames(state, objective, wavefront.as_deref(), &compute_action_mask(state), 1)
 }
 
 #[test]
@@ -371,9 +371,9 @@ fn the_mask_arm_reads_as_the_open_arm_but_while_ganon_is_invisible_and_then_read
         }
         // Both builders move on with their own observations (velocities and last-seen memory).
         let wavefront = target_wavefront(&objective, &state, &RewardConfig::default());
-        open.after_frames(&state, &objective, wavefront.as_ref(), &compute_action_mask(&state), 1);
+        open.after_frames(&state, &objective, wavefront.as_deref(), &compute_action_mask(&state), 1);
         let wavefront = target_wavefront(&seen, &state, &RewardConfig::default());
-        mask.after_frames(&state, &seen, wavefront.as_ref(), &compute_action_mask(&state), 1);
+        mask.after_frames(&state, &seen, wavefront.as_deref(), &compute_action_mask(&state), 1);
         prev = Some(state);
     });
     if open_core().is_some() {

@@ -12,10 +12,10 @@ from typing import Optional
 
 
 # Games a whole-game chain plays at once unless told otherwise (`eval-chain`, `eval-batch`, `full_runs.py`,
-# `clean_games.py`), each on a thread of its own when a served network acts. A game mostly waits for the network's
-# answer, so more games than cores fill its batches: 40 gave x1.5 the decisions a second of 20 at the same load, 64 no
-# more (docs/performance.md "What a chain costs").
-CHAIN_GAMES = 40
+# `clean_games.py`), each on a thread of its own when a served network acts. A game mostly waits for the
+# network's answer, so it takes several a processor to keep the processors busy: 7, 140 on the training machine; 100
+# play a little slower, 240, the most measured, hardly faster (docs/performance.md "One process").
+CHAIN_GAMES = min(7 * len(os.sched_getaffinity(0)), 240)
 
 
 def load_chain_route(route_name: str, stop_at=None, start_from=None, power_on=None, clips=True,
@@ -139,9 +139,9 @@ def check_output(output, provenance: Optional[dict], append: bool) -> Optional[d
         return None
     existing = json.loads(meta.read_text(encoding='utf-8'))
     batch = {k: v for k, v in provenance.items() if k not in BATCH_FIELDS}
-    if existing['provenance'] != batch:
-        differ = sorted(k for k in existing['provenance'].keys() | batch.keys()
-                        if existing['provenance'].get(k) != batch.get(k))
+    played = {'timing': 'V1', **existing['provenance']}         # a set from before the second timing names none
+    if played != batch:
+        differ = sorted(k for k in played.keys() | batch.keys() if played.get(k) != batch.get(k))
         raise RunnerError(f"--append: {output} was played by different inputs ({', '.join(differ)} differ; "
                           f"see {meta}); write a new --output")
     seeds = set(range(provenance['first_seed'], provenance['first_seed'] + provenance['runs']))
@@ -275,7 +275,7 @@ def _cmd_eval_chain(args):
     from . import replay
     from .events import EventLog, has_plan, logged_job
     from .jobs import announce, work
-    from . import manifest, store
+    from . import gpu, manifest, store
     from .registry import AID_REFUSED, act_override, draws, teacher_aid_act, team_in_use, use_team
     from .runner import (RunnerError, check_configs, check_overrides, check_scope, check_team, parse_overrides,
                          power_on_options)
@@ -285,7 +285,6 @@ def _cmd_eval_chain(args):
         # aid by accident (`ChainRunEnv` refuses both too; the lead, Dec 22).
         raise RunnerError(f"--act {args.act}: {AID_REFUSED}; a chain doesn't carry them (play them with triforce "
                           f"evaluate from a harvest's states)")
-    nice = os.nice(0)
     use_team(args.team, args.models_dir)
     team = team_in_use(args.models_dir)
     configs = {config.name: config for config in (load_specialist(path) for path in args.specialist_config)}
@@ -324,7 +323,9 @@ def _cmd_eval_chain(args):
             + ('-arrivals' if args.arrivals else '') + ('-power-on' if args.power_on else ''))
     from .runner import chain_entry  # pylint: disable=import-outside-toplevel
     chain = chain_entry(args.route, args.runs, args.parallel, args.start_from, args.stop_at, bool(args.power_on))
-    announce('chain', work(chain_steps=args.runs * route.steps_played(), chains=[chain]), what)
+    announce('chain', work(chain_steps=args.runs * route.steps_played(), chains=[chain]), what,
+             gpu.serving('chain', games=min(args.parallel, args.runs), team=None if team is None else team['name'],
+                         models=args.models_dir, checkpoints=sorted(args.checkpoint or ())))
     # --events into a folder with a plan: its driver (e.g. triforce eval-batch) owns the stream and the final 'end',
     # and this chain's counter is named for its stream (the batch's entry); into a folder without one: this chain
     # writes a plan there (the stream is the plan's), so the GUI lists it, and its counter is the job's 'runs'.
@@ -333,7 +334,7 @@ def _cmd_eval_chain(args):
     log = nullcontext() if driven else logged_job(
         what, 'chain', [], args.logs_dir, directory=None if stream is None else stream.parent, log=not args.no_log,
         work=work(chain_steps=args.runs * route.steps_played()),
-        events=stream.name if stream else 'round.jsonl', chain_runs=args.runs, nice=nice)
+        events=stream.name if stream else 'round.jsonl', chain_runs=args.runs)
     with log as plan:
         if output is None:
             output = str(store.output_dir('chains') / default_name)
@@ -359,8 +360,7 @@ def _cmd_eval_chain(args):
         if events is not None:
             events.emit('chain_start', runs=args.runs, parallel=args.parallel, overrides=overrides or None,
                         act=args.act, route=args.route, start_from=args.start_from, stop_at=args.stop_at,
-                        power_on=route.power_on, output=output, replays=args.replays, provenance=provenance,
-                        nice=nice)
+                        power_on=route.power_on, output=output, replays=args.replays, provenance=provenance)
         try:
             chain_output = ChainOutput(output, provenance, existing, recipe)
             progress = chain_progress_events(events, args.runs, stream.stem if driven else None, route)
@@ -563,7 +563,7 @@ def main(argv=None):
     sub.add_parser('play', help="python -m triforce.play ...")
     sub.add_parser('evaluate', help="python -m triforce.evaluate ... (one specialist on its own rooms)")
     sub.add_parser('eval-batch', help="python -m triforce.eval_batch NAME ... (evaluations and chain segments in "
-                                      "one log folder, one after another, niced)")
+                                      "one log folder, one after another)")
     sub.add_parser('room-stats', help="python -m triforce.room_stats TAG ... (per-room chain and eval statistics "
                                       "by scope: game-start, segments, room only)")
     sub.add_parser('convert-model', help="python -m triforce.convert RUN_DIR... | --promoted --out DIR (widen "

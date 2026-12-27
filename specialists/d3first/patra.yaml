@@ -2,7 +2,7 @@
 # (specialists/patra.yaml, which today's team and d2first read unchanged) on d3first's states alone, with the
 # generation's switches (_generation.yaml) (its `warm_start: moldorm` is off: from scratch). The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
-extends: [../patra.yaml, _generation.yaml, _heart_price.yaml]
+extends: [../patra.yaml, _generation.yaml, _bomb_drops.yaml, _heart_price.yaml]
 state_routes: [d3first]
 # 2.0.3.0 (no red ring): 9x27, the ring stretch's Patra, left d3first; its room stays tagged for a Link who strays
 # (routes.yaml `families:`), without start states. 9x16 is entered from W only (`9_16w`; the walk's install

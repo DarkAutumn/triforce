@@ -23,7 +23,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from triforce import jobs, registry  # noqa: E402  pylint: disable=wrong-import-position
+from triforce import _native, jobs, registry  # noqa: E402  pylint: disable=wrong-import-position
 from triforce.lab.auxiliary import AuxLoss  # noqa: E402  pylint: disable=wrong-import-position
 from triforce.lab.rehearse import STAGED_ENV, Rehearsal  # noqa: E402  pylint: disable=wrong-import-position
 from triforce.ppo import PPO, PPOConfig, SHARED_HEADS_ENV  # noqa: E402  pylint: disable=wrong-import-position
@@ -151,7 +151,7 @@ def main() -> int:
 
 
 def serve_beside_learner(batch: Batch, rehearse_keys: list, seconds: float, rows: int = 6) -> dict:
-    """The served network's answers (``Server.answer``, CUDA graphs as in a lab training) to batches of ``rows``
+    """The served network's answers (``Server.launch`` and ``land``, CUDA graphs as in a lab training) to batches of ``rows``
     cache observations, one after another on a thread for ``seconds``, alone and beside the update running on the
     main thread (the GIL and the GPU shared, as in a training): the answers' median and 90th-percentile milliseconds
     and the update's seconds."""
@@ -159,21 +159,22 @@ def serve_beside_learner(batch: Batch, rehearse_keys: list, seconds: float, rows
     from triforce.nets import serve  # pylint: disable=import-outside-toplevel
     serve.learner_process(graphs=True)
     obs = {k: v[:rows].numpy() for k, v in batch.arrays['obs'].items()}
-    obs = {k: v.astype(np.uint8 if k in ('entity_types', 'grid') else np.int16) if k in LONG else v
-           for k, v in obs.items()}
     obs['action_mask'] = batch.arrays['masks'][:rows].numpy()
-    request = {'obs': obs, 'slot': np.arange(rows), 'model': np.zeros(rows, dtype=np.int64), 'job': np.arange(rows),
-               'step': np.zeros(rows, dtype=np.int64), 'bootstrap': np.zeros(rows, dtype=bool)}
+
+    class Request:
+        model, slot, job, step, bootstrap = 0, list(range(rows)), list(range(rows)), [0] * rows, [False] * rows
+
+        def __len__(self):
+            return rows
 
     class Queue:
-        logits_size = 11 * 13
+        native = _native.ExternalQueue()
+        logits_size, row_bytes, packed = native.logits_size, native.row_bytes, native.packed
 
-        @staticmethod
-        def answer(slots, logits, values, hit):
+        def answer(self, batch, answers):
             pass
 
-        @staticmethod
-        def policy(index, weights):
+        def policy(self, index, weights, wand=None):
             return index
 
     out = {}
@@ -182,14 +183,18 @@ def serve_beside_learner(batch: Batch, rehearse_keys: list, seconds: float, rows
     server.queue = Queue()
     server._start = lambda: None     # pylint: disable=protected-access
     server.serve_copy(network, key='student')
-    server.answer(request)          # the capture, while nothing else uses the GPU
+    flight = server._flights()[-1]   # pylint: disable=protected-access
+    for name, _, dtype, at in Queue.packed:
+        row = np.ascontiguousarray(obs[name].reshape(rows, -1).astype(dtype)).view(np.uint8)
+        flight.taking[:rows, at:at + row.shape[1]] = row
+    server.land(server.launch(Request(), flight))        # the capture, while nothing else uses the GPU
     for case in ('alone', 'beside the update'):
         latencies, stop = [], threading.Event()
 
         def ask():
             while not stop.is_set():
                 began = time.perf_counter()
-                server.answer(request)
+                server.land(server.launch(Request(), flight))
                 latencies.append(time.perf_counter() - began)
         thread = threading.Thread(target=ask)
         thread.start()

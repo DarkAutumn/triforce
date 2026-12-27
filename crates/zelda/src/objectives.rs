@@ -22,7 +22,7 @@ use crate::room_entry::ROOM_FLAGS_OW;
 use crate::room_state::{SecretTrigger, decode_room_state, room_flags};
 use rand::{Rng, RngExt};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 pub const FLAG_ITEM_TAKEN: u8 = 0x10;
@@ -100,6 +100,14 @@ const CELLAR_EAST_COLUMN: i32 = 16;
 /// IsRoomAllDead ($34D): the room's monsters are all dead (a push block moves only then, asm:PushBlock_Update).
 const ROOM_ALL_DEAD: u16 = 0x34D;
 const PUSH_DIRECTIONS: [Direction; 4] = [Direction::N, Direction::S, Direction::E, Direction::W];
+/// Tiles of walking (8 pixels at 1.5 pixels a frame) the 16 frames of pressing before a push block moves are worth, and
+/// the least the way on from it takes: the block slides for 32 frames before the stairs or the shutter open
+/// (asm:PushBlock_State0Idle, asm:PushBlock_State1Moving).
+const PUSH_PRESS: i32 = 3;
+const PUSH_SLIDE: i32 = 6;
+/// The top-left tile of the stairs a pushed block reveals, in every room (X `$D0`, Y `$60`:
+/// asm:Secret_Trigger5BlockStairs).
+const PUSHED_STAIRS: Tile = (26, 4);
 const COMBAT_SHUTTER_TRIGGERS: [SecretTrigger; 4] = [
     SecretTrigger::AllDead,
     SecretTrigger::Ringleader,
@@ -677,6 +685,39 @@ fn purchase_held(kind: &str, state: &GameView) -> Option<bool> {
     }
 }
 
+/// Where Link starts the whirlwind's plays, the first of them facing one of `facings` ([`crate::whirlwind::starts_at`]):
+/// his own tile where he can as he stands; else (at a screen edge the game drops his B press) the first tile he walks to
+/// where he can, straight on before a turn (the relay, Dec 26: 1,000 of 1,000 games that came into 0:0x52 from N went
+/// back out; one step S of the edge he plays at once).
+fn playable_spot(state: &GameView, facings: u8) -> Tile {
+    use crate::attack::Link;
+    let (here, link) = (state.link.tile(), Link::read(&state.ram()[..0x800]));
+    if crate::whirlwind::starts_at(state, link, facings) {
+        return here;
+    }
+    let mut ways = [Direction::S, Direction::N, Direction::E, Direction::W];
+    ways.sort_by_key(|d| d.value() != link.dir);
+    let (mut seen, mut todo) = (BTreeSet::from([here]), VecDeque::from([here]));
+    while let Some((c, r)) = todo.pop_front() {
+        for d in ways.into_iter().filter(|&d| state.room().can_move(c, r, d)) {
+            let (dx, dy) = d.vector();
+            let tile = (c + dx as i32, r + dy as i32);
+            if !(0..32).contains(&tile.0) || !(0..22).contains(&tile.1) || tile == here {
+                continue;
+            }
+            // A tile's grid point: X `8c`, Y `$3D + 8r`.
+            let (x, y) = ((tile.0 * 8) as u8, (tile.1 * 8 + 0x3D) as u8);
+            if crate::whirlwind::starts_at(state, Link { x, y, dir: d.value(), offset: 0, frac: 0, ..link }, facings) {
+                return tile;
+            }
+            if seen.insert(tile) {
+                todo.push_back(tile);
+            }
+        }
+    }
+    here
+}
+
 /// What the map objective's next rooms come from: the route step Link plays in this room, or the shortest way to
 /// the target (location, target, keys, collected key rooms, opened doors, Link's progress: it picks the route
 /// exits the way may prefer).
@@ -804,6 +845,8 @@ pub struct GameCompletion {
     clips_allowed: bool,
     /// The acting specialist's `reward.keep_fairy` ([`GameCompletion::set_keep_fairy`]; default off).
     keep_fairy: bool,
+    /// The acting specialist's `reward.push_trip` ([`GameCompletion::set_push_trip`]; default off).
+    push_trip: bool,
     /// The way the route follows through its stretches (true: the clip way). It is the switch's, but for one case:
     /// turned on while Link is on a plain-way step, the plain way holds until the stretch's rejoin (round 22).
     way: bool,
@@ -849,6 +892,7 @@ pub struct RouteMemory {
     pub wrap_ways: bool,
     pub clips_allowed: bool,
     pub keep_fairy: bool,
+    pub push_trip: bool,
     pub way: bool,
     pub entry: Option<String>,
     pub repick: bool,
@@ -938,6 +982,7 @@ impl GameCompletion {
             clips: false,
             wrap_ways: false,
             keep_fairy: false,
+            push_trip: false,
             clips_allowed: true,
             way: start.and_then(|s| s.way).is_none_or(Way::clips),
             entry: start.map(|s| s.entry.clone()),
@@ -992,6 +1037,7 @@ impl GameCompletion {
             wrap_ways,
             clips_allowed,
             keep_fairy,
+            push_trip,
             way,
             entry,
             repick,
@@ -1025,6 +1071,7 @@ impl GameCompletion {
             wrap_ways: *wrap_ways,
             clips_allowed: *clips_allowed,
             keep_fairy: *keep_fairy,
+            push_trip: *push_trip,
             way: *way,
             entry: entry.clone(),
             repick: *repick,
@@ -1064,6 +1111,7 @@ impl GameCompletion {
         gc.wrap_ways = memory.wrap_ways;
         gc.clips_allowed = memory.clips_allowed;
         gc.keep_fairy = memory.keep_fairy;
+        gc.push_trip = memory.push_trip;
         gc.way = memory.way;
         gc.entry = memory.entry;
         gc.repick = memory.repick;
@@ -1087,6 +1135,13 @@ impl GameCompletion {
     /// streak stands at 15, a FIGHT aims only at the monsters whose death can drop the fairy, while one is left.
     pub fn set_keep_fairy(&mut self, keep: bool) {
         self.keep_fairy = keep;
+    }
+
+    /// The acting specialist's `reward.push_trip` (the lead, Dec 26; a chain sets it per room): a push block is pushed
+    /// from the side that makes the whole trip shortest, the walk to it, the push and the way on, not from the nearest
+    /// ([`GameCompletion::push_block_targets`]).
+    pub fn set_push_trip(&mut self, on: bool) {
+        self.push_trip = on;
     }
 
     /// The run-time clips switch (round 22). From the next [`GameCompletion::objectives`] on, the path search and the
@@ -1938,6 +1993,9 @@ impl GameCompletion {
         }
         self.open_raft_crossings(state);
         self.check_cave_waypoint(prev, state);
+        if entered && let Some(step) = self.step {
+            self.check_skipped_rupees(step, state);
+        }
         self.check_more_bombs_man(state);
         // Every finished waypoint goes, not one per call (a completion without a step keeps them all at first); the
         // heart and shop baselines with it, so the next waypoint (0x2f's cave after 0x2c's) is judged on its own.
@@ -2056,7 +2114,8 @@ impl GameCompletion {
 
     /// The whirlwind step's objective (round 26), when Link plays one in his room ([`crate::whirlwind::plan`]): the
     /// landing room (the next step's) is the correct exit, the target his own tile, on the coming whirlwind's row
-    /// (play while the mask offers RECORDER, then stand still; [`GameCompletion::recorder_facings`]). A whirlwind that
+    /// (play while the mask offers RECORDER, then stand still; [`GameCompletion::recorder_facings`]), or on a route with
+    /// `macros: {whirlwind_spots: true}` the nearest place where the recorder can be played ([`playable_spot`]). A whirlwind that
     /// came and went comes again only once the room is entered again: then the room's edges Link can walk to are
     /// retreats (no failure) and their exits the targets, and the neighbour leads back ([`GameCompletion::target`]).
     /// Without the level's triforce piece no whirlwind goes there: the route is `missed`.
@@ -2067,7 +2126,8 @@ impl GameCompletion {
         let landing = self.map.routes[&self.route][self.step? + 1].location();
         let mut objective = self.no_objective(state);
         let tile = |x: i32, y: i32| Position::new(x, y).tile();
-        match crate::whirlwind::plan(state, level) {
+        let plan = crate::whirlwind::plan(state, level);
+        match plan {
             Plan::Never => {
                 self.missed = Some(format!("no triforce piece of level {level}: no whirlwind goes to {landing}"));
             }
@@ -2094,11 +2154,13 @@ impl GameCompletion {
                 // The dock warp (round 36): the land below the water spot beside the dock (its G, where the clip into
                 // the water starts), until Link stands in the water there (`crate::clips::dock_spot`).
                 let spot = dock.then(|| crate::clips::dock_spot(state.room())).flatten();
-                let (x, y) = match spot {
-                    Some((x, row)) if !crate::clips::on_dock_spot(state) => (x, row + 16),
-                    _ => (state.link.position.x, state.link.position.y),
+                let at = match spot {
+                    Some((x, row)) if !crate::clips::on_dock_spot(state) => tile(x, row + 16),
+                    _ => match plan {
+                        Plan::Play { facings, .. } if !dock && self.macros.whirlwind_spots => playable_spot(state, facings),
+                        _ => state.link.tile(),
+                    },
                 };
-                let at = tile(x, y);
                 objective.targets.insert(Target::Tile(at));
                 let role = if spot.is_some() { Role::DockWarp(at) } else { Role::Whirlwind { row: at.1 } };
                 objective.labels.push((Target::Tile(at), role));
@@ -2227,6 +2289,30 @@ impl GameCompletion {
         if let Some(room) = skipped.map(|i| steps[i].location()) {
             let item = self.map.get(room).and_then(|r| r.treasure.as_deref()).unwrap_or("item").replace('-', " ");
             self.missed = Some(format!("went past {room} without the {item}"));
+        }
+    }
+
+    /// A route that enforces its items: Link is on the route again past a cave whose rupees it counts on, and never took
+    /// them (the relay, Dec 26: 268 of 277 games left 0:0x1e by W, past 0x0f's hundred, onto the later step of 0x1d).
+    /// The steps ahead match him, for no count of rupees is part of a step, but the cave stays the waypoint: in the
+    /// candle's shop he was led out, and outside it back in, to the end of the game. In the cave's own room he has not
+    /// gone past it: back out of the cave without them he is led in again.
+    fn check_skipped_rupees(&mut self, step: usize, state: &GameView) {
+        if self.items.is_none() || self.missed.is_some() {
+            return;
+        }
+        let steps = &self.map.routes[&self.route];
+        let here = state.full_location();
+        let skipped = self.waypoints.iter().find(|w| {
+            w.kind == WAYPOINT_RUPEES
+                && w.step < step
+                && (w.location.level, w.location.value) != (here.level, here.value)
+                && steps[w.step].on_way(self.way)
+                && !item_taken(w.location, state)
+        });
+        if let Some(cave) = skipped.map(|w| w.location) {
+            let room = MapLocation::new(cave.level, cave.value, false);
+            self.missed = Some(format!("went past {room} without the rupees"));
         }
     }
 
@@ -2478,7 +2564,8 @@ impl GameCompletion {
     /// While the objective needs the room's push block moved ([`GameCompletion::push_wanted`]), the targets are the
     /// tiles Link pushes it from (Link's top-left tile; pushing N he stands half inside the block's lower row, as
     /// the game lets him, pushing S on top of it, E and W beside it) instead of the stairs or the shut door.  The
-    /// push itself needs 16 frames of pressing, and a room without living monsters.
+    /// push itself needs 16 frames of pressing, and a room without living monsters.  All the ways the block may be
+    /// pushed are targets, so the nearest leads; with [`GameCompletion::set_push_trip`] only the shortest trip's.
     fn push_block_targets(&self, state: &GameView, objective: MapObjective) -> MapObjective {
         let (targets, rooms) = objective;
         let Some(directions) = self.push_wanted(state, &rooms) else {
@@ -2489,7 +2576,7 @@ impl GameCompletion {
             block.iter().map(|t| t.0).min().unwrap_or(0),
             block.iter().map(|t| t.1).min().unwrap_or(0),
         );
-        let out = directions
+        let out: Vec<Aim> = directions
             .iter()
             .map(|&direction| {
                 let at = match direction {
@@ -2501,7 +2588,43 @@ impl GameCompletion {
                 (Target::Tile(at), Role::PushBlock { tile: (col, row), direction })
             })
             .collect();
+        let out = if self.push_trip { self.shortest_push(state, &rooms, out) } else { out };
         (out, rooms)
+    }
+
+    /// The `pushes` ([`GameCompletion::push_block_targets`]) whose whole trip is shortest from where Link stands: the
+    /// walk to the spot, the press, and the walk from there to the stairs or the shutter with the block where that push
+    /// leaves it, at least as long as it slides. 9:0x10 (RoomSearch, Dec 26): pushed E from inside, the nearest spot,
+    /// the block shuts the corridor to the stairs and Link walks round the room, 324 frames; pushed W from the corridor
+    /// he is on them in 51. All of `pushes` while a monster lives (nothing can be pushed yet) or where no trip is found.
+    fn shortest_push(&self, state: &GameView, rooms: &BTreeSet<MapLocation>, pushes: Vec<Aim>) -> Vec<Aim> {
+        let loc = state.full_location();
+        if state.peek(ROOM_ALL_DEAD) == 0 {
+            return pushes;
+        }
+        let clips = self.clips_effective();
+        let locked = crate::locks::unlockable_doors(state);
+        let down = rooms.iter().any(|next| next.in_cave != loc.in_cave);
+        let shutter = self.map.get(loc).and_then(|r| r.push_block_opens).filter(|_| !down);
+        let trip = |&(spot, role): &Aim| -> Option<i32> {
+            let (Target::Tile(tile), Role::PushBlock { direction, .. }) = (spot, role) else { return None };
+            let to_block = state.room().wavefront(&[spot], &[], &locked, clips).get(state.path_tile())?;
+            let after = state.room_after_push(direction)?;
+            let mut open = locked.clone();
+            let goals: Vec<Target> = if let Some(door) = shutter {
+                open.push(door);
+                vec![Target::Dir(door)]
+            } else if decode_room_state(state.ram()).secret_trigger == SecretTrigger::BlockStairs {
+                vec![Target::Tile(PUSHED_STAIRS)]
+            } else {
+                after.stairs_tiles().into_iter().map(Target::Tile).collect()
+            };
+            let on = after.wavefront(&goals, &[], &open, clips).get(tile)?;
+            Some(to_block + PUSH_PRESS + on.max(PUSH_SLIDE))
+        };
+        let trips: Vec<Option<i32>> = pushes.iter().map(trip).collect();
+        let Some(best) = trips.iter().flatten().min().copied() else { return pushes };
+        pushes.into_iter().zip(trips).filter(|(_, t)| *t == Some(best)).map(|(push, _)| push).collect()
     }
 
     fn closest_room(&self, state: &GameView, targets: &[MapLocation]) -> Option<MapLocation> {

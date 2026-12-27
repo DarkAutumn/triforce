@@ -17,7 +17,7 @@ each table).
 ## The card
 
 Run from the worktree that will train (`cd ~/git/triforce-genN`), with its venv, through the queue (`triforce job run
---express --agent A --task T --subtask S --desc "..." --timeout 30m -- COMMAND`). The scripts only read. Then read
+--priority 1 --agent A --task T --subtask S --desc "..." --timeout 30m -- COMMAND`). The scripts only read. Then read
 each report's "Look here" and the items it points to.
 
 | stage | commands | items |
@@ -51,7 +51,8 @@ chain path that matches no file stops a report instead of comparing against noth
 
 `training_inputs.py`'s health columns and `track_probe.py` need r41-int's code or later (`triforce.lab.health`,
 schema 4). Generated references: [`docs/preflight/`](preflight/) (`starts.md`, `inputs.md`, `reference.md`,
-`tracks.md`, `tracks-gen26-caves.md`).
+`tracks.md`, `tracks-gen26-caves.md`); 2.1.0.0's data (Dec 26) in `starts-2.1.0.0.md`, `inputs-2.1.0.0.md` and
+`tracks-2.1.0.0.md`, with 2.0.6.0's starts against the same games in `starts-2.0.6.0.md`.
 
 ---
 
@@ -67,7 +68,7 @@ meet, and may leave out the one he will.
 
 ```
 cd ~/git/triforce-<the worktree that trains>
-triforce job run --express --agent A --task T --subtask starts --desc "starts vs arrivals" --timeout 30m -- \
+triforce job run --priority 1 --agent A --task T --subtask starts --desc "starts vs arrivals" --timeout 30m -- \
   .venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. \
   [--family KEY ...] [--arrivals whole=whole:2.0.2.0] [--arrivals mine=PATH/*.jsonl] --out target/preflight/starts.md
 ```
@@ -409,6 +410,7 @@ triforce job run --agent A --task T --subtask tracks --desc "track probe" --time
 |---|---:|---:|---:|---:|---|
 | gen26 (2.0.2.0's first code, before the cave fix): ow-start, ow-zora ([`tracks-gen26-caves.md`](preflight/tracks-gen26-caves.md)) | 37 | 245 | 182 | 10 | **`0_2fcave` and `0_47cave`, points 5-8 of 9: exit-wrong on every seed** (the two dead tracks of M19) |
 | r41-int (Dec 2), every `d3first` task's 389 tracks ([`tracks.md`](preflight/tracks.md)) | 389 | 3,128 | 1,666 | 6 | none |
+| 2.1.0.0's tracks (Dec 26, `261226-gen16`, on the second console timing; [`tracks-2.1.0.0.md`](preflight/tracks-2.1.0.0.md)) | 386 | 3,171 | 1,735 | 11 | none |
 
 The six refused stages on r41-int are in the middle of their tracks: darknut `3_5bs~fighter100000~c8` point 4,
 ow-boulder `0_17s` point 19, ow-zora `0_2dw` point 4 and `0_4fs` point 52, wizzrobe `9_10s~rule1004` point 245 and
@@ -544,7 +546,7 @@ teacher that trades one room for another may be the better one; the one to catch
   1,000 visits, with a target killed first told from a bomb wasted (`bombs`; a difference between runs in such a
   habit is an effect only on three late checkpoints or two seeds a run, and the checkpoint-to-checkpoint spread is
   printed beside it), the drops by room (`drops`). `ledger` drafts the row. The generation's trainings and
-  every read behind them are queued from one plan (`launch`: lanes by GPU memory; a room teacher continues its
+  every read behind them are queued from one plan (`launch`: each with its `--vram`; a room teacher continues its
   group's network, fired when the group's run completes).
 - The team's chains with the new teacher beside the previous generation's: P1's report with `--arrivals
   new=CHAINS...` (hearts on arrival and hearts lost a visit by door), and `scripts/room_arrivals.py LEVEL ROOM

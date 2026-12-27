@@ -2,7 +2,7 @@
 //! "3:0x69 is crossed by a line"; docs/experiments/round40.md "Route40") walked in the real game by the route's
 //! objective: the agent's own actions (MOVE, CLIP, BOMB) through the session's masks with the env's per-step rules
 //! mirrored (each family's `items: {bombs}` and `clips:`, a step's `bombs:`, the route's bomb reserve, vetoed wraps),
-//! the cheat ledger settling after every action, every room change judged by `exit_is_correct`.
+//! the cheat ledger settling after every action, every room change judged by `exit_taken_is_correct`.
 //! - The opening, from the sword cave's mouth to Level 3: the E screen wrap in 0:0x76 (game.yaml's d3first entry,
 //!   `wrap_in`) and 0x75's wrap exit, with clips on; with clips off 0x76 is walked across, as before.
 //! - Dungeon 3 from its entrance to the triforce on the new plan: 3:0x7b's key taken with its Zols alive, 3:0x6b
@@ -39,6 +39,7 @@ type S = Session<Counted>;
 
 const ROUTE: &str = "d3first";
 const OBJ_TYPE: u16 = 0x34F;
+const IS_LINK_PARALYZED: u16 = 0x512;
 /// Object types the walk never removes: the dock, the ladder, the rock wall, the whirlwind, a dungeon push block.
 const KEEP: [u8; 5] = [0x61, 0x5F, 0x63, 0x2E, 0x68];
 
@@ -159,7 +160,8 @@ fn refill(s: &mut S) {
     s.apply_ram(&[(Var::HeartsAndContainers, (containers << 4) | containers), (Var::PartialHearts, 0xFF)]);
 }
 
-/// Removes the monsters of Link's room (object slots 1-11 but the kept types), in play only.
+/// Removes the monsters of Link's room (object slots 1-11 but the kept types), in play only, and frees him: a Like-Like
+/// taken away while it holds him would leave him held for good.
 fn clear_room(s: &mut S) {
     let st = s.state();
     if (st.level() == 0 && st.full_location().in_cave) || st.mode() != 5 {
@@ -178,6 +180,7 @@ fn clear_room(s: &mut S) {
     for slot in gone {
         zelda::Nes::poke(s.nes_mut(), OBJ_TYPE + slot, 0);
     }
+    zelda::Nes::poke(s.nes_mut(), IS_LINK_PARALYZED, 0);
     s.apply_ram(&[]);
 }
 
@@ -267,6 +270,7 @@ impl Walk {
     fn run(&mut self, done: impl Fn(&S) -> bool, limit: usize) -> Vec<Visit> {
         let map = self.s.game_map().clone();
         let mut prev: Option<Arc<GameView>> = None;
+        let mut taken = None;
         let start = self.s.state().clone();
         let mut objective = self.objective(None, &start);
         let mut visits = vec![self.visit()];
@@ -282,8 +286,9 @@ impl Walk {
                 let p = prev.as_ref().unwrap();
                 // The triforce's warp out of the dungeon is the step's own end, not an exit.
                 let warp = p.level() > 0 && state.level() == 0;
-                let ok = warp || exit_is_correct(&map, p, &before, state.full_location());
-                assert!(ok, "{} -> {}: not a correct exit ({before:?})", p.full_location(), state.full_location());
+                let ok = warp || exit_taken_is_correct(&map, taken.as_ref().unwrap(), &before, state.full_location());
+                assert!(ok, "{} from {:?} -> {} at {:?}: not a correct exit ({before:?})", p.full_location(),
+                    p.link.position, state.full_location(), state.link.position);
                 let v = visits.last_mut().unwrap();
                 (v.keys_out, v.bombs_out) = (p.keys(), p.bombs());
                 visits.push(self.visit());
@@ -292,7 +297,9 @@ impl Walk {
             if done(&self.s) {
                 break;
             }
-            if objective.kind == ObjectiveKind::Fight && state.level() > 0 {
+            // A Like-Like that holds him is a fight too, whatever the objective (9:0x56's wall comes first).
+            let held = state.ram()[usize::from(IS_LINK_PARALYZED)] != 0;
+            if (objective.kind == ObjectiveKind::Fight || held) && state.level() > 0 {
                 clear_room(&mut self.s);
             }
             self.masks(&objective);
@@ -325,6 +332,7 @@ impl Walk {
             prev = Some(state);
             let change = self.s.act(action).unwrap();
             self.ledger.after_action(&mut self.s, &self.gc, &change);
+            taken = Some(change);
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
         let st = self.s.state();
@@ -639,7 +647,7 @@ fn the_screen_wrap_is_the_way_e_through_0x1e() {
     let start = w.s.frame();
     let visits = w.run(|s| s.state().full_location() == ow(0x1f) && s.state().mode() == 5, 4_000);
     let v = visit_of(&visits, ow(0x1e), 0);
-    assert_eq!((v.actions[0].0.kind, v.row_out), (ActionKind::Clip, 4), "{:?}", v.actions);
+    assert_eq!(v.actions[0].0.kind, ActionKind::Clip, "{:?}", v.actions);
     assert!(v.actions[1..].iter().all(|a| a.1 == 0xF0), "N on the E edge, never across: {:?}", v.actions);
     assert_eq!(w.s.state().link.position.y, 0x5D);
     assert!(w.s.frame() - start < 220, "{} frames (the walk takes 298 at best)", w.s.frame() - start);

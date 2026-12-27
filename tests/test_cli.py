@@ -16,6 +16,7 @@ from triforce import runner as runner_module
 from triforce.model import ModelConfig
 from triforce.runner import Policies, RunnerError, chain_steps
 from triforce.specialist import list_specialists
+from triforce.cli import CHAIN_GAMES
 
 from .conftest import REPO_STATES_DIR, SEGMENT_STATE, SEGMENT_STOP_STEP, require_state, seeded_network
 
@@ -142,8 +143,10 @@ def test_eval_chain_answers_the_wrapper_dry_call_and_creates_nothing(tmp_path):
                          env=environ, capture_output=True, text=True, timeout=120, check=False)
     assert out.returncode == 0, out.stderr
     steps = chain_steps('d2first', 3, None, '0:0x77')
-    chain = {'shape': f"d2first:0-{steps // 3}", 'runs': 3, 'parallel': 40, 'steps': steps // 3}
-    assert steps > 0 and json.loads(estimate.read_text()) == {
+    chain = {'shape': f"d2first:0-{steps // 3}", 'runs': 3, 'parallel': CHAIN_GAMES, 'steps': steps // 3}
+    answer = json.loads(estimate.read_text())
+    assert answer.pop('card')['key'].startswith('chain #')              # what its graphics memory is looked up by
+    assert steps > 0 and answer == {
         'kind': 'chain', 'work': {'chain_steps': steps, 'chains': [chain]}, 'name': 'eval-chain-d2first'}
     assert sorted(p.name for p in tmp_path.iterdir()) == ['estimate.json']
 
@@ -180,6 +183,14 @@ def test_eval_chain_writes_provenance_and_appends_only_the_same_team(models_dir,
     # Another act mode is another team: refused even with --append.
     assert cli.main([*chain, '--runs', '1', '--first-seed', '5', '--append', '--act', 'argmax']) == 2
     assert 'models differ' in capsys.readouterr().err
+    # So is a set of games of the console's other timing; one that names none is the first's.
+    here = meta['provenance'].pop('timing')
+    other = {**meta, 'provenance': {**meta['provenance'], 'timing': 'V2' if here == 'V1' else 'V1'}}
+    for changed in [other] + ([meta] if here != 'V1' else []):
+        cli.meta_path(output).write_text(json.dumps(changed))
+        assert cli.main([*chain, '--runs', '1', '--first-seed', '5', '--append']) == 2
+        assert 'timing differ' in capsys.readouterr().err
+    cli.meta_path(output).write_text(json.dumps({**meta, 'provenance': {**meta['provenance'], 'timing': here}}))
     assert cli.main([*chain, '--runs', '1', '--first-seed', '1', '--append']) == 2
     assert 'seeds [1] are already in' in capsys.readouterr().err
     assert cli.main([*chain, '--runs', '1', '--first-seed', '5', '--append']) == 0

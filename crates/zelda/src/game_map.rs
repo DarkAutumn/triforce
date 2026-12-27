@@ -1461,13 +1461,17 @@ pub struct Macros {
     /// of Ganon's fight, Link on the S door's column (`crate::objectives::ganon_opening`), the mask is SWORD W alone and
     /// the executor walks the opening line before the swing (`crate::executor::Executor::ganon_opening`).
     pub ganon_opening: bool,
+    /// `whirlwind_spots: true` (the lead, Dec 26, for the 100% route): while the recorder can't be played where Link
+    /// stands (a screen edge he came in by: 0:0x52 from N), the whirlwind step's target is the nearest place where it
+    /// can, not his own tile (`crate::objectives`' `playable_spot`).
+    pub whirlwind_spots: bool,
 }
 
 impl Macros {
     /// The `macros:` entry `v` of the route `route`, whose `whirlwinds` must be its steps' whirlwind rooms.
     fn parse(route: &str, v: &Value, steps: &[RouteStep]) -> Result<Macros, MapError> {
         let what = format!("routes.yaml: macros: {route}");
-        check_keys(v, &["whirlwinds", "unaided_docks", "ganon_opening"], &what)?;
+        check_keys(v, &["whirlwinds", "unaided_docks", "ganon_opening", "whirlwind_spots"], &what)?;
         let mut whirlwinds = BTreeSet::new();
         if let Some(list) = get(v, "whirlwinds") {
             let Some(list) = list.as_sequence() else {
@@ -1487,6 +1491,7 @@ impl Macros {
             whirlwinds,
             unaided_docks: flag(v, "unaided_docks", &what)?,
             ganon_opening: flag(v, "ganon_opening", &what)?,
+            whirlwind_spots: flag(v, "whirlwind_spots", &what)?,
         })
     }
 }
@@ -3447,7 +3452,21 @@ mod tests {
             .flat_map(|m| m.rooms().values().filter(|r| r.specialist.is_some()).map(|r| r.location))
             .collect();
         // Phase X: 3:0x4b, a stray since round 22, is d3first's (its way into Dungeon 3); round 31's strays stay.
-        let strays: BTreeSet<L> = [loc(1, 0x72), loc(1, 0x74), loc(1, 0x52), loc(1, 0x42), loc(9, 0x65)].into();
+        let mut strays: BTreeSet<L> = [loc(1, 0x72), loc(1, 0x74), loc(1, 0x52), loc(1, 0x42), loc(9, 0x65)].into();
+        // The rooms beside the 100% route a wrong way out leads into (`hundred_items.rs` finds them from the doors).
+        let beside: [(u8, &[u8]); 9] = [
+            (0, &[0x04, 0x08, 0x14, 0x15, 0x16, 0x20, 0x30, 0x35, 0x36, 0x43, 0x49, 0x4b, 0x4e,
+                0x5e, 0x69, 0x6a, 0x72, 0x7c, 0x7f]),
+            (1, &[0x54]),
+            (2, &[0x6d]),
+            (4, &[0x10, 0x70]),
+            (5, &[0x34, 0x46, 0x77]),
+            (6, &[0x18, 0x1a, 0x3c, 0x7a]),
+            (7, &[0x68, 0x6a, 0x7a]),
+            (8, &[0x7f]),
+            (9, &[0x21, 0x24, 0x46, 0x71]),
+        ];
+        strays.extend(beside.iter().flat_map(|&(level, rooms)| rooms.iter().map(move |&room| loc(level, room))));
         assert!(route.is_disjoint(&strays));
         assert_eq!(tagged, route.union(&strays).copied().collect());
         // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22),

@@ -21,7 +21,7 @@ def _join(tmp_path, monkeypatch, **extra) -> int:
     # another job (test_run_stats' store tests failed on '1-theirs' after this file, depending on the order).
     monkeypatch.setenv(jobs.JOB_ID_ENV, '0')
     wrapper = job.Wrapper(tmp_path / 'queue')
-    fields = {'agent': 'Recipe40', 'task': 't', 'subtask': 's', 'description': 'd', 'verb': 'run', 'lane': q.JOBS_LANE,
+    fields = {'agent': 'Recipe40', 'task': 't', 'subtask': 's', 'description': 'd', 'verb': 'run', 'priority': 2,
               'kind': 'script', 'name': 'Recipe40-t-s', 'command': ['true'], **extra}
     job_id = wrapper.join(fields)
     wrapper.finish('completed', 0)

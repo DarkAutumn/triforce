@@ -1,7 +1,7 @@
 """2.0.4.0's efficacy mask (O4) and W7's BEAMS mask, measured on recorded play before they train: what they would
 have saved 2.0.3.0's whole games (docs/retrospectives/2.0.4.md).
 
-    triforce job run --item 73 --agent A --task R44 --subtask efficacy --express --timeout 1h -- \\
+    triforce job run --item 73 --agent A --task R44 --subtask efficacy --timeout 1h -- \\
         .venv/bin/python scripts/experiments/r44_efficacy.py DIR... --out target/r44/efficacy.json [--limit N]
 
 DIR holds whole-game replays (`triforce replays 2.0.3.0`: `1000/route-po-fresh`). Every decision is read at its

@@ -18,6 +18,53 @@ from .networks import native_spec, random_network
 ACT = 'temperature:0.5+relax:16'
 
 
+class Queue:
+    """Stands in for a server's native queue: the pools' packed layout, and the answers kept."""
+    _native = _native.ExternalQueue()
+    logits_size, row_bytes, packed = _native.logits_size, _native.row_bytes, _native.packed
+
+    def __init__(self):
+        self.answered = []
+
+    def answer(self, batch, answers):
+        self.answered.append(answers[:len(batch)].copy())
+
+    def policy(self, index, _weights, wand=None):       # pylint: disable=unused-argument
+        return index
+
+
+class Batch:
+    """Stands in for ``_native.ExternalBatch``: ``count`` rows for one network, a slot and an episode each."""
+
+    def __init__(self, count, model=0, job=None, step=None, bootstrap=None, slot=None):
+        # pylint: disable=too-many-arguments, too-many-positional-arguments
+        self.count, self.model, self.slot = count, model, list(range(count)) if slot is None else slot
+        self.job = self.slot if job is None else job
+        self.step = [0] * count if step is None else step
+        self.bootstrap = [False] * count if bootstrap is None else bootstrap
+
+    def __len__(self):
+        return self.count
+
+
+def pack(flight, obs, count):
+    """The first ``count`` rows of ``obs`` into ``flight``, as ``ExternalQueue.take`` puts them there."""
+    for name, _, _, at in Queue.packed:
+        if name in obs:
+            rows = np.ascontiguousarray(obs[name][:count]).reshape(count, -1).view(np.uint8)
+            flight.taking[:count, at:at + rows.shape[1]] = rows
+
+
+def ask(server, obs, count, **batch):
+    """``server``'s answer to the first ``count`` rows of ``obs``, as its thread answers them: (logits, values, hit
+    logits or None)."""
+    flight = server._flights()[-1]
+    pack(flight, obs, count)
+    server.land(server.launch(Batch(count, **batch), flight))
+    out, size = server.queue.answered.pop(), Queue.logits_size
+    return out[:, :size], out[:, size], out[:, size + 1:] if server.hits else None
+
+
 @pytest.fixture(scope='module')
 def observations():
     """Real observations of a few rooms, played by a random Rust policy."""
@@ -180,39 +227,44 @@ class Counter(LabNet):
         return torch.zeros(batch, 1)
 
     def heads(self, obs, state=None):
-        batch = obs['action_mask'].shape[0]
-        count = state[:, 0]
-        kind = torch.zeros(batch, 11)
+        batch, count = obs['action_mask'].shape[0], state[:, 0]
+        kind = torch.zeros(batch, 11, device=count.device)
         kind[torch.arange(batch), (count % 2).long()] = 10.0
-        return (Heads(kind * self.scale, torch.zeros(batch, 11, 8), torch.zeros(batch, 11, 4), count.clone()),
+        return (Heads(kind * self.scale, kind.new_zeros(batch, 11, 8), kind.new_zeros(batch, 11, 4), count.clone()),
                 state + 1)
 
 
 def test_the_server_keeps_a_recurrent_state_per_env_and_restarts_it_per_episode():
     server = Server(device='cpu')
     server.models[0] = Counter({'obs_spec': native_spec()})
-    answered = []
-
-    class Queue:        # stands in for the native queue: keeps the answers
-        logits_size = 11 * 13
-
-        @staticmethod
-        def answer(slots, logits, values, hit):
-            answered.append(values.copy())
-
     server.queue = Queue()
     obs = {'action_mask': np.ones((2, 11 * 13), dtype=bool)}
 
-    def ask(steps, jobs, bootstrap=(False, False)):
-        server.answer({'obs': obs, 'slot': np.array([0, 1]), 'model': np.array([0, 0]), 'job': np.array(jobs),
-                       'step': np.array(steps), 'bootstrap': np.array(bootstrap)})
-        return list(answered[-1])
+    def values(steps, jobs, bootstrap=(False, False)):
+        return list(ask(server, obs, 2, job=jobs, step=steps, bootstrap=bootstrap)[1])
 
-    assert ask([0, 0], [1, 2]) == [0, 0]
-    assert ask([1, 1], [1, 2]) == [1, 1]
-    assert ask([-1, 2], [-1, 2], bootstrap=(True, False)) == [2, 2]     # a bootstrap reads, doesn't advance
-    assert ask([2, 0], [1, 3]) == [2, 0]                                # slot 1: a new episode starts over
-    assert ask([3, 1], [1, 3]) == [3, 1]
+    assert values([0, 0], [1, 2]) == [0, 0]
+    assert values([1, 1], [1, 2]) == [1, 1]
+    assert values([-1, 2], [-1, 2], bootstrap=(True, False)) == [2, 2]  # a bootstrap reads, doesn't advance
+    assert values([2, 0], [1, 3]) == [2, 0]                             # slot 1: a new episode starts over
+    assert values([3, 1], [1, 3]) == [3, 1]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="two batches under way need the GPU")
+def test_a_recurrent_networks_states_hold_with_two_batches_under_way():
+    """Envs 0 and 1 in one batch, 2 and 3 in the next, launched before the first is answered: each env's count goes on
+    from its own, decision after decision."""
+    server = Server(device='cuda')
+    server.models[0], server.queue = Counter({'obs_spec': native_spec()}).to('cuda'), Queue()
+    free = server._flights()
+    for step in range(4):
+        under_way = [server.launch(Batch(2, slot=slots, job=slots, step=[step] * 2), free.pop())
+                     for slots in ([0, 1], [2, 3])]
+        assert not free
+        for flight in under_way:
+            free.append(server.land(flight))
+        values = [list(answer[:, Queue.logits_size]) for answer in server.queue.answered[-2:]]
+        assert values == [[step, step]] * 2
 
 
 @pytest.mark.parametrize('half', [False, True])
@@ -225,20 +277,9 @@ def test_a_served_batch_comes_back_in_one_copy_and_half_precision_only_on_the_gp
     torch.manual_seed(3)
     network = nets.create('wide', native_spec(), hidden_dim=64, depth=2)
     server.models[0] = network.to(server.device)
-    answered = []
-
-    class Queue:
-        logits_size = 11 * 13
-
-        @staticmethod
-        def answer(slots, logits, values, hit):
-            answered.append((logits.copy(), values.copy(), hit.copy()))
-
     server.queue = Queue()
     n = observations['action_mask'].shape[0]
-    server.answer({'obs': observations, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64),
-                   'job': np.arange(n), 'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
-    (logits, values, hit), = answered
+    logits, values, hit = ask(server, observations, n)
     heads, _ = network.cpu().heads({k: torch.as_tensor(v) for k, v in observations.items()})
     tolerance = 5e-2 if server.half else 1e-5
     assert np.allclose(logits, heads.flat().detach().numpy(), atol=tolerance)
@@ -254,21 +295,6 @@ def test_cuda_graphs_answer_as_the_eager_forward_and_fall_back_when_they_disagre
     monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
     torch.manual_seed(5)
     networks = [nets.create('wide', native_spec(), hidden_dim=64, depth=2) for _ in range(2)]
-    answered = []
-
-    class Queue:
-        logits_size = 11 * 13
-
-        @staticmethod
-        def answer(slots, logits, values, hit):
-            answered.append((logits.copy(), values.copy()))
-
-    def ask(server, n):
-        obs = {k: v[:n] for k, v in observations.items()}
-        server.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n),
-                       'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
-        return answered[-1]
-
     graphed, eager = Server(device='cuda', graphs=True), Server(device='cuda', graphs=False)
     for server in (graphed, eager):
         server.queue = Queue()
@@ -276,14 +302,14 @@ def test_cuda_graphs_answer_as_the_eager_forward_and_fall_back_when_they_disagre
     total = observations['action_mask'].shape[0]
     for n in sorted({1, 3, min(5, total), total}):
         for _ in range(5):          # past the checked replays
-            (a, va), (b, vb) = ask(graphed, n), ask(eager, n)
+            (a, va, _), (b, vb, _) = ask(graphed, observations, n), ask(eager, observations, n)
             assert np.allclose(a, b, atol=1e-5) and np.allclose(va, vb, atol=1e-5)
     assert graphed._graphs and not graphed._eager
     # A replaced network: ``policy`` drops the key's graphs; this one's replays disagree with its eager forward.
     graphed.models[0] = eager.models[0] = networks[1].to('cuda').eval()
     graphed._graphs.clear()
-    monkeypatch.setattr(serve_module._Graph, 'run', lambda self, obs: self.output + 1.0)
-    (a, _), (b, _) = ask(graphed, 3), ask(eager, 3)
+    monkeypatch.setattr(serve_module._Graph, 'run', lambda self: self.output + 1.0)
+    (a, *_), (b, *_) = ask(graphed, observations, 3), ask(eager, observations, 3)
     assert np.allclose(a, b, atol=1e-5) and 0 in graphed._eager       # answered eagerly, and eager from now on
     assert 'runs without CUDA graphs' in capsys.readouterr().out
 
@@ -316,19 +342,9 @@ def test_a_learner_process_serves_eagerly_beside_its_own_gpu_work(observations, 
     try:
         server = Server(device='cuda')
         server.models[0] = network
-
-        class Queue:
-            logits_size = 11 * 13
-
-            @staticmethod
-            def answer(slots, logits, values, hit):
-                pass
         server.queue = Queue()
         for n in (1, 2, 3, 5, 8):
-            obs = {k: v[:n] for k, v in observations.items()}
-            server.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64),
-                           'job': np.arange(n), 'step': np.zeros(n, dtype=np.int64),
-                           'bootstrap': np.zeros(n, dtype=bool)})
+            ask(server, observations, n)
     finally:
         stop.set()
         thread.join()
@@ -351,37 +367,22 @@ def test_a_lab_trainer_captures_every_bucket_at_its_first_batch_then_replays_bes
     torch.manual_seed(11)
     learner_net = nets.create(arch, native_spec(), hidden_dim=64, depth=2).to('cuda')
     learner_net.link_only = True        # read by hitnet alone
-    answered = []
 
-    class Queue:
-        logits_size = 11 * 13
-
-        @staticmethod
-        def answer(slots, logits, values, hit):
-            answered.append(logits.copy())
-
-        @staticmethod
-        def policy(index, weights, wand=None):
-            return index
-
-    def ask(server, n):
-        obs = {k: v[:n] for k, v in observations.items()}
-        server.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n),
-                       'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
-        return answered[-1]
+    def logits(server, n):
+        return ask(server, observations, n)[0]
 
     server = Server(device='cuda')
-    assert server.graphs and server.capture_all and server.gather == serve_module.GRAPH_GATHER
+    assert server.graphs and server.capture_all
     server.queue = Queue()
     server._start = lambda: None
     server.serve_copy(learner_net, key='student')
     served = server.models[0]
-    first = ask(server, 3)                       # the first rollout: every bucket captured now
+    first = logits(server, 3)                     # the first rollout: every bucket captured now
     assert {size for _, size in server._graphs} == set(serve_module.GRAPH_BUCKETS)
     eager = Server(device='cuda', graphs=False)
     eager.queue = Queue()
     eager.models[0] = served
-    assert np.allclose(first, ask(eager, 3), atol=1e-5)
+    assert np.allclose(first, logits(eager, 3), atol=1e-5)
     batch = {k: torch.as_tensor(v).to('cuda') for k, v in observations.items()}
     stop, errors = threading.Event(), []
 
@@ -402,7 +403,7 @@ def test_a_lab_trainer_captures_every_bucket_at_its_first_batch_then_replays_bes
     try:
         graphs = dict(server._graphs)
         for n in (1, 2, 5, 8, 3):                # replays beside the learner: no capture, no failure
-            assert np.allclose(ask(server, n), ask(eager, n), atol=1e-5)
+            assert np.allclose(logits(server, n), logits(eager, n), atol=1e-5)
     finally:
         stop.set()
         thread.join()
@@ -414,58 +415,37 @@ def test_a_lab_trainer_captures_every_bucket_at_its_first_batch_then_replays_bes
     server.serve_copy(learner_net, key='student')
     assert server.models[0] is served and server._graphs == graphs
     assert all(torch.equal(a, b) for a, b in zip(served.state_dict().values(), learner_net.state_dict().values()))
-    assert not np.allclose(ask(server, 3), first, atol=1e-5) and np.allclose(ask(server, 3), ask(eager, 3), atol=1e-5)
+    assert not np.allclose(logits(server, 3), first, atol=1e-5)
+    assert np.allclose(logits(server, 3), logits(eager, 3), atol=1e-5)
     monkeypatch.setenv('TRIFORCE_SERVE_GRAPHS', '0')
     assert not Server(device='cuda').graphs and serve_module.serve_mode()['forward'] == 'eager'
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
-def test_a_lab_trainers_server_stages_one_copy_a_batch_and_answers_no_hit_logits(observations, monkeypatch):
-    """The lab trainer's server (round40.md "Where a teacher's time goes", the second step): a batch's observation
-    arrays go to the GPU as one copy from a pinned buffer (``_Graph`` ``staged``), and it answers no hit logits (a
-    training never reads them); the logits and values are the eager forward's, staged or not, for every batch size.
-    A chain's server (no learner) answers the hit logits; ``TRIFORCE_SERVE_HITS=1`` keeps them in a training."""
+def test_a_lab_trainers_server_answers_no_hit_logits(observations, monkeypatch):
+    """The lab trainer's server (round40.md "Where a teacher's time goes", the second step) answers no hit logits (a
+    training never reads them); the logits and values are the eager forward's for every batch size. A chain's server
+    (no learner) answers them; ``TRIFORCE_SERVE_HITS=1`` keeps them in a training."""
     monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
     eager = Server(device='cuda', graphs=False)
     serve_module.learner_process(graphs=True)
     torch.manual_seed(13)
     network = nets.create('wide', native_spec(), hidden_dim=64, depth=2).to('cuda').eval()
-
-    def server(**env):
-        for key, value in env.items():
-            monkeypatch.setenv(key, value)
-        made = Server(device='cuda')
-        for key in env:
-            monkeypatch.delenv(key)
-        return made
-    servers = {'staged': server(), 'unstaged': server(TRIFORCE_SERVE_STAGING='0'),
-               'hits': server(TRIFORCE_SERVE_HITS='1'), 'eager': eager}
-    assert servers['staged'].staged and not servers['staged'].hits
-    assert not servers['unstaged'].staged and servers['hits'].hits and eager.hits
-    answered = {}
-    for name, each in servers.items():
-        class Queue:            # pylint: disable=too-few-public-methods
-            logits_size = 11 * 13
-
-            @staticmethod
-            def answer(slots, logits, values, hit, name=name):
-                answered[name] = (logits.copy(), values.copy(), None if hit is None else hit.copy())
-        each.queue = Queue()
-        each.models[0] = network
+    plain = Server(device='cuda')
+    monkeypatch.setenv('TRIFORCE_SERVE_HITS', '1')
+    hits = Server(device='cuda')
+    assert not plain.hits and hits.hits and eager.hits
+    for server in (plain, hits, eager):
+        server.queue, server.models[0] = Queue(), network
     total = observations['action_mask'].shape[0]
     for n in sorted({1, 3, min(5, total), total}):
         for _ in range(4):          # past the checked replays
-            obs = {k: v[:n] for k, v in observations.items()}
-            for each in servers.values():
-                each.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64),
-                             'job': np.arange(n), 'step': np.zeros(n, dtype=np.int64),
-                             'bootstrap': np.zeros(n, dtype=bool)})
-            for name in ('staged', 'unstaged', 'hits'):
-                assert np.allclose(answered[name][0], answered['eager'][0], atol=1e-5)
-                assert np.allclose(answered[name][1], answered['eager'][1], atol=1e-5)
-            assert answered['staged'][2] is None and answered['unstaged'][2] is None
-            assert answered['hits'][2].shape == answered['eager'][2].shape == (n, serve_module.JOINT)
-    assert all(each._graphs and not each._eager for name, each in servers.items() if name != 'eager')
+            want = ask(eager, observations, n)
+            for server in (plain, hits):
+                got = ask(server, observations, n)
+                assert np.allclose(got[0], want[0], atol=1e-5) and np.allclose(got[1], want[1], atol=1e-5)
+                assert got[2] is None if server is plain else got[2].shape == want[2].shape == (n, serve_module.JOINT)
+    assert all(server._graphs and not server._eager for server in (plain, hits))
 
 
 class Digest(LabNet):
@@ -509,83 +489,153 @@ def _random_rows(rng, n: int) -> dict:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
-@pytest.mark.parametrize('staged', [True, False])
-def test_a_plays_batch_reaches_the_network_with_every_row_and_array_in_place(monkeypatch, staged):
-    """A chain's server (no learner) stages its batches too: two networks' rows mixed in one batch, every size up to
-    past the largest bucket, fresh random arrays each time. Each row's answer is the network's fingerprint of that
-    row's own arrays, computed on the CPU, exactly (a graph's own checks compare it with the inputs it was given, so
-    they can't see a row or an array put in another's place)."""
+def test_batches_under_way_together_each_get_their_own_rows_answers(monkeypatch):
+    """A chain's server (no learner): batches of two networks by turns, every size up to the largest bucket, fresh
+    random arrays each time, two under way at once. Each row's answer is its network's fingerprint of that row's own
+    arrays, computed on the CPU, exactly (a graph's own checks compare it with the rows it was given, so they can't see
+    a row or an array put in another's place, or a batch's rows replaced before the card has read them)."""
     monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
-    monkeypatch.setenv('TRIFORCE_SERVE_STAGING', '1' if staged else '0')
     server = Server(device='cuda')
-    assert server.graphs and server.hits and server.staged is staged
-    assert serve_module.serve_mode()['staged'] is staged and serve_module.serve_mode()['hits']
-    answered = []
-
-    class Queue:            # pylint: disable=too-few-public-methods
-        logits_size = 11 * 13
-
-        @staticmethod
-        def answer(slots, logits, values, hit):
-            answered.append((slots.copy(), logits.copy(), values.copy(), hit.copy()))
+    assert server.graphs and server.hits and serve_module.serve_mode()['hits']
     server.queue = Queue()
     networks = [Digest({'obs_spec': native_spec(), 'seed': seed}) for seed in (1, 2)]
     server.models = {i: Digest(network.config).to('cuda').eval() for i, network in enumerate(networks)}
-    rng = np.random.default_rng(3)
-    for n in (1, 2, 3, 7, 33, 64, 160):
-        for _ in range(serve_module.GRAPH_CHECKS + 2):
-            obs = _random_rows(rng, n)
-            # 64 rows of one network: a full bucket, nothing padded.
-            models = np.zeros(n, dtype=np.int64) if n == 64 else rng.integers(0, 2, n)
-            slots = rng.permutation(n)
-            server.answer({'obs': obs, 'slot': slots, 'model': models, 'job': np.arange(n),
-                           'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
-            got_slots, logits, values, hit = answered.pop()
-            assert np.array_equal(got_slots, slots)
-            for index, network in enumerate(networks):
-                rows = np.nonzero(models == index)[0]
-                if not len(rows):
-                    continue
-                heads, _ = network.heads({key: torch.from_numpy(value[rows]) for key, value in obs.items()})
-                assert np.array_equal(logits[rows], heads.flat().numpy()), (n, index)
-                assert np.array_equal(values[rows], heads.value.numpy()), (n, index)
-                assert np.array_equal(hit[rows], heads.aux['hit'].numpy()), (n, index)
+    rng, size = np.random.default_rng(3), Queue.logits_size
+    free, under_way = server._flights(), []
+    assert len(free) == serve_module.IN_FLIGHT == 2
+
+    def land():
+        flight, network, obs = under_way.pop(0)
+        free.append(server.land(flight))
+        heads, _ = network.heads({key: torch.from_numpy(value) for key, value in obs.items()})
+        answer = server.queue.answered.pop()
+        assert np.array_equal(answer[:, :size], heads.flat().numpy())
+        assert np.array_equal(answer[:, size], heads.value.numpy())
+        assert np.array_equal(answer[:, size + 1:], heads.aux['hit'].numpy())
+    for turn in range(serve_module.GRAPH_CHECKS + 3):
+        for n in (1, 2, 3, 7, 33, serve_module.GRAPH_BUCKETS[-1]):
+            for model, network in enumerate(networks):
+                obs, flight = _random_rows(rng, n + turn if n < 64 else n), free.pop()
+                rows = len(obs['action_mask'])
+                pack(flight, obs, rows)
+                under_way.append((server.launch(Batch(rows, model=model), flight), network, obs))
+                if not free:
+                    land()
+    while under_way:
+        land()
     assert server._graphs and not server._eager
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
-def test_a_play_gets_the_same_bits_whether_its_batch_is_one_copy_or_one_an_array(observations, monkeypatch):
-    """The network of the generation (a ``hitnet`` with its hit head) through two chains' servers, staged and not: the
-    logits, the values and the hit logits are the same floats, bit for bit, for one row, a padded bucket and more."""
+def test_a_rows_answer_moves_in_its_last_digits_alone_with_the_batchs_size(observations, monkeypatch):
+    """The same rows through every graph, the generation's network: a logit moves by rounding. A size at which cuDNN
+    computes a convolution by another method (from 128 rows on in full precision, below in TF32) moves it a hundred
+    times as far, and whole games take another turn."""
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
+    torch.manual_seed(23)
+    server = Server(device='cuda')
+    server.queue, server.models[0] = Queue(), nets.create('hitnet', native_spec(), hidden_dim=64).to('cuda').eval()
+    most, total = serve_module.GRAPH_BUCKETS[-1], observations['action_mask'].shape[0]
+    rows = {key: value[np.arange(most) % total] for key, value in observations.items()}
+
+    def answers(size):
+        parts = [ask(server, {key: value[i:] for key, value in rows.items()}, size)[:2] for i in range(0, most, size)]
+        return [np.concatenate(part) for part in zip(*parts)]
+    alone = answers(1)
+    for bucket in serve_module.GRAPH_BUCKETS:
+        for got, want in zip(answers(bucket), alone):       # 5e-7 of the largest measured, 2e-4 with 128 rows
+            assert np.abs(got - want).max() < 1e-5 * np.abs(want).max(), bucket
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+def test_a_pool_plays_the_same_with_two_batches_under_way_and_with_more_envs_than_a_batch_holds(states_dir,
+                                                                                               monkeypatch):
+    """The server's own thread and queue: the same episodes with one batch under way and with two, on 6 envs and on
+    more than the largest batch has rows (the first batch held back until every env asks). The network's answers are
+    exact, so a row that got another's answer would play another episode."""
+    import time
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
+    monkeypatch.setattr(serve_module, 'GRAPH_BUCKETS', (1, 2, 4, 8))
+    envs = 20           # the first batch takes 8 at most, so 12 or more wait for the second
+    config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=20)
+    task = _native.EvalTask(config, [('start', seed) for seed in range(envs)], states_dir=str(states_dir))
+    plays = []
+    for flights, parallel in ((1, 6), (2, 6), (2, envs)):
+        monkeypatch.setattr(serve_module, 'IN_FLIGHT', flights)
+        server, sizes, under_way = Server(device='cuda'), [], [0, 0]
+        launch, land = server.launch, server.land
+
+        def launching(batch, flight, launch=launch, sizes=sizes, under_way=under_way):
+            if not sizes:
+                time.sleep(1.0)
+            sizes.append(len(batch))
+            under_way[0] += 1
+            under_way[1] = max(under_way)
+            return launch(batch, flight)
+
+        def landing(flight, land=land, under_way=under_way):
+            under_way[0] -= 1
+            return land(flight)
+        monkeypatch.setattr(server, 'launch', launching)
+        monkeypatch.setattr(server, 'land', landing)
+        try:
+            plays.append(_play(task, server.policy(Digest({'obs_spec': native_spec(), 'seed': 1})), 'argmax', parallel))
+        finally:
+            server.close()
+        assert server.error is None and under_way == [0, flights]
+        assert max(sizes) == 8 if parallel == envs else max(sizes) <= parallel
+    assert len(plays[0]) == envs and plays[0] == plays[1] == plays[2]
+
+
+def test_a_queue_closed_with_rows_taken_fails_every_env_with_the_reason(states_dir):
+    """The server is closed while a batch it took waits to be answered: the envs in it, those in line and those still
+    playing all fail with the reason, none waits on."""
+    import threading
+    server = Server(device='cpu')
+    config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=20)
+    task = _native.EvalTask(config, [('start', seed) for seed in range(4)], states_dir=str(states_dir))
+    pool = _native.EnvPool(task, num_envs=4, threads=4, seed=1)
+    taken, gate, launch = threading.Event(), threading.Event(), server.launch
+    server.launch = lambda batch, flight: (taken.set(), gate.wait(), launch(batch, flight))[2]
+    try:
+        pool.play([server.policy(nets.create('wide', native_spec(), hidden_dim=32, depth=1))], act='argmax')
+        assert taken.wait(timeout=60)
+        server.queue.close('closed by the test')
+        with pytest.raises(Exception, match='closed by the test'):
+            while not pool.wait_idle(timeout=0.1):
+                pool.poll_events()
+            pool.poll_events()
+        gate.set()
+        server._thread.join(timeout=60)
+        assert not server._thread.is_alive()
+    finally:
+        gate.set()
+        pool.close()
+        server.close()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+def test_packed_rows_give_the_bits_of_arrays_of_their_own(observations, monkeypatch):
+    """The network of the generation (a ``hitnet`` with its hit head) reads its arrays in place out of the packed rows:
+    the logits, the values and the hit logits are the floats it gives for the same rows as arrays of their own, bit for
+    bit."""
     monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
     torch.manual_seed(19)
     network = nets.create('hitnet', native_spec(), hidden_dim=64).to('cuda').eval()
-    answered = {}
-
-    def server(staged):
-        class Queue:            # pylint: disable=too-few-public-methods
-            logits_size = 11 * 13
-
-            @staticmethod
-            def answer(slots, logits, values, hit):
-                answered[staged] = (logits.tobytes(), values.tobytes(), hit.tobytes())
-        monkeypatch.setenv('TRIFORCE_SERVE_STAGING', '1' if staged else '0')
-        made = Server(device='cuda')
-        made.queue, made.models[0] = Queue(), network
-        assert made.staged is staged
-        return made
-    servers = [server(True), server(False)]
-    total = observations['action_mask'].shape[0]
-    for n in (1, 3, 8, total):
-        for start in range(serve_module.GRAPH_CHECKS + 1):
-            rows = (np.arange(n) + start) % total
-            batch = {'obs': {key: value[rows] for key, value in observations.items()}, 'slot': np.arange(n),
-                     'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n), 'step': np.zeros(n, dtype=np.int64),
-                     'bootstrap': np.zeros(n, dtype=bool)}
-            for each in servers:
-                each.answer(batch)
-            assert answered[True] == answered[False], n
-    assert all(each._graphs and not each._eager for each in servers)
+    server = Server(device='cuda')
+    server.queue, server.models[0] = Queue(), network
+    total, kept = observations['action_mask'].shape[0], None
+    for n, bucket in ((32, 32), (5, 8), (8, 8), (1, 1), (3, 4)):    # a graph computes whole buckets, and so must `want`
+        obs = {key: value[(np.arange(n) + n) % total] for key, value in observations.items()}
+        # A bucket's rows past the batch are what an earlier batch left there.
+        kept = obs if kept is None else {key: np.concatenate([obs[key], kept[key][n:]]) for key in obs}
+        with torch.no_grad():
+            heads, _ = network.heads({key: torch.from_numpy(value[:bucket]).to('cuda') for key, value in kept.items()})
+            want = serve_module._flat(heads).cpu().numpy()[:n]
+        for _ in range(serve_module.GRAPH_CHECKS + 1):
+            assert np.concatenate([part.reshape(n, -1) for part in ask(server, obs, n)], axis=1).tobytes() \
+                == want.tobytes(), n
+    assert server._graphs and not server._eager
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
@@ -608,22 +658,10 @@ def test_a_capture_that_runs_out_of_gpu_memory_serves_eagerly_and_the_run_goes_o
         return heads(obs, state)
     monkeypatch.setattr(network, 'heads', short_of_memory)
     server = Server(device='cuda')
-    answered = {}
-    for name, each in (('server', server), ('eager', eager)):
-        class Queue:            # pylint: disable=too-few-public-methods
-            logits_size = 11 * 13
-
-            @staticmethod
-            def answer(slots, logits, values, hit, name=name):
-                answered[name] = logits.copy()
-        each.queue = Queue()
-        each.models[0] = network
+    for each in (server, eager):
+        each.queue, each.models[0] = Queue(), network
     for n in (3, 5, 1):
-        obs = {k: v[:n] for k, v in observations.items()}
-        for each in (server, eager):
-            each.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n),
-                         'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
-        assert np.allclose(answered['server'], answered['eager'], atol=1e-5)
+        assert np.allclose(ask(server, observations, n)[0], ask(eager, observations, n)[0], atol=1e-5)
     assert any(calls) and 0 in server._eager and not server._graphs
     assert not torch.cuda.is_current_stream_capturing()
     assert (torch.ones(4, device='cuda') * 2).sum().item() == 8.0
@@ -675,8 +713,9 @@ def test_a_bench_loop_of_served_networks_stays_flat(states_dir, observations):
     torch.manual_seed(7)
     saved = nets.create('wide', native_spec(), hidden_dim=64, depth=2).state_dict()
     n = observations['action_mask'].shape[0]
-    batch = {'obs': observations, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n),
-             'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)}
+    packed = torch.zeros((n, Queue.row_bytes), dtype=torch.uint8)
+    for name, view in server._views(packed, n).items():
+        view.copy_(torch.from_numpy(observations[name]))
     answers, plays, memory = [], [], []
 
     @torch.no_grad()
@@ -684,11 +723,11 @@ def test_a_bench_loop_of_served_networks_stays_flat(states_dir, observations):
         """The served network's answer to the recorded batch, as the server computes it (its graph when it has one;
         no request is in flight: the server thread waits for one)."""
         network = server.models[0]
-        out = server._graphed(0, network, batch, np.arange(n)) if server.graphs else None
-        if out is None:
-            heads, _ = network.heads({k: torch.from_numpy(v).to(server.device) for k, v in observations.items()})
-            out = serve_module._flat(heads, server.hits).cpu().numpy()
-        return out
+        if not server.graphs:
+            return serve_module._flat(network.heads(server._views(packed, n))[0], server.hits).numpy()
+        server._flights()
+        server._device_rows[:n].copy_(packed)
+        return server._graphed(0, network, n)[:n].cpu().numpy()
 
     try:
         for _ in range(8):
@@ -744,8 +783,8 @@ def test_a_freed_index_waits_for_every_policy_and_pool_that_holds_it(states_dir)
     task = _native.EvalTask(config, [('start', seed) for seed in range(2)], states_dir=str(states_dir))
     pool = _native.EnvPool(task, num_envs=2, threads=2, seed=1)
     gate = threading.Event()
-    answer = server.answer
-    server.answer = lambda batch: (gate.wait(), answer(batch))
+    launch = server.launch
+    server.launch = lambda batch, flight: (gate.wait(), launch(batch, flight))[1]
     try:
         network = nets.create('wide', native_spec(), hidden_dim=32, depth=1)
         kept = server.serve_copy(network)
@@ -830,7 +869,7 @@ def test_a_failure_of_the_idle_collection_closes_the_queue():
         raise RuntimeError('collect failed')
     server._collect = broken
     server._orphans = {7}
-    server._seen = {0: time.monotonic() + 60}       # an env "active": the thread waits 0.1 s, not an hour
+    server._active = time.monotonic() + 60       # an env "active": the thread waits 0.1 s, not an hour
     server._start()
     server._thread.join(timeout=10)
     assert not server._thread.is_alive()

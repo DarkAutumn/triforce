@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{decode_state, encode_state, open_core, repo, state_path, states_dir};
+use common::{decode_state, encode_state, repo, rom, state_path, states_dir};
 use env::chain::{Bag, ChainEnv, ChainStatus, LegStart, RoomRecord, Route, RunResult};
 use env::{EnvError, GameData, Observation, StateStore};
 use rand_chacha::ChaCha8Rng;
@@ -11,8 +11,13 @@ use rand_chacha::rand_core::SeedableRng;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use zcore::{MachineState, ZCore};
+use zcore::{MachineState, Timing, ZCore};
 use zelda::{Action, SessionSnapshot};
+
+/// A console of the timing [`GAME`] was recorded in: its actions are the game's on that one alone.
+fn console() -> Option<ZCore> {
+    rom().map(|rom| ZCore::power_on_as(rom, Timing::V1))
+}
 
 /// The start states of the repo, and state files anywhere, written too.
 struct Files;
@@ -27,11 +32,11 @@ impl StateStore<MachineState> for Files {
     }
 
     fn power_on(&self) -> Result<MachineState, EnvError> {
-        Ok(open_core().expect("the ROM").snapshot())
+        Ok(console().expect("the ROM").snapshot())
     }
 
     fn power_on_idle(&self, frames: u32) -> Result<Option<MachineState>, EnvError> {
-        Ok(Some(self.load(&zelda::power_on::idle_state_name(frames))?.machine))
+        Ok(Some(self.load(&format!("power_on/idle_{frames:05}"))?.machine))
     }
 }
 
@@ -39,7 +44,7 @@ type Chain = ChainEnv<ZCore, Files>;
 
 /// A chain of `route` whose families play by the route's trained tasks, as the recorded network did.
 fn chain(data: &Arc<GameData>, route: Route) -> Option<Chain> {
-    let mut chain = ChainEnv::new(data.clone(), open_core()?, Files, route.clone());
+    let mut chain = ChainEnv::new(data.clone(), console()?, Files, route.clone());
     for family in data.families.keys() {
         if let Ok(config) = data.chain_specialist(family, &route.name, true) {
             chain.configs.insert(family.clone(), config);
@@ -79,7 +84,7 @@ const SEED: u64 = 43129;
 
 #[test]
 fn a_game_cut_at_every_step_is_the_unbroken_game() {
-    if open_core().is_none() {
+    if console().is_none() {
         return;
     }
     let replay = replay::Replay::parse(std::fs::read(repo().join(GAME)).unwrap()).unwrap();
@@ -169,7 +174,7 @@ fn a_game_cut_at_every_step_is_the_unbroken_game() {
 /// another step than its own; the walk's state takes the bag it is given.
 #[test]
 fn a_legs_starts_are_their_seeds() {
-    if open_core().is_none() {
+    if console().is_none() {
         return;
     }
     let data = common::game_data();

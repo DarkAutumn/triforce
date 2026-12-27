@@ -755,6 +755,53 @@ fn no_damage_truncates_and_bootstraps() {
 }
 
 #[test]
+fn no_damage_frames_counts_the_console_frames() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "stalfos-keese-gel", Some("1_73s_0"), |c| {
+        c.no_damage_frames = Some(40);
+        c.max_steps = 100;
+    });
+    env.reset(Some(0), None).unwrap();
+    let mut frames = 0;
+    for wait in ["WAIT 16", "WAIT 8", "WAIT 4", "WAIT 16", "WAIT 16"] {
+        let before = env.session().total_frames;
+        let r = act(&mut env, wait);
+        frames += env.session().total_frames - before;
+        assert_eq!(r.truncated, frames >= 40, "{frames}");
+        if r.truncated {
+            assert_eq!(r.info.ending(), Some("no-damage"));
+            return;
+        }
+    }
+    panic!("not ended after {frames} frames");
+}
+
+/// `reward.swing_damage_with_rod`: one env, its episodes paid by damage where they start with the rod and by the task's
+/// own terms where they don't, whichever came before; a saved episode comes back with its pay.
+#[test]
+fn the_pay_by_damage_waits_for_the_rod() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "goriya", None, |c| {
+        c.reward.swing_damage = 0.0625;
+        c.reward.burn_in_reach = Some(1.0);
+        c.reward.swing_damage_with_rod = true;
+    });
+    let mut saved = Vec::new();
+    // Dungeon 7's same door on both routes: any%'s has no rod, 100%'s has.
+    for (start, held) in [("d3first_7_18s_0", false), ("hundred_7_18s_0", true), ("d3first_7_18s_0", false), ("hundred_7_18s_0", true)] {
+        env.reset(Some(0), Some(start)).unwrap();
+        assert_eq!((env.pays_by_damage(), env.session().counts_by_damage()), (held, held), "{start}");
+        act(&mut env, "MOVE N 8");
+        saved.push((held, env.save()));
+    }
+    for (held, episode) in &saved {
+        env.load(episode);
+        assert_eq!((env.pays_by_damage(), env.session().counts_by_damage()), (*held, *held));
+        act(&mut env, "MOVE N 8");
+    }
+}
+
+#[test]
 fn no_room_progress_keeps_episode_cap() {
     let Some(nes) = open_core() else { return };
     let mut env = make_env(nes, "stalfos-keese-gel", Some("1_73s_0"), |c| {

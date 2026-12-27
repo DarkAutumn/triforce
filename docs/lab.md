@@ -67,22 +67,22 @@ eagerly (`serve.learner_process()`), and **the lab trainer captures only while n
 `serve.learner_process(graphs=True)`, round40.md "Where a teacher's time goes"): every bucket of a network at its
 first batch (the training's first rollout, while the learner waits for it), never later; each later rollout copies
 the new weights into the same served copy (`Server.serve_copy`), whose graphs read them in place. Its manifest
-records it (`training.serve`); `TRIFORCE_SERVE_GRAPHS=0` serves eagerly as before. A batch's observation arrays go to
-the GPU in one copy from a pinned buffer (`_Graph` `staged`; `TRIFORCE_SERVE_STAGING=0`: one copy an array), in
-trainings since Nov 25 and in plays since Dec 25. The lab trainer's server also answers no hit logits (a training never
-reads them, a play's records do; `TRIFORCE_SERVE_HITS=1` keeps them): both together, about a quarter less of the server
-thread's time a batch (round40.md "The second step"). A play's hit logits become probabilities on the game's own thread
-(`ExternalQueue::ask`), not on the server's. A capture that fails, out of memory included, serves that network eagerly from then on with one
+records it (`training.serve`); `TRIFORCE_SERVE_GRAPHS=0` serves eagerly as before. Since Dec 26 the
+observations travel as packed rows: a game's thread packs its own (`ObsData::pack`), the server takes a network's rows as
+one block into page-locked memory, one copy brings them to the GPU and the network reads its arrays there in place. The
+lab trainer's server answers no hit logits (a training never reads them, a play's records do; `TRIFORCE_SERVE_HITS=1`
+keeps them). A play's hit logits become probabilities on the game's own thread (`ExternalQueue::ask`), not on the
+server's. A capture that fails, out of memory included, serves that network eagerly from then on with one
 warning line; the captures' memory is logged (7 graphs, about 166 MB for the generation's 768-wide `hitnet`).
-With graphs the batch window drops from 5 ms to 1 ms (`GRAPH_GATHER`; `TRIFORCE_SERVE_GATHER` overrides): a
-forward is cheap, so answering sooner beats a fuller batch. The 200-run `d3first` chain from `3_7cs_0` with four
+With graphs the batch window dropped from 5 ms to 1 ms, and on Dec 26 it went (docs/performance.md "One process"). The
+measurement of Nov 22: the 200-run `d3first` chain from `3_7cs_0` with four
 `hitshift` networks (106,936 decisions, every run identical across the three):
 
 | Serving | Wall | CPU (cores) | Decisions a second |
 |---|---:|---:|---:|
 | eager, 5 ms window (before) | 537 s | 20.7 (idle threads spinning) | 199 |
 | graphs, 5 ms window | 134 s | 4.2 | 798 |
-| graphs, 1 ms window (default) | 100 s | 11.0 | 1,068 |
+| graphs, 1 ms window (the default until Dec 26) | 100 s | 11.0 | 1,068 |
 
 **One index a served network (Nov 22).** `load_model(path)[0].to_native()` in a loop (`runner.Policies`) served
 each copy under the id of a temporary that died at once; the next network often had the same id and replaced the
@@ -127,8 +127,8 @@ and attention masks are where exports break), and a single row through TorchScri
 of 8–16 that (a) gets from the waiting envs. The Rust copy stays the reference: a winner is ported.
 
 **How (a) works.** A worker that decides for a served network posts its env's observation to a queue
-(`pool::zelda::external::ExternalQueue`) and waits; a server thread (`nets.serve.Server`) takes every pending row at
-once, runs each network on its rows and answers with the **raw head logits** and the value. The worker then picks
+(`pool::zelda::external::ExternalQueue`) and waits; a server thread (`nets.serve.Server`) takes the rows pending for one
+network at once, runs it on them and answers with the **raw head logits** and the value. The worker then picks
 the action itself in Rust from those logits (`policy::logits::Heads::act`): the masks, the forced-kind rule, heads
 that don't apply, the act modes (`temperature:0.5+relax:16`, `sample`, `argmax`, `floor`, `topp`, `escape`, `low`,
 ...) and the keyed Gumbel noise of (job, decision) are the Rust actor's code, so a served network plays exactly like
@@ -137,8 +137,10 @@ the Rust actor given the same logits (`crates/policy/tests/policy.rs`
 plays the same runs as the Rust actor, run for run, in three modes). A served torch network computes its logits
 in another order than Rust, so it plays the same seeds within float tolerance, not bit for bit (replays record
 inputs and verify regardless). Batches: one env per worker thread (pools with a served network use as many threads
-as envs; a waiting thread costs no CPU), the server gathers what is pending. With no env active the server thread
-blocks until a request comes (`IDLE_SECONDS`; Nov 23: it used to wake ten times a second on a 0.1 s timeout).
+as envs; a waiting thread costs no CPU), the server takes what is pending, up to 64 rows, as soon as fewer than two
+batches are under way on the GPU (`IN_FLIGHT`): the next one's rows gather while the card computes. With no env active
+the server thread blocks until a request comes (`IDLE_SECONDS`; Nov 23: it used to wake ten times a second on a 0.1 s
+timeout).
 `EnvPool.play` and `EnvPool.rollout`
 take Rust and served policies in one list (`HybridActor`), so a chain can play an experimental network for some
 families and today's for the rest. Foresight (`guard`, `plan`) tries a served network's actions as a Rust one's
@@ -236,6 +238,9 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
 
 ### Groups of families (the generation's teachers)
 
+Another route's own teachers are in `triforce/groups.<route>.yaml` (`groups.hundred.yaml`), their names starting with the
+route's, by which `--group` finds the file.
+
 `triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
 `family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
 env shares by member: four groups (`overworld`, `walkers`, `others` of Pols Voice and Lanmola, `rooms`), four families
@@ -300,7 +305,7 @@ override names the key. A group file without the block, and `--families` without
 A teacher is judged in chains while it still trains (round 41): each numbered checkpoint becomes a sealed run of its
 own (`triforce store checkpoint gen1-walkers/s1@it228`, `<run>-it000228`; the open run is only read), which
 `triforce eval-batch NAME --teacher walkers=gen1-walkers/s1@it228` (or `@latest`) plays, and `triforce judge
-checkpoints walkers=gen1-walkers/s1 --dungeons d3 --runs 300 --plan` gives one express job a checkpoint and scope,
+checkpoints walkers=gen1-walkers/s1 --dungeons d3 --runs 300 --plan` gives one short job a checkpoint and scope,
 then the table by iteration when run again (`docs/architecture.md` "A teacher's numbered checkpoints judged").
 
 ### A teacher's health
@@ -560,7 +565,7 @@ When each case fires (every checkpoint of the recorded runs):
 `start` read 92, 100, 39, 33, 30 over its last five checkpoints and trained at 1.00; Gohma read 88 at it720 and
 trained at 0.97-1.00 (nothing else moved before it: its hits rose from 0.002 to 0.15-0.5 a visit only in its last 27
 iterations, and no per-room entropy is logged).  `python -m triforce.lab.watch --probe RUN@itN [RUN@itN ...]` (a
-queue job, `triforce job run --express`; the lead, Dec 11, over the Nov 26 rule for this probe only) plays the
+queue job, `triforce job run --priority 1`; the lead, Dec 11, over the Nov 26 rule for this probe only) plays the
 checkpoint in the project's act mode on every seed start state of the run's tasks (the yaml each trained on, as its
 manifest records it; the reads' `specialists/d3first/FAMILY.yaml` for the groups), seed 2000 every time, 1000
 episodes a run spread over its states (30 to 100 a state: Gohma 100, Wizzrobe 67, the overworld's 102 states 30),
@@ -572,12 +577,12 @@ earlier probe's verdict (its first flag).  The waiting agent runs it through the
 whatever it finds: a flag is the line's and the job's `health`, which `triforce job wait` says):
 
 ```
-triforce job run --express --agent A --task T --subtask probe-it456 --desc "lab.watch probe of RUN it456" \
+triforce job run --priority 1 --agent A --task T --subtask probe-it456 --desc "lab.watch probe of RUN it456" \
     --timeout 15m -- .venv/bin/python -m triforce.lab.watch --probe RUN@it456
 ```
 
 What it costs (measured Dec 11, load 35-70): Gohma's 100 episodes 9-87 s a checkpoint; the overworld's 3060
-(ten tasks, 102 states) 95-355 s.  At a checkpoint every 1/16 of a run that is 2-23 minutes of the express queue for
+(ten tasks, 102 states) 95-355 s.  At a checkpoint every 1/16 of a run that is 2-23 minutes of a short job for
 a boss teacher and 25-95 for the overworld: every checkpoint by default; every second one halves it where the
 queue is short.
 
@@ -608,10 +613,10 @@ outside the old one's range.  It is diagnostic only: nothing it finds changes pl
 offered valid plays").
 
 **Running it** (a queue job; `--plan` prints the start states and episodes without playing; one job a group, or one
-a set of families or rooms where the group is big, keeps each inside the express queue's 10 minutes):
+a set of families or rooms where the group is big, keeps each at about 10 minutes):
 
 ```
-triforce job run --express --agent A --task T --subtask exit-walkers --desc "Teacher exit check: walkers" \
+triforce job run --priority 1 --agent A --task T --subtask exit-walkers --desc "Teacher exit check: walkers" \
     --timeout 20m -- .venv/bin/python -m triforce.lab.teacher_check gen5-walkers/s1 \
     --base-records gen4-walkers/s1 [--families zol,gibdo] [--rooms 3x7b,9x30]
 ```
@@ -757,7 +762,7 @@ the fuse where bombs get spoiled (4x21, 9x56).  Of the rooms each teacher plays,
 of 13, darknut 8 of 12, goriya 9 of 16, patra 3 of
 3, rooms 1 of 6, the bosses 0.
 
-**What it costs** (the express queue's minutes, both sides played, 100 a state, full and half hearts; Dec 12 at a
+**What it costs** (a short job's minutes, both sides played, 100 a state, full and half hearts; Dec 12 at a
 load of 25-50): dodongo 2, gleeok 1, patra 3, wizzrobe c1 5-7, rooms 8, darknut 8 (the bomb rooms' replays read twice),
 goriya 10, walkers 14 in three jobs of 3-8 (`--families`); a `--base-records` check of two rooms 1.  The bomb pass is
 about 2 s a bombing replay on 12 processes.  Records are about 1 MB a teacher.
@@ -888,12 +893,12 @@ $T launch plan.yaml [--run] [--only TEACHER]
   arrival holds, so play 2 or more); `--confirm` gives the same runs on a second block of seeds, each slot that does
   not repeat goes back, and if the mix is not better than the single there it says to ship the single.  It prints the
   team's slots (`+family@route=RUN`, `'+family@route[ROOM]=RUN'`).
-- **The launch plan** (`launch`; a YAML of the teachers, their `lab.train` arguments and the reads): lanes by GPU
-  memory from the queue's own records (`triforce job speed`'s peak by `--group`, else by games): the heavy
-  teachers one after another, the light beside them (two 9 GB trainings side by side filled the card, Dec 20); every
+- **The launch plan** (`launch`; a YAML of the teachers, their `lab.train` arguments and the reads): every training
+  joins the line in the plan's order and the queue runs as many side by side as the card has memory for
+  (`docs/job-queue.md`; a teacher's `gpu_gb` states its need where no run is on record); every
   read `--after` its training `--after-ok`, so reads run whoever is awake; a room teacher (`continues: GROUP`:
   a hard room's teacher continues its group's network, decisions 2026-12-20) is a job that fires when the group's
-  run completes and queues the continuation at the end of its lane, since `--load` is resolved when a job is
+  run completes and queues the continuation, since `--load` is resolved when a job is
   queued.  It prints the queue commands as a script; `--run` queues them and keeps every id in `queued.tsv`.
 - **The ledger row** (`ledger`): the numbers above as one Markdown row, to edit and hand to the lead.
 
@@ -935,7 +940,7 @@ Each stops the run before the queue gives it a place (exit 2), with what to chan
   refused as the arguments are read): use `-` or `_`;
 - a task with no `state_routes` and no `--state-route` (it would draw `d2first`'s states beside `d3first`'s):
   `--state-route d3first` (`--group` sets it), or `--all-routes` for a run meant to;
-- a task of a route without a fitted arrival table (the 100% route's: `inputs.check_route_tables`): fit it first;
+- a task of a route without a fitted arrival table or a reset rule (`inputs.check_route_tables`): build them first;
 - a task's `warm_start` (the lab never loads one: `--load` names the start, and the generation trains from scratch):
   set it to null, or `--allow-warm-start` to train without it;
 - tasks that set an `obs.` switch differently (one network reads one observation);
@@ -1084,7 +1089,9 @@ CACHE` keeps the others in the loss: a distillation cache (`scripts/experiments/
 teachers' rows of every key, `r36_merge_record.py`) is read once (`--rehearse-rows`, 300,000 by default, the same
 number a key; `--rehearse-keys`, by default every key of the cache not in `--families`), and every PPO minibatch adds
 `--rehearse-coeff` (1.0) × KL(teacher ‖ student) on as many of its rows as the minibatch has (`lab/rehearse.py`;
-logged `losses/rehearse_kl`). The rehearsal does not fade. Its rows are the run's: drawn with the seed the run started
+logged `losses/rehearse_kl`). That holds the rehearsed keys' choices, not their values: 2.0.6.0's PPO moved those by 1.24
+on average, mostly up. `--rehearse-value-coeff` (0: off) adds that × ½(V − V_teacher)² on the same rows (logged
+`losses/rehearse_value_gap`, the mean miss). The rehearsal does not fade. Its rows are the run's: drawn with the seed the run started
 with (`--seed`, else 0), a resume's minibatch draws going on from a fresh seed. A cache whose rehearsed keys were
 recorded with a switch off for a block the student reads (`cache.json` `recorded[].obs`; a cache without `recorded`
 for a student reading any switched block) is refused (`recipe.check_rehearsal`), as `r36_merge_distill.py train`
@@ -1214,7 +1221,7 @@ pickup excused; no key spent on a door off the route; the step's key taken and t
 maximum and the room's bombs taken below the route's `treasure_below`; every heart in reach and every fairy taken
 unless Link leaves at full health; the step's own exit with nothing cheated, no clip off the route's way and no
 BOOMERANG; a clock taken where the route fences it), dropping a visit at its first failure. `build SET --part I/K
---jobs N` judges a slice of the games (an express job each), `merge SET` writes `<SET>.visits.jsonl.gz` beside the
+--jobs N` judges a slice of the games (a short job each), `merge SET` writes `<SET>.visits.jsonl.gz` beside the
 records (a header with the criteria version and the code commit, then only the qualifying visits: game, step,
 frames in the replay, the bag on entry, the clock, waits and reversals, the entry state) with
 `<SET>.visits.summary.json` (every visit's frames per step, the failures by reason) and `<SET>.visit-states/` (each
@@ -1222,9 +1229,10 @@ qualifying visit's arrival, or the identical one of a harvest named instead). `s
 room by the owner's rule (the qualifying visits under the 10th percentile of the visits' frames, else the 20th, else
 all of them; the hearts x bombs groups in proportion, the clock about 5% of a group, one visit a game, fewer waits
 and reversals first), stratum by stratum since Dec 22: a room's visits are split by whether the route's objective was
-to fight there and by whether a heart or a fairy lay in reach while Link was hurt, N is shared among the strata as
+to fight there, by whether a heart or a fairy lay in reach while Link was hurt, and (Dec 26) by whether a pack of bombs
+fell that his bag had room for, N is shared among the strata as
 all the room's visits split, failing ones included, and the rule runs in each on its own visits' frames, so a
-room's fights and its hurt drops are shown as often as arrivals meet them and not lost to its fastest crossings. A
+room's fights, its hurt drops and its packs are shown as often as arrivals meet them and not lost to its fastest crossings. A
 stratum with fewer qualifying visits than its share is taken whole and the rest goes to the room's others; the
 sample's header and the report's "The strata" mark it **short** (the games must supply more there). An index built
 before the strata gets them from the set's records when it is read. `report SETS --scripted data/demos/NAME`
@@ -1254,6 +1262,19 @@ file of it is left unnamed: a name the snapshot lacks would otherwise refuse the
 **2.0.6.0's demonstrations** (Dec 19): demos snapshot `261219-gen14`, the same corpus re-rendered under observation
 schema 14 (`docs/bomb-proximity.md` §9: base `261219-mined14`, then `demo_rewrite finish --rerender --as`), every
 visit's choices kept; `--data demos=261219-gen14`.
+
+**2.1.0.0's data** (Dec 26), all of it from 2.0.6.1's official games on seeds 40000-42999 (43000-44999 are held out,
+`scripts/training_set.py`). None of the snapshots is the store's current one: the tracks are pinned in
+`triforce/data_pins.yaml`, a launch names the other two (`--data harvested=261226-gen8h2 --data demos=261226-gen16`):
+
+- `harvested/261226-gen8h2`: 79,772 arrivals at 266 doors. They were played on the console's first timing and checked
+  against the walk of the second.
+- `demos/261226-gen16`: 150 qualifying visits a route step, rewritten, with 0x31's wrap and 9x10's push by script.
+- `trajectories/261226-gen16`: `261219-gen15d` with 159 of its 219 stale plain tracks explored again from the new walk. A
+  track found again replaces the old one only if it loses at most half a heart more and is at most half as long
+  again (or saves a whole heart): a search that wins by wandering would teach the wandering
+  ([P6](training-preflight.md)'s M31). The rules' and fighters' tracks stay.
+- `triforce/chain_hp.d3first.json`: hearts and bombs from the same games.
 
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
 
@@ -1300,7 +1321,7 @@ asked for both as task switches, each measured against its absence before it is 
   from its arrival, its RAM checked against the replay's at every decision), `d3first_6_39n_0~phase-game<seed>v<visit>`
   (not `~phase-clear*`, which `phase_starts.py` clears from its `--out`), drawn by `experiments/r44/vire-6x39.yaml`.
   The `dock` kind (2.0.5.1, `scripts/dock_starts.py`) and the `open-wall` kind (Dec 25, `scripts/open_wall_starts.py`)
-  are the sections below.
+  are the sections below; `wrap` and `push` (Dec 26, `scripts/taught_ways.py`) are "Two ways taught by script".
 - **`phase_kinds: [KIND, ...]`** (Dec 25): only these kinds are drawn. Without it every kind the folder holds for the
   task's doors takes an equal part of the share (darknut's folder holds the walk's `clear` starts beside 8x3e's
   `open-wall` ones). A room slot whose room has none of the task's phase tracks, while its family's other rooms have
@@ -1343,6 +1364,24 @@ mask: the hole is a play the game allows, and the network is to choose for itsel
   where he stays, and the landed network's is the same (`~/zelda/research/next-version/pre/value-by-room.md`).
 - **What to read in the teacher:** `phase/success_rate`, visits left by N in under 0.5% of arrivals (2.0% in 2.0.6.0's
   games), and that he still bombs Darknuts as often: the starts teach him to stay, not to save the bomb.
+
+**2.0.6.1 needs none of it** (Dec 26): with no weapon bombs in the Blue Lagoons, none of its 5,000 official games left 8x3e by
+the hole (4,639 visits; the 8 games that ended there are deaths, no bomb laid in any). The switch stays off for 2.1.0.0.
+
+### Two ways taught by script: 0x31's wrap and 9x10's push (Dec 26, for 2.1.0.0)
+
+The games hardly show either (2.0.6.1's network wraps in 0 of 1,000 visits to 0x31; 2.0.6.0 pushed 9x10's block W in 1 of 40), so
+`scripts/taught_ways.py` plays them with the env's own actions, from real games' machines, and writes both starts and
+demonstrations: at each decision the MOVE that leaves the shortest rest without a hit, in 9x10 a search for the shortest way
+its Bubbles don't touch. Nothing is written into the machine.
+
+- **`wrap HARVEST`**: from every harvested arrival at 0x31 from N, S along the W side, W to the edge, CLIP W, out E. Two
+  starts an arrival (phase kind `wrap`): on the way S, and at the W edge on a row that offers the clip. The whole way is
+  `mined-0_31n.npz`, in place of the walks across. It needs ow-ghini's `clips: {wrap_ways: true}`.
+- **`push SETS`**: 9x10 from S at its last kill in a training set's games, where the whole trip's side is W; every third
+  start further on, on the scripted way to the corridor (phase kind `push`). It needs wizzrobe's `reward: {push_trip: true}`.
+- **`demos`**: a rewritten corpus with both ways in it: 0x31's file from `wrap`, and 9x10 from S as each visit's own fight
+  and then the scripted push.
 
 ### The dock warps: a missed whirlwind a failure, and dock starts (2.0.5.1)
 

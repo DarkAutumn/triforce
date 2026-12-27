@@ -67,7 +67,7 @@ def at(con, number: int):
 def row(number, status='running', name=None, queued_ts=1000.0, **fields) -> dict:
     """A queue row as ``jobqueue.read_jobs`` gives it."""
     return {'id': number, 'name': name or f'A-t-{number}', 'queued_ts': queued_ts, 'status': status, 'agent': 'A',
-            'lane': 'jobs', 'admitted_ts': time.time() - 10 if status != 'queued' else None,
+            'priority': 2, 'admitted_ts': time.time() - 10 if status != 'queued' else None,
             'finished_ts': queued_ts + 100 if status in q.ENDED else None,
             'exit_code': 0 if status == 'completed' else (1 if status == 'failed' else None), 'progress': {},
             'estimate': 600.0, **fields}
@@ -103,14 +103,14 @@ class Queue:
         now = time.time()
         status = fields.get('status', 'running')
         data = {'agent': 'Stage90', 'task': 'tracks', 'subtask': 's1', 'description': 'x', 'verb': 'run',
-                'lane': 'jobs', 'kind': 'round', 'command': ['python', 'x.py'], 'cwd': '/tmp', 'status': status,
+                'priority': 2, 'kind': 'round', 'command': ['python', 'x.py'], 'cwd': '/tmp', 'status': status,
                 'place': 'regular-1' if status != 'queued' else None, 'queued_ts': now - 120,
                 'admitted_ts': now - 60 if status != 'queued' else None, 'estimate': 600.0,
                 **fields}
         data.setdefault('name', f"{data['agent']}-{data['task']}-{data['subtask']}")
         connection = q.connect(self.folder)
         try:
-            number = connection.execute("INSERT INTO jobs (status) VALUES ('queued')").lastrowid
+            number = connection.execute("INSERT INTO jobs (status, priority) VALUES ('queued', 2)").lastrowid
             q.update(connection, number, **data)
         finally:
             connection.close()

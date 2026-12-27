@@ -3,7 +3,7 @@
 # state_routes [d3first] and the run's own terms as its run.json and docs/experiments/round32.md ("Arm") record
 # them: harvested handoffs at 0.25, no chain_hp. The lab reads this file for the key f"{family}@d3first"
 # (lab.collect.task_yaml).
-extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
+extends: [_generation.yaml, _bomb_drops.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: ow-octorok
 rooms:
 - (0, 0x67)
@@ -59,3 +59,5 @@ demos:
     mined-0_3cc.npz, mined-0_4cn.npz, mined-0_3cr.npz, mined-0_4cn_v2.npz, mined-0_37r.npz]
   groups: [0_64w, 0_37e, 0_37c, 0_37c_v2, 0_4ce, 0_3cs, 0_3cc, 0_4cn, 0_3cr, 0_4cn_v2, 0_37r]
   coeff: 0.05
+# 2.1.0.0: a stall fails the room after 1,800 quiet frames (`_generation.yaml`); 2.0.6.1's longest here was 50 actions.
+no_damage_frames: 1800

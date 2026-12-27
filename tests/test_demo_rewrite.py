@@ -20,7 +20,7 @@ FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'demo_rewrite'
 def fixture(name: str):
     """A fixture visit: its sample row (its entry state beside it) and its replay as `play_recorded` reads it."""
     case = json.loads((FIXTURES / f'{name}.json').read_text())
-    replay = {**case['replay'], 'set_dir': FIXTURES, 'frames': np.asarray(case['replay']['frames']),
+    replay = {'timing': 'V1', **case['replay'], 'set_dir': FIXTURES, 'frames': np.asarray(case['replay']['frames']),
               'actions': np.asarray(case['replay']['actions'])}
     return case, replay
 

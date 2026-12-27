@@ -9,7 +9,7 @@ use crate::enums::{
     GAMEPLAY_START_Y, Position, SwordKind, Tile, enemy,
 };
 use crate::game_map::GameMap;
-use crate::room::{Room, Tiles};
+use crate::room::{COLS, ROWS, Room, Tiles};
 use crate::tables::{self, RAM_SIZE, SRAM_OFFSET};
 use crate::vars::Var;
 use crate::watch::Watch;
@@ -24,6 +24,8 @@ const OBJ_BLOCK_ID: u8 = 0x68;
 /// The pushed gravestone's tile object (Q1 room 0x21, in the push block's slot).
 const OBJ_GRAVESTONE_ID: u8 = 0x65;
 const PUSH_BLOCK_SLOT: usize = 11;
+/// The first of the floor tiles a push block leaves where it stood (asm:PushBlock_State0Idle), walkable like the rest.
+const PUSHED_FROM_TILE: u8 = 0x74;
 /// asm:RoomFirstUnwalkableTile: tiles at or above it block movement.
 const ADDR_FIRST_UNWALKABLE: u16 = 0x34A;
 
@@ -400,7 +402,7 @@ pub struct GameView {
     /// ([`GameView::watched`]); none for a view decoded from RAM alone ([`GameView::new`]: a player's first look).
     watch: Watch,
     map: Arc<GameMap>,
-    room: OnceLock<Room>,
+    room: OnceLock<Arc<Room>>,
     bomb_walls: OnceLock<Vec<BombWall>>,
     beyond_walk: OnceLock<bool>,
 }
@@ -436,6 +438,60 @@ fn read_direction(ram: &[u8; RAM_SIZE], index: usize) -> Direction {
 
 fn by_distance<T>(v: &mut [T], key: impl Fn(&T) -> f32) {
     v.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
+}
+
+const HOLE_DIRECTIONS: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
+
+/// All a view's room model is built from: views with equal inputs have the same one ([`GameView::following`]).
+#[derive(Clone, Copy)]
+struct RoomInputs<'a> {
+    map: &'a Arc<GameMap>,
+    location: crate::enums::MapLocation,
+    tiles: &'a Tiles,
+    /// Link holds the ladder: its crossings are walked.
+    ladder: bool,
+    /// The game's walkable limit, which a drained pond raises.
+    first_unwalkable: u8,
+    /// The opened bomb walls, doorways of the model ([`HOLE_DIRECTIONS`]; [`GameView::is_bomb_door_open`]).
+    bomb_holes: [bool; 4],
+}
+
+impl PartialEq for RoomInputs<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        let RoomInputs { map, location, tiles, ladder, first_unwalkable, bomb_holes } = *self;
+        Arc::ptr_eq(map, other.map)
+            && location == other.location
+            && ladder == other.ladder
+            && first_unwalkable == other.first_unwalkable
+            && bomb_holes == other.bomb_holes
+            && tiles == other.tiles
+    }
+}
+
+impl RoomInputs<'_> {
+    /// The room model, with the game.yaml W wrap exit's rows, `wrap_in` and `wrap_way` exits, raft dock, `path_costs`
+    /// and band of the map's room there.
+    fn build(&self) -> Room {
+        let room = self.map.get(self.location);
+        let wrap_exit = room
+            .and_then(|r| r.exits.get(Direction::W.name()))
+            .filter(|exit| exit.wrap)
+            .and_then(|exit| exit.span);
+        let side = |rows: fn(&crate::game_map::RoomExit) -> Option<(i32, i32)>| {
+            room.and_then(|r| r.exits.values().find_map(|e| Some((Direction::from_exit(&e.direction)?, rows(e)?))))
+        };
+        let holes: Vec<Direction> =
+            HOLE_DIRECTIONS.into_iter().zip(self.bomb_holes).filter_map(|(d, open)| open.then_some(d)).collect();
+        Room::new(self.location, self.tiles, self.ladder)
+            .with_first_unwalkable(self.first_unwalkable)
+            .with_open_doorways(&holes)
+            .with_wrap_exit(wrap_exit)
+            .with_wrap_in(side(|e| e.wrap_in))
+            .with_wrap_way(side(|e| e.wrap_way))
+            .with_dock(room.and_then(|r| r.exits.values().find_map(|e| e.dock)))
+            .with_path_costs(room.map_or(&[], |r| r.path_costs.as_slice()))
+            .with_hud(room.is_some_and(|r| r.hud))
+    }
 }
 
 impl GameView {
@@ -556,6 +612,16 @@ impl GameView {
         }
     }
 
+    /// This view with the room model of `before`, a view of the same run, where both would build the same one: its
+    /// skips and last path searches stay worked out ([`GameView::room`]).
+    pub fn following(self, before: &GameView) -> GameView {
+        if let Some(room) = before.room.get().filter(|_| self.room_inputs() == before.room_inputs()) {
+            debug_assert!(room.is_model_of(&self.room_inputs().build()), "not {:?}'s room model", self.full_location());
+            let _ = self.room.set(room.clone());
+        }
+        self
+    }
+
     /// The RAM image (index `A` for CPU RAM, `A - 0x5800` for PRG-RAM).
     pub fn ram(&self) -> &[u8; RAM_SIZE] {
         &self.ram
@@ -630,31 +696,28 @@ impl GameView {
         (&self.ram[offset..offset + len]).try_into().unwrap()
     }
 
-    /// The room model built from the current tiles (with the ladder's crossings while Link holds it, the game's walkable
-    /// limit where a drained pond raised it, opened bomb holes as doorways, the game.yaml W wrap exit's rows, its
-    /// `wrap_in` and `wrap_way` exits and its `path_costs`).
+    /// The room model built from the current tiles ([`RoomInputs`]), or the one kept from the view before
+    /// ([`GameView::following`]).
     pub fn room(&self) -> &Room {
-        self.room.get_or_init(|| {
-            let room = self.map.get(self.full_location());
-            let wrap_exit = room
-                .and_then(|r| r.exits.get(Direction::W.name()))
-                .filter(|exit| exit.wrap)
-                .and_then(|exit| exit.span);
-            let side = |rows: fn(&crate::game_map::RoomExit) -> Option<(i32, i32)>| {
-                room.and_then(|r| r.exits.values().find_map(|e| Some((Direction::from_exit(&e.direction)?, rows(e)?))))
-            };
-            let holes: Vec<Direction> =
-                [Direction::N, Direction::S, Direction::W, Direction::E].into_iter().filter(|&d| self.is_bomb_door_open(d)).collect();
-            Room::new(self.full_location(), self.current_tiles(), self.ladder())
-                .with_first_unwalkable(self.peek(ADDR_FIRST_UNWALKABLE))
-                .with_open_doorways(&holes)
-                .with_wrap_exit(wrap_exit)
-                .with_wrap_in(side(|e| e.wrap_in))
-                .with_wrap_way(side(|e| e.wrap_way))
-                .with_dock(room.and_then(|r| r.exits.values().find_map(|e| e.dock)))
-                .with_path_costs(room.map_or(&[], |r| r.path_costs.as_slice()))
-                .with_hud(room.is_some_and(|r| r.hud))
-        })
+        self.room.get_or_init(|| Arc::new(self.room_inputs().build()))
+    }
+
+    fn room_inputs(&self) -> RoomInputs<'_> {
+        let mut bomb_holes = [false; 4];
+        if self.level() != 0 {
+            let rs = crate::room_state::decode_room_state(&self.ram);
+            bomb_holes = HOLE_DIRECTIONS.map(|d| {
+                rs.door(d).is_some_and(|door| door.door_type == crate::room_state::DoorType::Bomb && door.is_open)
+            });
+        }
+        RoomInputs {
+            map: &self.map,
+            location: self.full_location(),
+            tiles: self.current_tiles(),
+            ladder: self.ladder(),
+            first_unwalkable: self.peek(ADDR_FIRST_UNWALKABLE),
+            bomb_holes,
+        }
     }
 
     // --- objects ---
@@ -816,6 +879,33 @@ impl GameView {
             (col + 1, row),
             (col + 1, row + 1),
         ]
+    }
+
+    /// The room once the pending push block has been pushed `direction`: its square is floor and it stands a square
+    /// on, whatever was there (asm:PushBlock_State0Idle writes the floor tiles, asm:PushBlock_State1Moving the block's
+    /// where it arrives, untested). None without a pending block.
+    pub fn room_after_push(&self, direction: Direction) -> Option<Room> {
+        let block = self.push_block_tiles();
+        if block.is_empty() {
+            return None;
+        }
+        let (dx, dy) = match direction {
+            Direction::N => (0, -2),
+            Direction::S => (0, 2),
+            Direction::W => (-2, 0),
+            _ => (2, 0),
+        };
+        let index = |(c, r): Tile| (c * ROWS + r) as usize;
+        let mut tiles = *self.current_tiles();
+        for &tile in &block {
+            tiles[index(tile)] = PUSHED_FROM_TILE;
+        }
+        for &(c, r) in &block {
+            if (0..COLS).contains(&(c + dx)) && (0..ROWS).contains(&(r + dy)) {
+                tiles[index((c + dx, r + dy))] = self.current_tiles()[index((c, r))];
+            }
+        }
+        Some(RoomInputs { tiles: &tiles, ..self.room_inputs() }.build())
     }
 
     /// Whether a MOVE in `direction` pushes the pending push block: Link touches it, the room is clear
@@ -2092,5 +2182,78 @@ mod clock_fence_tests {
         // NE thrown facing N starts at (120, 125): at frame 7 of 3 pixels it is at (141, 104) and takes this clock,
         // which the line from Link's corner misses.
         assert!(flight_takes(link, NE, (140, 104)));
+    }
+}
+
+#[cfg(test)]
+mod room_model_tests {
+    use super::*;
+    use crate::enums::MapLocation;
+
+    const MODE_PLAY: u8 = 5;
+
+    /// 4:0x30, a room the game lays the ladder in, all floor, its N door a closed bomb wall.
+    fn ram() -> Box<[u8; RAM_SIZE]> {
+        let mut ram = Box::new([0u8; RAM_SIZE]);
+        ram[Var::Level.addr() as usize] = 4;
+        ram[Var::Location.addr() as usize] = 0x30;
+        ram[Var::Mode.addr() as usize] = MODE_PLAY;
+        ram[ADDR_FIRST_UNWALKABLE as usize] = 0x78;
+        ram[0x687E - SRAM_OFFSET + 0x30] = 4 << 5;
+        let (tiles, count) = tables::TILE_LAYOUT;
+        ram[tiles..tiles + count].fill(0x74);
+        ram
+    }
+
+    fn view(ram: &[u8; RAM_SIZE], map: &Arc<GameMap>) -> GameView {
+        GameView::new(ram, 0, false, map.clone())
+    }
+
+    /// Whether the view of `ram` on `map` takes over `before`'s model; either way its own is the one built afresh.
+    fn takes_over(before: &GameView, ram: &[u8; RAM_SIZE], map: &Arc<GameMap>) -> bool {
+        let after = view(ram, map).following(before);
+        assert!(after.room().is_model_of(view(ram, map).room()));
+        std::ptr::eq(before.room(), after.room())
+    }
+
+    #[test]
+    fn a_room_model_is_kept_while_nothing_it_is_built_from_changes() {
+        let map = Arc::new(GameMap::builtin());
+        let before = view(&ram(), &map);
+        before.room();
+        let mut moved = ram();
+        moved[tables::OBJ_POS_X.0] = 0x50;
+        moved[tables::OBJ_ID.0 + 1] = 0x0B;
+        assert!(takes_over(&before, &moved, &map), "Link and a monster are nothing to the model");
+        let changes: [(&str, usize, u8); 7] = [
+            ("a tile", tables::TILE_LAYOUT.0 + 300, 0xD8),
+            ("the ladder", Var::StepLadder.addr() as usize, 1),
+            ("the walkable limit", ADDR_FIRST_UNWALKABLE as usize, 0x99),
+            ("the bomb wall opened", 0xEE, Direction::N.value()),
+            ("the room", Var::Location.addr() as usize, 0x31),
+            ("the level", Var::Level.addr() as usize, 5),
+            ("a cellar", Var::Mode.addr() as usize, MODE_CELLAR),
+        ];
+        for (what, at, value) in changes {
+            let mut ram = ram();
+            assert_ne!(ram[at], value, "{what}");
+            ram[at] = value;
+            assert!(!takes_over(&before, &ram, &map), "{what}");
+        }
+        assert!(!takes_over(&before, &ram(), &Arc::new(GameMap::builtin())), "another map");
+    }
+
+    #[test]
+    fn an_opened_bomb_wall_is_an_exit_of_the_next_view() {
+        let map = Arc::new(GameMap::builtin());
+        let mut ram = ram();
+        // A solid rim: the door type alone lets Link through.
+        let (tiles, count) = tables::TILE_LAYOUT;
+        ram[tiles..tiles + count].fill(0xD8);
+        let shut = view(&ram, &map);
+        assert_eq!(shut.full_location(), MapLocation::new(4, 0x30, false));
+        assert!(!shut.room().exits.contains(Direction::N));
+        ram[0xEE] = Direction::N.value();
+        assert!(view(&ram, &map).following(&shut).room().exits.contains(Direction::N));
     }
 }

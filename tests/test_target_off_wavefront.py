@@ -20,7 +20,7 @@ from triforce.specialist import load_specialist
 from .conftest import REPO_STATES_DIR, require_rom, require_state
 
 ARRIVAL = Path(__file__).parent / 'fixtures' / 'd3first_0_4ce_h1000_89.state'
-WALK = 'd3first_0_4ce_0'                                                        # the walk's door: row $8D
+WALK = 'd3first_0_4ce_0'                                                        # the walk's door
 
 
 def _first(state: str):
@@ -34,7 +34,7 @@ def _first(state: str):
 def test_link_entering_0x4c_above_the_edges_override_pair_is_on_the_wavefront():
     env, target = _first(str(ARRIVAL))
     ram = bytes(env.state.ram)
-    assert (ram[0x70], ram[0x84]) == (0xF0, 0x75)                   # the team's row, not the walk's
+    assert (ram[0x70], ram[0x84]) == (0xF0, 0x75)                   # the team's row
     assert target[:4].tolist() == [0.0, 1.0, 0.0, 0.0]               # S, through the pair
     assert round(float(target[4]) * 32) == 28
     obs, *_ = env.step('MOVE S 8')
@@ -44,9 +44,9 @@ def test_link_entering_0x4c_above_the_edges_override_pair_is_on_the_wavefront():
 
 
 def test_the_walks_row_keeps_its_target():
-    """The walk's own entry (NoPickup's walk, Dec 13: row $8D; Walk58's was $85 with the target W) is on the
+    """The walk's own entry (2.1.0.0's: the team's row $75; the walks before came in on $8D and $85) is on the
     wavefront: a direction and a distance under the ceiling."""
     require_state(WALK)
     env, target = _first(WALK)
-    assert bytes(env.state.ram)[0x84] == 0x8D
-    assert target[:4].tolist() == [1.0, 0.0, 0.0, 0.0] and round(float(target[4]) * 32) == 27   # N
+    assert bytes(env.state.ram)[0x84] == 0x75
+    assert target[:4].tolist() == [0.0, 1.0, 0.0, 0.0] and round(float(target[4]) * 32) == 28   # S

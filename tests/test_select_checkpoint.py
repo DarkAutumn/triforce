@@ -170,11 +170,11 @@ def test_a_promotion_during_the_batch_neither_changes_the_reference_nor_stops_th
 
 
 def test_the_chains_play_as_many_games_at_once_as_asked(team, tmp_path):
-    """Its ``--parallel`` reaches every chain's command; without it they play ``eval-chain``'s 40 games at once."""
+    """Its ``--parallel`` reaches every chain's command; without it they play as many as ``eval-chain``."""
     root, _ = team
     argv = ['--models-dir', str(root), FAMILY, 'r', '--route', 'd3first', '--segment', 'd3', '--chains-dir',
             str(tmp_path / 'chains')]
-    for given, games in (([], '40'), (['--parallel', '3'], '3')):
+    for given, games in (([], str(select_checkpoint.CHAIN_GAMES)), (['--parallel', '3'], '3')):
         plan, pool = select_checkpoint.build_plan(select_checkpoint.build_parser().parse_args([*argv, *given]))
         chain = eval_batch.chain_entry('x', select_checkpoint.candidate_args(plan, pool[0], 'screen'), plan.options)
         command, = chain.commands

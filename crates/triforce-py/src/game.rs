@@ -768,7 +768,7 @@ pub fn state_info<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyDi
 /// The saved idle states of a power-on start (`zelda::power_on`), made in one pass from power on: the machine
 /// after every `POWER_ON_IDLE_STEP` idle frames on the file-select screen, as `(name, TFZSTATE bytes)` with
 /// names `idle_02000` ... `idle_130000`.  `python -m triforce.entry_states idle` writes them under
-/// `<states>/power_on/`, where a power-on run finds the one nearest below its delay.
+/// `<states>/power_on_v2/` (`power_on/` in the console's first timing), where a power-on run finds the one nearest below its delay.
 #[pyfunction]
 pub fn power_on_idle_states(py: Python<'_>) -> PyResult<Vec<(String, Bound<'_, PyBytes>)>> {
     use zelda::power_on::{IDLE_STATES, IDLE_STEP, idle, to_file_select};

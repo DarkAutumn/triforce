@@ -37,7 +37,7 @@ def queue_dir(tmp_path_factory, monkeypatch):
     directory = tmp_path_factory.mktemp('queue')
     monkeypatch.setenv(gui.jobqueue.QUEUE_DIR_ENV, str(directory))
     (directory / 'loadavg').write_text('3.00 1.00 1.00 2/900 4242\n', encoding='utf-8')
-    monkeypatch.setenv(gui.jobqueue.LOADAVG_ENV, str(directory / 'loadavg'))
+    monkeypatch.setenv(gui.jobline.LOADAVG_ENV, str(directory / 'loadavg'))
     return directory
 
 
@@ -454,13 +454,13 @@ def test_the_window_has_jobs_and_run_plan_tabs_and_reads_the_plan_only_while_sho
 
 def queue_job(directory: Path, now: float, **fields) -> tuple[int, int]:
     """A running job in the test's queue, its wrapper's lock held (so the GUI's sweep keeps it alive): (id, lock)."""
-    row = {'agent': 'Stage90', 'task': 'tracks', 'subtask': 'all', 'verb': 'run', 'lane': 'jobs', 'kind': 'script',
+    row = {'agent': 'Stage90', 'task': 'tracks', 'subtask': 'all', 'verb': 'run', 'priority': 2, 'kind': 'script',
            'command': ['python', 'tracks.py'], 'cwd': str(ROOT), 'checkout': str(ROOT), 'status': 'running',
            'place': 'regular-1', 'queued_ts': now - 1300, 'admitted_ts': now - 1200, 'estimate': 3600.0,
            'name': 'Stage90-tracks-all', **fields}
     con = gui.jobqueue.connect(directory)
     try:
-        job_id = con.execute("INSERT INTO jobs (status) VALUES ('queued')").lastrowid
+        job_id = con.execute("INSERT INTO jobs (status, priority) VALUES ('queued', 2)").lastrowid
         gui.jobqueue.update(con, job_id, **row)
     finally:
         con.close()

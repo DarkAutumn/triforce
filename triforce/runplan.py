@@ -35,7 +35,7 @@ TITLE_MAX = 100
 STORED = ('todo', 'doing', 'done', 'cancelled')
 SHOWN = ('planned', 'ready', 'in_progress', 'blocked', 'done', 'cancelled')
 LINK_KINDS = ('job', 'branch', 'commit', 'doc')
-FAILED = ('failed', 'interrupted', 'timeout', 'dead', 'skipped', 'vanished', 'replaced')
+FAILED = ('failed', 'interrupted', 'timeout', q.OVER_BUDGET, 'dead', 'skipped', 'vanished', 'replaced')
 # What an item shows (``View.item_look``): its state, but an item in progress by its current jobs: 'in_progress' one
 # runs (or the queue can't be read), 'queued' they all wait in the queue, 'no_job' none is queued or running (worked
 # by hand, between jobs, results in).
@@ -2120,7 +2120,7 @@ def _job_info(link: dict, item: dict, rows: Optional[dict], now: float) -> dict:
     real = row if status not in ('vanished', 'replaced', 'unreadable') else None
     left = q.time_left(real, now) if real is not None and status in q.LIVE else None
     failure = None
-    if status in ('failed', 'interrupted', 'timeout', 'dead', 'skipped'):
+    if status in ('failed', 'interrupted', 'timeout', q.OVER_BUDGET, 'dead', 'skipped'):
         ran = (None if real.get('admitted_ts') is None or real.get('finished_ts') is None
                else real['finished_ts'] - real['admitted_ts'])
         failure = (f"job #{number} {status}" + ('' if real.get('exit_code') is None else f", exit {real['exit_code']}")
@@ -2188,7 +2188,7 @@ class View:
         linked = set(also_linked) | state.job_ids()
         self.unplanned = ([] if rows is None or state.plan['status'] != 'active' else
                           [row for number, row in sorted(rows.items()) if row.get('status') == 'running'
-                           and row.get('lane', q.JOBS_LANE) == q.JOBS_LANE and number not in linked])
+                           and row.get('verb') not in q.TOOL_VERBS and number not in linked])
 
     # ---- items
 

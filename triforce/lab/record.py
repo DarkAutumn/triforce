@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .. import _native, registry, store
+from .. import _native, gpu, registry, store
 from ..events import progress_job
 from ..jobs import announce, work
 from ..nets.serve import flag
@@ -237,7 +237,9 @@ def main(argv=None) -> Path:
     except Unhealthy as error:
         raise SystemExit(str(error)) from None
     total = args.rollouts * args.steps_per_env * args.parallel
-    announce('record', work(train_steps=total), 'lab-record')
+    announce('record', work(train_steps=total), 'lab-record',
+             gpu.serving('lab recording', games=args.parallel, steps=args.steps_per_env, families=sorted(args.families),
+                         teachers=sorted(args.teacher), student=args.student))
     with progress_job('lab-record', 'eval', total, unit='decisions', root=args.logs_dir,
                       work=work(train_steps=total)) as progress:
         out.mkdir(parents=True, exist_ok=True)

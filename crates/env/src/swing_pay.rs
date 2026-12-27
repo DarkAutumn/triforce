@@ -97,7 +97,7 @@ impl Price {
 }
 
 /// The units a hit of the sword Link holds takes, blocked or not; without one, the magic sword's.
-fn sword_units(state: &GameView) -> i32 {
+pub(crate) fn sword_units(state: &GameView) -> i32 {
     let sword = state.sword().units();
     if sword > 0 { sword } else { FULL_HIT }
 }

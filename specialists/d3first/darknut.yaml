@@ -14,7 +14,7 @@
 # arrivals as every other door does (the generation's `chain_bombs: 0.8`, `bombs_share: 1.0`).
 # 2.0.3.0 (the owner, Dec 3): no staged kills. Until then half the resets into 0x5b from W, the Olive Garden, 5:0x64,
 # 8:0x5e and 8:0x3e banked kills (`room_kills`); what was staged and why is in `_staged_kills_off.yaml`.
-extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
+extends: [_generation.yaml, _bomb_drops.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: darknut
 rooms:
 - (3, 0x5b)

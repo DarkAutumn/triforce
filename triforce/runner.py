@@ -14,7 +14,7 @@ import difflib
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -511,8 +511,9 @@ class RunResult:
 
     def to_dict(self) -> dict:
         """JSON-friendly dict (a room's ``policy`` only where it is not the family's; a route's own cheated item
-        only where the route counts it)."""
-        data = asdict(self)
+        only where the route counts it). What a room's fields hold is the record's own: not to be changed."""
+        # One level deep: ``asdict`` copies every list and dict of some 250 rooms too, 24 ms a game (3.5 like this).
+        data = {**vars(self), 'rooms': [dict(vars(room)) for room in self.rooms]}
         for room in data['rooms']:
             if room['policy'] is None:
                 del room['policy']
@@ -1149,8 +1150,8 @@ class Runner:
     def provenance(self, route: Route) -> dict:
         """What plays ``route``: per policy its name, checkpoint, the run's own family and run id (the checkpoint's;
         a run linked into another family's folder keeps its own), ``ckpt.pt`` sha1, Rust network hash, act mode and
-        config hash; the specialists without a model; the route, start, end and step cap; the code version and the
-        game data hash (``replay``).  Stored with every chain result (``chain_summary``, ``eval-chain``'s
+        config hash; the specialists without a model; the route, start, end and step cap; the code version, the
+        console's timing and the game data hash (``replay``).  Stored with every chain result (``chain_summary``, ``eval-chain``'s
         ``<output>.meta.json``)."""
         policies = self.policies
         models = models_header(policies.names, policies.policies, policies.checkpoints, policies.modes(self.act))
@@ -1162,7 +1163,7 @@ class Runner:
             model['config_sha256'] = hashlib.sha256(config.to_json().encode()).hexdigest()
         return {**route_header(route), 'max_steps': self.max_steps, 'models': models,
                 'missing': dict(sorted(policies.missing.items())), 'version': __version__, 'code': code_version(),
-                'data': data_hash(), **self.limits}
+                'timing': _native.ZCORE_TIMING, 'data': data_hash(), **self.limits}
 
     def run_many(self, route: Route, seeds: Sequence[int],
                  on_result: Optional[Callable[[RunResult], None]] = None, record: Optional[dict] = None,

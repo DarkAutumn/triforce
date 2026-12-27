@@ -97,6 +97,7 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
                     for p in task.resolve_start_states(str(REPO_STATES_DIR))})
     path = tmp_path / 'chain_hp.d3first.json'
     monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
+    (tmp_path / 'entry_rule.d3first.json').write_text('{}')      # the reset rule is there (check_route_tables)
     # A table of the old format (Teach61's, hearts by room): no table of GENERATION_MODEL's arrivals.
     path.write_text(json.dumps({'7:0x1b': [2.0] * _native.MIN_CHAIN_SAMPLES}))
     with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.8 of its seed resets.*"
@@ -271,18 +272,17 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     2.0.5.1: ow-zora@d3first draws its dock starts (`curriculum.phase_starts`, `scripts/dock_starts.py`: built from
     the previous model's harvested arrivals, so after the harvest); until the trajectories snapshot this checkout
     pins holds them at both docks (`inputs.dock_gaps`) its launch is refused by name, and it passes every other
-    check; no other task waits so."""
+    check. 2.1.0.0: ow-ghini's starts on the way to 0x31's wrap and wizzrobe's at 9x10's push (`scripts/taught_ways.py`) wait
+    the same way; no other task does."""
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
     refit = 'doors' in table and (table.get('provenance') or {}).get('model') == GENERATION_MODEL
-    refused, awaited, untrainable = [], [], []
+    refused, awaited = [], []
     for path in task_files():
         config = load_specialist(str(path))
         if path.parent.name == 'hundred':
-            # The 100% route's tasks: no arrival table, no training (check_route_tables), states installed or not.
-            with pytest.raises(MissingInput, match='no arrival table, no training'):
-                check_task(config, REPO_STATES_DIR, None)
-            untrainable.append(path.name)
+            # The 100% route's tasks: the relay's table is there and its harvest a launch input; no track is yet.
+            check_task(config.replace(harvested_fraction=0.0), REPO_STATES_DIR, None)
             continue
         if config.arrivals_from == GENERATION_MODEL:
             # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this
@@ -298,7 +298,7 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
             with pytest.raises(MissingInput, match='phase track'):
                 check_curriculum(config, trajectories, REPO_STATES_DIR)
             awaited.append(path.relative_to(ROOT / 'specialists').as_posix())
-            config = config.replace(curriculum={**config.to_dict()['curriculum'], 'phase_starts': 0.0})
+            config = config.replace(curriculum={**config.to_dict()['curriculum'], 'phase_starts': 0.0, 'phase_kinds': []})
         if refit or not _draws_a_named_models_table(config):
             check_task(config, REPO_STATES_DIR, trajectories)
             continue
@@ -311,8 +311,8 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
         refused.append(path.relative_to(ROOT / 'specialists').as_posix())
     generation = {f'd3first/{p.name}' for p in task_files(ROOT / 'specialists' / 'd3first')}
     assert refit or (generation <= set(refused) and all(p.startswith(('d3first/', 'experiments/')) for p in refused))
-    assert set(awaited) <= {'d3first/ow-zora.yaml'}, awaited
-    assert sorted(untrainable) == sorted(p.name for p in (ROOT / 'specialists' / 'hundred').glob('*.yaml'))
+    waiting = {f'd3first/{family}.yaml' for family in ('ow-ghini', 'ow-zora', 'wizzrobe')}
+    assert set(awaited) <= waiting | {'experiments/heart-scale/wizzrobe-57.yaml'}, awaited
 
 
 # Round 40 (Tracks40): the seed states whose stale tracks left the generation's curricula and that the explorer did
@@ -435,41 +435,46 @@ BARE_EFFECTIVE = {
 # route must leave every row as it is. A deliberate change to an any% task updates its row, and says so here:
 # - ow-tektite, Dec 25 (the owner: 0x1e W to E by the screen wrap): `clips: {wrap_ways: true}`, and step 111's
 #   demonstrations out; was '42a511d9110a8a6e', chained '4267dbf9a990e5cd'.
+# - every row, Dec 26 (2.1.0.0's settled changes; the owner, Dec 25 and 26; `specialists/d3first/_generation.yaml` has
+#   each one's reason): no pay for range, the three reward faults put right, a stall a failure; the packs of bombs to 5 in
+#   hand, judged where they fell (`_bomb_drops.yaml`, 21 tasks); 0x31's wrap (ow-ghini), 9:0x10's push W (wizzrobe), a missed bomb 0.50
+#   (boss-manhandla), 0x1e's demonstrations back (ow-tektite). A chain with an older network plays as before: its rows'
+#   first column stands.
 D3FIRST_EFFECTIVE = {
-    'boss-aquamentus': '3459c8d2ddf09b7b', 'boss-digdogger': 'daf839e192857126', 'boss-dodongo': '4e6642f94027e999',
-    'boss-gleeok': 'eb371a0a3e328db9', 'boss-gohma': '74c3cbc409e573c7', 'boss-manhandla': '49be716a496f9cf2',
-    'd2-rope': '0a2013a615163478', 'darknut': '8800392e1ecb7e3e', 'dodongo-crossing': 'e6360304ce3103a9',
-    'equipment-room': '3a323f7749f40e1e', 'ganon': 'c2ee923ed254e6a6', 'gibdo': '92eb732da5724096',
-    'goriya': '5e555ab1e9a8910e', 'lanmola': 'ae62ff37b122f19b', 'like-like': '46d46cd2a8369b80',
-    'moldorm': 'ef9060ea21f450a1', 'ow-boulder': '6c6dca1b6fd04e36', 'ow-ghini': '71bf8b18d9dc6463',
-    'ow-leever': 'df7df9e987c4d2d1', 'ow-lynel': '1f0e21ef40b33f37', 'ow-moblin': '9a9556bcb0505f4e',
-    'ow-octorok': 'd0bbfed9e9a446d9', 'ow-peahat': '512d4a8905bef013', 'ow-start': 'f934c0f5666e4491',
-    'ow-tektite': '7e464da0eddc629c', 'ow-zora': 'd6e05d264b6ad767', 'patra': '7b830d4a38866963',
-    'pols-voice': '1909c27dd950fa66', 'stalfos-keese-gel': '91d04329f46a5325', 'trap-room': '91b1dce1c3540a6a',
-    'vire': 'b7646692c18c45d9', 'wallmaster': '92b902aac6f42371', 'wizzrobe': '8dd9e3f3693c800a',
-    'zol': 'ac062e0eab612cfb',
+    'boss-aquamentus': 'd5f7692aff9668ce', 'boss-digdogger': 'd369a31b36343f31', 'boss-dodongo': 'fbdcffe1c938ec60',
+    'boss-gleeok': '5eccccd1be2d634e', 'boss-gohma': '0742f74625d2967a', 'boss-manhandla': 'dd9bd5297b3a48b3',
+    'd2-rope': '0d25ca4a713169f1', 'darknut': 'c979d632db2589ec', 'dodongo-crossing': '479cb544647e6fca',
+    'equipment-room': 'bcedd0f362356c68', 'ganon': '02b86380d36d1849', 'gibdo': '4d058dca69f1f683',
+    'goriya': 'fc451f985956a86b', 'lanmola': '1f4be8394edd6c3e', 'like-like': 'a8b50da6e96b5e5a',
+    'moldorm': '5f22392c41035fd2', 'ow-boulder': '663154d40a43fd22', 'ow-ghini': 'e7887c197bd5d664',
+    'ow-leever': 'e653f18c34fa1686', 'ow-lynel': '15405e2456900df3', 'ow-moblin': '081339c2cb81c956',
+    'ow-octorok': '0e1aad11b620e16d', 'ow-peahat': 'f9800a1beced7684', 'ow-start': '2b708d2dbaa8cf74',
+    'ow-tektite': '4d062b8fc048db75', 'ow-zora': '454cb051fb9bae83', 'patra': '6b565bb5b4929901',
+    'pols-voice': '307594f4c3343353', 'stalfos-keese-gel': '0a99003ac29e1eff', 'trap-room': 'c30b5736ff7a3f71',
+    'vire': '5477a5af7d2e0ad8', 'wallmaster': '5cf7c126063cf935', 'wizzrobe': '14ded37b5da1113e',
+    'zol': '4ac991f11712fd95',
 }
 D3FIRST_CHAIN = {
-    'boss-aquamentus': ('05715f7ac0a0bf8b', 'eaf3f0d8a1feeb3e'),
-    'boss-digdogger': ('9772edf6d068a1c7', '187a4dc5cc9145e8'),
-    'boss-dodongo': ('9fddee6828d350ac', '0780bdffa9f8618f'), 'boss-gleeok': ('2f7e738615975a28', '8fc0a3b0e9edf6ee'),
-    'boss-gohma': ('a9f936b79b434134', 'a128c9e2d3ce386c'),
-    'boss-manhandla': ('a1e2df5d6f51986a', '4a9b05942efeb14d'), 'd2-rope': ('2aa5e71ed9c61478', '7a674bb14b6f5442'),
-    'darknut': ('1569256bb0e0b270', '83120b3b6394d4eb'), 'dodongo-crossing': ('5769a84c46c9fb89', 'd28e3f623f9d95c2'),
-    'equipment-room': ('f72717e374819a21', '7cb8a9e9539770a2'), 'ganon': ('1b133d92501c507e', '4bdedab2aaf2818b'),
-    'gibdo': ('2b0b7185b69938d6', '9060597ad1a1c65b'), 'goriya': ('a91564f2c755b8c8', '3a98d8f9ca8d4811'),
-    'lanmola': ('759a8d4ee58c178e', 'afad0dbb01a29d9f'), 'like-like': ('c69482203abc6df8', '72196fd27ddb8f0c'),
-    'moldorm': ('b69ceff31ce614f3', '216cbbbf5e297807'), 'ow-boulder': ('541d6ba6befaccfe', '6dbbea814a6eeaeb'),
-    'ow-ghini': ('3d0aed182a0c7f5f', '98a9ed8f2d3df851'), 'ow-leever': ('9c22a54848c0804b', 'd1c82fa39bed8211'),
-    'ow-lynel': ('98466310ba7e47fe', '3a0c986a1db6fb94'), 'ow-moblin': ('71192b68f42d2ee7', 'eb313eef155c8f7a'),
-    'ow-octorok': ('64ddcb6158ccb18a', '79805f707542409e'), 'ow-peahat': ('e0af3bb60b58ac85', 'da9df8fbd5ea9064'),
-    'ow-start': ('a5973d70a7b6835c', 'fb1b33acad0c6546'), 'ow-tektite': ('9ad7e4da4958a639', 'e457b5bab7443d9d'),
-    'ow-zora': ('0029df7dd6c53fed', '453b91d0ba02fcda'), 'patra': ('c4331eff2083f56b', '580fc3780baf4417'),
-    'pols-voice': ('eedda837989402d4', '0f214cc3ebbe2d8c'),
-    'stalfos-keese-gel': ('9ed05c9bba49eae5', 'c0d4904cab6d3f5b'),
-    'trap-room': ('8c673fbc2efb3b7e', '1f3ceceb87975297'), 'vire': ('cc71063aa0d0c8c4', 'e360d297d4a86a0f'),
-    'wallmaster': ('aac932cbf2ddecc5', '3989297b575e03b0'), 'wizzrobe': ('b3b56cce0cf8181e', 'c9992536057faf57'),
-    'zol': ('3ab00323dd5d28d4', '6afd378cd0044984'),
+    'boss-aquamentus': ('05715f7ac0a0bf8b', '099069174a1281ac'),
+    'boss-digdogger': ('9772edf6d068a1c7', 'a2b987bf5d35fa28'),
+    'boss-dodongo': ('9fddee6828d350ac', '54771a1d3bec0bb4'), 'boss-gleeok': ('2f7e738615975a28', '59fa3e83391ff427'),
+    'boss-gohma': ('a9f936b79b434134', 'a16d4791a85947a7'),
+    'boss-manhandla': ('a1e2df5d6f51986a', 'fbd51ba38aa3a9b5'), 'd2-rope': ('2aa5e71ed9c61478', 'ede1625828ef887e'),
+    'darknut': ('1569256bb0e0b270', 'e2306690d8816dfc'), 'dodongo-crossing': ('5769a84c46c9fb89', 'a2d39d18510f3202'),
+    'equipment-room': ('f72717e374819a21', '070aa5a71dfd63b9'), 'ganon': ('1b133d92501c507e', '4d0d465ef599114c'),
+    'gibdo': ('2b0b7185b69938d6', '3ef0e86d76230170'), 'goriya': ('a91564f2c755b8c8', '608df3fcbaa8f17e'),
+    'lanmola': ('759a8d4ee58c178e', 'a7b3cc43dfa86438'), 'like-like': ('c69482203abc6df8', 'b2d46b5f62f6faa8'),
+    'moldorm': ('b69ceff31ce614f3', '0e236cdfdca66965'), 'ow-boulder': ('541d6ba6befaccfe', '679ceaa4617ea0fe'),
+    'ow-ghini': ('3d0aed182a0c7f5f', '9bbcacb67e99896a'), 'ow-leever': ('9c22a54848c0804b', '28eb748de8eb976d'),
+    'ow-lynel': ('98466310ba7e47fe', 'f990f3f2cee509eb'), 'ow-moblin': ('71192b68f42d2ee7', 'd92b047ac08ed330'),
+    'ow-octorok': ('64ddcb6158ccb18a', '1161aabdc43d98a3'), 'ow-peahat': ('e0af3bb60b58ac85', 'c4dd153df2e35466'),
+    'ow-start': ('a5973d70a7b6835c', '3d1cb6cef477d772'), 'ow-tektite': ('9ad7e4da4958a639', '70c8ece7e3a18bd2'),
+    'ow-zora': ('0029df7dd6c53fed', '8fa080daa9b01885'), 'patra': ('c4331eff2083f56b', 'f3f991055747f883'),
+    'pols-voice': ('eedda837989402d4', '1e53dc56d002dbdc'),
+    'stalfos-keese-gel': ('9ed05c9bba49eae5', 'cf783d30ce914aa1'),
+    'trap-room': ('8c673fbc2efb3b7e', '0f1eef92643140d0'), 'vire': ('cc71063aa0d0c8c4', '6e64f453ba784f8e'),
+    'wallmaster': ('aac932cbf2ddecc5', '4f9081436c71f299'), 'wizzrobe': ('b3b56cce0cf8181e', '9a557517195ab6c0'),
+    'zol': ('3ab00323dd5d28d4', '58b1e41d62fe6621'),
 }
 
 
@@ -489,6 +494,8 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     require_rom()
     tasks = sorted(p.stem for p in task_files(ROOT / 'specialists' / 'd3first'))
     assert tasks == sorted(GENERATION) == sorted(SpecialistConfig.names())
+    crossed = {'boss-aquamentus', 'boss-digdogger', 'boss-gohma', 'dodongo-crossing', 'equipment-room', 'ganon', 'lanmola',
+               'moldorm', 'pols-voice'}
     for family in GENERATION:
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
         assert config.name == family
@@ -502,10 +509,16 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         # 2.0.5.1 (the owner, Dec 15): the split swing pays 0.6 V for one side and 2.0 V for both in every task
         # (`_generation.yaml`; 2.0.5.0 trained at the unwritten default, 0.85 V and 1.7 V).
         assert (config.reward.split_one_side, config.reward.split_both) == (0.6, 2.0), family
-        if family == 'equipment-room':      # a stall is a failure (cellar-stall.md §7)
-            task = config.to_dict()
-            assert task['no_damage_steps'] == 150, task.get('no_damage_steps')
-            assert task['endings'] == {'no-damage': 'hard-failure', 'max-steps': 'hard-failure'}, task['endings']
+        # 2.1.0.0 (the owner, Dec 26): a stall is a failure in every task but the Wallmasters', by the console's frames.
+        task = config.to_dict()
+        stall = (task['endings'].get('no-damage'), task['endings'].get('max-steps'), task.get('no_damage_frames'))
+        cutoff = 1800 if family.startswith('ow-') or family in crossed else 1440 if family == 'boss-gleeok' else 2400
+        assert stall == ((None,) * 3 if family == 'wallmaster' else ('hard-failure', 'hard-failure', cutoff)), family
+        # 2.1.0.0, no pay for range (the owner, Dec 25): a shot's hit pays the blade's 0.25, and nothing pays distance.
+        reward = task['reward']
+        assert reward['beam_hit_reward'] == 0.25 and not any(
+            reward[key] for key in ('beam_distance_reward', 'beam_kill_reward', 'beam_timed_reward',
+                                    'beam_unfired_penalty')), family
         assert config.to_dict()['reward'].get('exposed_attack_penalty', 0) == (0.1 if family in exposed else 0), family
         assert config.warm_start is None, family
         assert list(config.state_routes) == ['d3first'], family
@@ -519,8 +532,8 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
 
 
 # The generation's demonstrations: the demos snapshot `_generation.yaml`'s data line names (`--data demos=NAME`;
-# installed in the store, not its current one). 2.0.6.0: 2.0.5.1's corpus re-rendered under schema 14.
-GENERATION_DEMOS = '261219-gen14'
+# installed in the store, not its current one). 2.1.0.0: mined from 2.0.6.1's games.
+GENERATION_DEMOS = '261226-gen16'
 
 
 def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
@@ -550,9 +563,8 @@ def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
             assert path.name == f'mined-{group}.npz' == doors[group]['file'], (family, path.name, group)
             assert doors[group]['family'] == family and doors[group]['rows'] > 0, (family, group)
             assert named.setdefault(path.name, family) == family, f"{path.name}: {named[path.name]} and {family}"
-    # 0x1e W to E is by the screen wrap since Dec 25; the snapshot's visits there walk across (ow-tektite.yaml).
     unnamed = {path.name for path in folder.glob('*.npz')} - set(named)
-    assert unnamed == {'mined-0_1ew.npz'}, "a file of the snapshot no task names"
+    assert not unnamed, "a file of the snapshot no task names"
 
 
 def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_keep_their_bombs():
@@ -560,7 +572,12 @@ def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_k
     counter draw of its own: the forced-drop counters as real play holds them at a door (`drop_state: real`) and the
     `help_count` streak only where a room states its own drop cycle (darknut's 3:0x5b from S, 0 or 1, as before).
     Manhandla's and Dodongo's tasks end an exit that leaves their bombs lying (`drops-left`), point at the drops, and
-    arm the bomb drop in training (0.75 and 0.5 of the resets); no other task names the ending."""
+    arm the bomb drop in training (0.75 and 0.5 of the resets). 2.1.0.0 (the owner, Dec 25): every other task whose rooms
+    dropped bombs in 2.0.6.1's 5,000 games has the narrowed ending, to 5 of his own bombs where it fell within
+    16 tiles, and 3 at 6 or farther (`_bomb_drops.yaml`)."""
+    bosses = {'boss-manhandla', 'boss-dodongo'}
+    none_fell = {'boss-gohma', 'dodongo-crossing', 'equipment-room', 'ganon', 'lanmola', 'ow-boulder', 'ow-ghini',
+                 'ow-leever', 'ow-peahat', 'ow-start', 'pols-voice'}
     require_rom()
     folder = ROOT / 'specialists' / 'd3first'
     for family in GENERATION:
@@ -568,8 +585,11 @@ def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_k
         assert not re.search(r'^\s*(help_count|drop_state)\s*:|[{,]\s*help_count\s*:', text, re.M), family
         rr = load_specialist(str(folder / f'{family}.yaml')).to_dict()['ram_randomization']
         assert rr['drop_state'] == 'real' and list(rr['help_count']) == [0, 9], family
-        endings = load_specialist(str(folder / f'{family}.yaml')).to_dict()['endings']
-        assert ('drops-left' in endings) == (family in ('boss-manhandla', 'boss-dodongo')), family
+        task = load_specialist(str(folder / f'{family}.yaml')).to_dict()
+        assert ('drops-left' in task['endings']) == (family not in none_fell), family
+        rule = (task.get('drops_left_narrow'), task.get('drops_left_bag'), task.get('drops_left_far'),
+                task.get('drops_left_price'))
+        assert rule == ((None,) * 4 if family in bosses | none_fell else (True, 5, 16, 3.0)), family
     darknut = load_specialist(str(folder / 'darknut.yaml')).to_dict()['ram_randomization']
     assert {k: list(v) for k, v in darknut['room_kill_cycle'].items()} == {'(3, 0x5b, S)': [0, 1]}
     for family, share in (('boss-manhandla', 0.75), ('boss-dodongo', 0.5)):
@@ -593,7 +613,7 @@ def test_no_other_routes_data_changes_an_any_percent_task():
     another route's rooms and states live in that route's own tasks. `hundred`'s are `specialists/hundred/`, one
     for every family its steps name and no other file, each what `triforce.route_tasks` writes: `d3first`'s task of
     the family on the route's own states, with the rooms the route's map tags (its own among them, each with a
-    start-state glob), the two fitted tables off for a stated reason, the magic wand on with the pay it needs
+    start-state glob), the relay's arrivals, the heart price off, the magic wand on with the pay it needs
     (docs/wand-action.md) and the candle in the families whose trees it burns; nothing else differs. So a chain of the
     route plays every family with the switches a `d3first` chain does, but for the heart price it has no table for, the
     wand with its pay and those candles."""
@@ -617,24 +637,23 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         own = load_specialist(str(path)).to_dict()
         theirs = load_specialist(str(ROOT / 'specialists' / 'd3first' / path.name)).to_dict()
         differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
-        assert {'state_routes', 'ram_randomization'} <= differing, family
-        assert differing <= {'state_routes', 'ram_randomization', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
+        assert {'state_routes', 'arrivals_from'} <= differing, family
+        assert differing <= {'state_routes', 'arrivals_from', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
         extra = {'wand': True, **({'candle': True} if family in trees.values() else {})}
         assert own['items'] == {**theirs['items'], **extra} and 'wand' not in theirs['items'], family
         assert (own['state_routes'], theirs['state_routes']) == (['hundred'], ['d3first']), family
-        # The draws: the two table shares off, each with its reason; every other draw is d3first's.
-        draws, their_draws = own['ram_randomization'], theirs['ram_randomization']
-        assert not draws.get('chain_hp') and not draws.get('chain_bombs'), family
-        assert all('100% game' in draws['reasons'][key] for key in ('chain_hp', 'chain_bombs')), family
-        assert {key for key in draws.keys() | their_draws.keys() if draws.get(key) != their_draws.get(key)} \
-            <= {'chain_hp', 'chain_bombs', 'reasons'}, family
-        # The reward: the heart price off (it reads a table); a swing paid by its damage alone, sword and wand alike
-        # (docs/wand-swing-study.md 7), so no term for its range or for Patra's orbiters; every other term d3first's.
+        # The draws are d3first's, from the relay's arrivals (the route's own table and harvest).
+        assert own['arrivals_from'] == route_tasks.ARRIVALS, family
+        assert (own['ram_randomization'], own['harvested_fraction']) == (theirs['ram_randomization'],
+                                                                         theirs['harvested_fraction']), family
+        assert (own['ram_randomization']['chain_hp'], own['ram_randomization']['chain_bombs']) == (0.5, 0.8), family
+        # The reward: the heart price off (it reads a table); a swing paid by its damage where he holds the rod
+        # (docs/wand-swing-study.md 7; trial T6), by d3first's own terms before it; every other term d3first's.
         price = own['reward']['heart_value']
         assert (price.get('exit', False), price.get('potential', 0), price.get('min_per_heart', 0)) == (False, 0, 0)
-        assert (own['reward']['swing_damage'], own['reward']['burn_in_reach']) == (0.0625, 1.0), family
-        swing = {'heart_value', 'swing_damage', 'burn_in_reach', *route_tasks.SWING_TERMS}
-        assert not any(own['reward'].get(key) for key in route_tasks.SWING_TERMS), family
+        assert {key: own['reward'][key] for key in route_tasks.SWING_PAY} == {
+            'swing_damage': 0.0625, 'burn_in_reach': 1, 'swing_damage_with_rod': True, 'decay_beyond_health': True}, family
+        swing = {'heart_value', *route_tasks.SWING_PAY}
         assert {key: value for key, value in own['reward'].items() if key not in swing} \
             == {key: value for key, value in theirs['reward'].items() if key not in swing}, family
         # The rooms: each tagged with the family on the route's own map, every room of the route's steps of the
@@ -661,31 +680,60 @@ def test_no_other_routes_data_changes_an_any_percent_task():
             assert {key for key in slot.keys() | theirs_slot.keys() if slot.get(key) != theirs_slot.get(key)} \
                 <= {'reward', 'items'}, family
     assert own_rooms == {
-        'goriya': ['(2, 0x4f)'], 'trap-room': ['(2, 0x3f)'], 'ow-zora': ['(0, 0x2d, cave)'],
-        'ow-start': ['(0, 0x0e)', '(0, 0x0e, cave)'], 'stalfos-keese-gel': ['(5, 0x16)', '(5, 0x17)'],
-        'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)'],
-        'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
-        'ow-lynel': ['(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
-        'ow-moblin': ['(0, 0x4d, cave)', '(0, 0x6b)', '(0, 0x6b, cave)', '(0, 0x6c)'],
-        'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
-        'like-like': ['(6, 0x19)'], 'wizzrobe': ['(6, 0x09)'],
+        'boss-gleeok': ['(6, 0x18)'],
+        'boss-gohma': ['(8, 0x1e)'],
+        'boss-manhandla': ['(4, 0x10)', '(8, 0x2e)', '(8, 0x7d)'],
+        'd2-rope': ['(2, 0x6d)'],
+        'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
+        'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)'],
         'equipment-room': ['(6, 0x75, cave)', '(8, 0x0f, cave)', '(8, 0x6f, cave)'],
-        'boss-gohma': ['(8, 0x1e)'], 'boss-manhandla': ['(8, 0x2e)', '(8, 0x7d)'], 'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
-        'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)']}
+        'gibdo': ['(5, 0x34)', '(5, 0x46)'],
+        'goriya': ['(2, 0x4f)'],
+        'like-like': ['(6, 0x19)'],
+        'moldorm': ['(7, 0x7a)'],
+        'ow-boulder': ['(0, 0x08)', '(0, 0x16)'],
+        'ow-ghini': ['(0, 0x20)', '(0, 0x30)'],
+        'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)', '(0, 0x7c)'],
+        'ow-lynel': ['(0, 0x04)', '(0, 0x14)', '(0, 0x15)', '(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
+        'ow-moblin': ['(0, 0x43)', '(0, 0x4b)', '(0, 0x4d, cave)', '(0, 0x4e)', '(0, 0x5e)', '(0, 0x6b)',
+            '(0, 0x6b, cave)', '(0, 0x6c)', '(0, 0x72)'],
+        'ow-octorok': ['(0, 0x49)', '(0, 0x69)', '(0, 0x6a)'],
+        'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
+        'ow-start': ['(0, 0x0e)', '(0, 0x0e, cave)'],
+        'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
+        'ow-zora': ['(0, 0x2d, cave)', '(0, 0x35)', '(0, 0x36)', '(0, 0x7f)'],
+        'patra': ['(9, 0x21)', '(9, 0x71)'],
+        'pols-voice': ['(5, 0x77)'],
+        'stalfos-keese-gel': ['(1, 0x54)', '(4, 0x70)', '(5, 0x16)', '(5, 0x17)', '(7, 0x68)', '(7, 0x6a)'],
+        'trap-room': ['(2, 0x3f)'],
+        'vire': ['(9, 0x24)'],
+        'wizzrobe': ['(6, 0x09)', '(6, 0x1a)', '(6, 0x3c)', '(6, 0x7a)', '(9, 0x46)'],
+        'zol': ['(8, 0x7f)']}
 
 
-def test_the_wrap_way_is_on_for_0x1e_alone():
-    """The owner, Dec 25, of 0x1e W to E ("He should screen wrap to the W wall [...]"): ow-tektite's d3first task has
-    `clips: {wrap_ways}` on, as trained and as chained, and none of step 111's demonstrations (visits that walk
-    across). No other d3first task has the switch: 0x31's wrap way (ow-ghini) waits for the owner."""
+def test_the_wrap_ways_are_on_for_0x1e_and_0x31_alone():
+    """The owner, Dec 25, of 0x1e W to E ("He should screen wrap to the W wall [...]"), and Dec 26 of 0x31 N to E ("Yes."):
+    ow-tektite's and ow-ghini's d3first tasks have `clips: {wrap_ways}` on, as trained and as chained, no other. Step
+    111's demonstrations are back since 2.0.6.1's games wrap there."""
     require_rom()
     folder = ROOT / 'specialists' / 'd3first'
     tasks = {family: load_specialist(str(folder / f'{family}.yaml')).to_dict() for family in GENERATION}
-    assert [family for family, task in tasks.items() if task['clips'].get('wrap_ways')] == ['ow-tektite']
     chained = {family: SpecialistConfig.for_chain(family, 'd3first', True).to_dict() for family in GENERATION}
-    assert [family for family, task in chained.items() if task['clips'].get('wrap_ways')] == ['ow-tektite']
+    for played in (tasks, chained):
+        on = {family for family, task in played.items() if task['clips'].get('wrap_ways')}
+        assert on == {'ow-ghini', 'ow-tektite'} and all(played[family]['clips']['enabled'] for family in on)
     demos = tasks['ow-tektite']['demos']
-    assert '0_1ew' not in demos['groups'] and len(demos['files']) == len(demos['groups']) == 9
+    assert '0_1ew' in demos['groups'] and len(demos['files']) == len(demos['groups']) == 10
+
+
+def test_the_wizzrobes_alone_push_by_the_whole_trip():
+    """2.1.0.0: 9:0x10's block is pushed W from the corridor (`reward.push_trip`), as trained and as chained; the other
+    rooms with a push gain 3 frames at most and keep the nearest spot."""
+    require_rom()
+    for family in GENERATION:
+        task = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml')).to_dict()
+        chained = SpecialistConfig.for_chain(family, 'd3first', True).to_dict()
+        assert [t['reward'].get('push_trip', False) for t in (task, chained)] == [family == 'wizzrobe'] * 2, family
 
 
 def test_no_other_routes_task_draws_the_hundred_routes_states(tmp_path):
@@ -762,15 +810,17 @@ def test_no_other_routes_task_draws_the_hundred_routes_states(tmp_path):
 
 def test_no_arrival_table_no_training(tmp_path, monkeypatch):
     """A task that draws a route's own states trains only once that namespace's arrival table exists
-    (`inputs.check_route_tables`, the first table check of `check_task`): the 100% route's `hundred` has none, so a
-    task naming `hundred` is refused whatever shares it draws; the bare names' and `d3first`'s tables exist, and
-    no task of theirs is stopped there."""
+    (`inputs.check_route_tables`, the first table check of `check_task`): without `hundred`'s a task naming it is refused
+    whatever shares it draws, and without its reset rule too; no task of the bare names or `d3first` is stopped."""
     require_rom()
     states = tmp_path / 'states'
     states.mkdir()
     for path in REPO_STATES_DIR.glob('d3first_5_*.state'):
         os.symlink(path, states / f"hundred_{path.name[len('d3first_'):]}")
-    assert not Path(chain_hp.table_path('hundred')).exists(), "the 100% route has a table: rewrite this test"
+    shipped = chain_hp.table_path
+    inputs.check_route_tables(load_specialist('darknut').replace(state_routes=['hundred']), str(states))
+    monkeypatch.setattr(chain_hp, 'table_path',
+                        lambda namespace: tmp_path / 'chain_hp.hundred.json' if namespace == 'hundred' else shipped(namespace))
     named = load_specialist('darknut').replace(state_routes=['hundred'])
     assert named.resolve_start_states(str(states))
     refusal = r"namespace 'hundred' and .*chain_hp\.hundred\.json is not there: no arrival table, no training"
@@ -784,6 +834,11 @@ def test_no_arrival_table_no_training(tmp_path, monkeypatch):
         with pytest.raises(MissingInput, match=refusal):
             inputs.check_route_tables(config, str(states), start)
     assert inputs.check_route_tables(d3first, str(states), 'd3first_3_59n_0') is None
+    # The table alone is not enough.
+    (tmp_path / 'chain_hp.hundred.json').write_text('{}')
+    with pytest.raises(MissingInput, match='entry_rule.hundred.json is not there: no reset rule, no training'):
+        inputs.check_route_tables(named, str(states))
+    (tmp_path / 'chain_hp.hundred.json').unlink()
     with pytest.raises(MissingInput, match=refusal):
         train.main(['--specialist', str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'), '--iterations', '1',
                     '--parallel', '1', '--no-curriculum', '--no-task-demos', '--models-dir', str(tmp_path), '--device', 'cpu',

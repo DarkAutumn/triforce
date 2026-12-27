@@ -143,7 +143,7 @@ def test_in_a_chain_and_in_its_replay_the_item_s_column_turns_on_with_the_item(d
         with _native.EnvPool(cellar, num_envs=1, threads=1, seed=0,
                              record=record_options(meta('chain', [], route=ROUTE))) as pool:
             assert pool.wand
-            start = demo_env('equipment-room', ROUTE)
+            start = demo_env('equipment-room', ROUTE, _native.ZCORE_TIMING)
             room = int(start.reset(seed=0, options={'start_state': str(REPO_STATES_DIR / f'{door}.state')})[0]['room_id'][0])
             other = Server(device='cpu').policy(Walker(item, room))
             with pytest.raises(ValueError, match="the pool's observations have the wand's keys"):
@@ -171,7 +171,7 @@ def test_in_a_chain_and_in_its_replay_the_item_s_column_turns_on_with_the_item(d
     rows = np.flatnonzero(~in_cellar)
     state = tmp_path / f"{after.rsplit('_', 1)[0]}_h0_0.state"
     state.write_bytes(game.state_at(int(decisions['frame'][rows[0]]) - START_LEAD))
-    env = demo_env(family, ROUTE)
+    env = demo_env(family, ROUTE, _native.ZCORE_TIMING)
     obs, _ = env.reset(seed=0, options={'start_state': str(state)})
     compared = 0
     for row in rows:
@@ -250,8 +250,6 @@ def test_an_any_percent_network_goes_on_as_a_100_percent_one_end_to_end(tmp_path
     wand's group, repaired, trained an update, saved under the wand's schemas; then it plays the door, its recording
     names the four forms, and the any% task refuses it as its own refuses the any% network."""
     require_state('hundred_6_19n_0')
-    for module in (inputs, collect):
-        monkeypatch.setattr(module, 'check_route_tables', lambda *args, **kwargs: None)     # no 100% game exists yet
     small = {'d_model': 32, 'layers': 1, 'link_out': 32, 'hidden_dim': 32, 'depth': 1, 'hit_dim': 32, 'hit_depth': 1,
              'feed': True}
     groups = ['type', 'features', 'rel', 'threat', 'chase', 'shooter', 'wizzrobe']

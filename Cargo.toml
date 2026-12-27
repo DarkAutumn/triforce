@@ -38,3 +38,8 @@ lto = "off"
 # step reward no real step reaches, and a term's sign); the emulator and the game's crates stay as released.
 [profile.release-tests.package.env]
 debug-assertions = true
+
+# A room model or path search kept from an earlier decision is worked out again and compared (`GameView::following`,
+# `Room::wavefront`).
+[profile.release-tests.package.zelda]
+debug-assertions = true

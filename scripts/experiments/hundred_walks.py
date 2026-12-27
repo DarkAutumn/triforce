@@ -7,7 +7,7 @@ with what the hundred route holds there written by RAM; monsters are emptied eve
 says otherwise, so nothing here says what the fights or the crossings cost.  Positions and rooms are read back from
 the game.  It is a job of the machine's queue:
 
-    triforce job run --express -- .venv/bin/python scripts/experiments/hundred_walks.py [recorder|bracelet|...]
+    triforce job run --priority 1 -- .venv/bin/python scripts/experiments/hundred_walks.py [recorder|bracelet|...]
 """
 
 import argparse
@@ -559,7 +559,7 @@ def owner_wraps():
             print('\n'.join(f'    {row}' for row in grid(w)))
 
 
-# ---- the scout (HundredScout, Dec 15): the draft's "no" rows, one express job each ---------------------------------
+# ---- the scout (HundredScout, Dec 15): the draft's "no" rows, one short job each ---------------------------------
 ARROW, MAGIC_BOOMERANG, FRACTION = 0x659, 0x675, 0x3A8
 
 

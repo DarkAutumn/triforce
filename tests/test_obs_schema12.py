@@ -23,6 +23,9 @@ difference is a change to Ganon's fight or to what the network sees of it.
 ``ganon_schema13.json``. The two wider blocks change every hash; with the new columns (``entity_features``' 41st,
 ``link``'s last 8) taken off, all 106 observations hashed as the schema 13 record did, and the new columns were 0 in
 every one (no bomb in his room): his fight reads as it did.
+
+Since 2.1.0.0 the episode starts from 2.0.6.1's door, kept beside the record (``tests/fixtures/ganon/``): a new walk's
+door is another game and says nothing of what the network sees.
 """
 
 import argparse
@@ -37,7 +40,7 @@ import triforce
 from triforce import _native
 
 RECORD = Path(__file__).parent / 'fixtures' / 'ganon_schema14.json'
-STATES_DIR = Path(triforce.__file__).parent / 'states'
+STATES_DIR = Path(__file__).parent / 'fixtures' / 'ganon'
 TASK = Path(triforce.__file__).parent.parent / 'specialists' / 'd3first' / 'ganon.yaml'
 STATE = 'd3first_9_42s_0'
 SEED = 22
@@ -49,8 +52,8 @@ GANON, OBJ_TYPE, OBJ_STATE, OBJ_TIMER = 0x3E, 0x34F + 1, 0xAC + 1, 0x28 + 1
 
 
 def _env():
-    # The walked pre-entry state itself, every time: no curriculum track (trajectories are not in the repository) and
-    # no reset draw (no hearts or bombs table, no drop state: Link as the walk saved him), so the record hangs on no
+    # The door's state itself, every time: no curriculum track (trajectories are not in the repository) and
+    # no reset draw (no hearts or bombs table, no drop state: Link as that walk saved him), so the record hangs on no
     # table.
     config = _native.SpecialistConfig.load(str(TASK)).replace(curriculum={'enabled': False}, ram_randomization={})
     return _native.Env(config, start_state=STATE, states_dir=str(STATES_DIR), seed=SEED, strict_actions=False)

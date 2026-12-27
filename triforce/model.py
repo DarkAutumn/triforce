@@ -37,6 +37,18 @@ from gymnasium import spaces
 
 from .actions import MASK_SIZE, NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
 
+# Full 32-bit math on the card, never TF32 (the owner, Dec 26; docs/performance.md "Full precision"). PyTorch lets cuDNN
+# take it for convolutions unless told not to. Here because every process that builds or loads a network imports this
+# module first, before a CUDA graph can be captured.
+torch.backends.cudnn.allow_tf32 = False
+torch.backends.cuda.matmul.allow_tf32 = False
+
+
+def math_switches() -> dict:
+    """Whether the card may round to TF32 in this process, as its manifest records it."""
+    return {'convolution_tf32': torch.backends.cudnn.allow_tf32, 'matmul_tf32': torch.backends.cuda.matmul.allow_tf32}
+
+
 MASKED_LOGIT = -1e9
 
 # Gumbel noise columns per sample: the first LEAD_KINDS kinds, the direction head, the duration head, then the later

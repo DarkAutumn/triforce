@@ -547,7 +547,6 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     ) -> Result<Self, EnvError> {
         let mut session = Session::new(nes, data.map.clone());
         session.look_ahead = if opts.skip_look_ahead { zelda::LookAhead::Bombs } else { zelda::LookAhead::All };
-        session.set_count_by_damage(config.reward.swing_damage > 0.0);
         session.set_weapon_hits_only(config.reward.weapon_hits_only);
         let pool = if opts.start_state.is_none() && !opts.explicit_starts {
             // Phase X: the tables of every namespace the pool draws from (a route's once it holds the family's states).
@@ -564,14 +563,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             None
         };
         let critic = GameplayCritic::for_config(&config)?;
-        let end_conditions = EndConditions::new(
-            &config.rooms,
-            &config.success,
-            config.one_room,
-            config.no_progress_steps.map(|n| n as u32),
-            config.no_damage_steps.map(|n| n as u32),
-            config.max_steps as u32,
-        );
+        session.set_count_by_damage(critic.pays_by_damage());
+        let end_conditions = EndConditions::for_config(&config);
         Ok(SpecialistEnv {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)
@@ -1478,6 +1471,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         gc.set_clips(self.config.clips.enabled);
         gc.set_wrap_ways(self.config.clips.wrap_ways);
         gc.set_keep_fairy(self.config.reward.keep_fairy);
+        gc.set_push_trip(self.config.reward.push_trip);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
@@ -1500,6 +1494,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             Some(s) => (s.exit.clone(), s.entry.clone()),
             None => ("-".into(), "-".into()),
         };
+        if self.critic.pays_by_damage() != self.config.pays_by_damage(state) {
+            self.critic = GameplayCritic::for_state(&self.config, state)?;
+            self.session.set_count_by_damage(self.critic.pays_by_damage());
+        }
         self.critic.clear();
         self.end_conditions.clear();
         self.start_health = state.health();
@@ -1599,6 +1597,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.hearts.clone_from(&snapshot.hearts);
         self.cheats.clone_from(&snapshot.cheats);
         self.critic.clone_from(&snapshot.critic);
+        self.session.set_count_by_damage(self.critic.pays_by_damage());
         self.end_conditions.clone_from(&snapshot.end_conditions);
         self.builder.clone_from(&snapshot.builder);
         self.objectives.clone_from(&snapshot.objectives);
@@ -1626,6 +1625,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             self.update_disabled_kinds(&attached.objective);
             self.attached = Some(attached);
         }
+    }
+
+    /// Whether the episode's swings are paid by their damage ([`SpecialistConfig::pays_by_damage`]).
+    pub fn pays_by_damage(&self) -> bool {
+        self.critic.pays_by_damage()
     }
 
     /// Simulation mode for search (`Session::set_simulating`): no rendering, frame sink or pre-entry capture.

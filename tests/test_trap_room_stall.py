@@ -16,7 +16,7 @@ STALLS = ('no-damage', 'max-steps')
 def test_the_task_names_both_stall_truncations_as_hard_failures():
     task = _native.SpecialistConfig.load(task_yaml('trap-room@d3first')).to_dict()
     assert {ending: task['endings'].get(ending) for ending in STALLS} == dict.fromkeys(STALLS, 'hard-failure')
-    assert task['no_damage_steps'] == 200       # a stall ends after 200 quiet actions, not the 600 of max_steps
+    assert task['no_damage_frames'] == 2400     # a stall ends after 40 quiet seconds, not the 600 actions of max_steps
 
 
 @pytest.mark.parametrize('limit', ['no_damage_steps', 'max_steps'])

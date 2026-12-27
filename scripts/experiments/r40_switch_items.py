@@ -5,7 +5,7 @@ The run statistics count hits, touches and frames, not the kinds of the actions 
 DECISIONS (`_native.Replay.choices`, the chosen action's label) and prints, per directory, the decisions a visit of
 each kind and the share of visits that chose it at least once.
 
-    triforce job run --express --timeout 5m ... -- .venv/bin/python scripts/experiments/r40_switch_items.py DIR...
+    triforce job run --priority 1 --timeout 5m ... -- .venv/bin/python scripts/experiments/r40_switch_items.py DIR...
 """
 
 import argparse

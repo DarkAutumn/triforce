@@ -127,8 +127,7 @@ impl Heads {
             }
             (Choose::Draw(rule), None) => {
                 rule.probabilities(&s.joint, &mut s.acting, &mut s.order);
-                noise::gumbel(act::joint_noise_key(job, step), &mut s.joint_noise);
-                let index = Rule::draw(&s.acting, &s.joint_noise);
+                let index = Rule::draw(&s.acting, act::joint_noise_key(job, step));
                 let acting = Acting {
                     log_prob: s.acting[index].ln() as f32,
                     entropy: act::entropy(&s.acting) as f32,

@@ -20,7 +20,8 @@ def _cache(path, rows: int = 500):
             'obs/grid': rng.integers(0, 255, (rows, 22, 32)).astype(np.uint8),
             'obs/link': rng.standard_normal((rows, 93)).astype(np.float32),
             'action_mask': rng.random((rows, 143)) < 0.5,
-            'teacher_joint': rng.standard_normal((rows, 352)).astype(np.float16)}
+            'teacher_joint': rng.standard_normal((rows, 352)).astype(np.float16),
+            'teacher_value': rng.standard_normal(rows).astype(np.float32)}
     path.mkdir()
     for field, values in data.items():
         np.save(path / f'{field.replace("/", "_")}.npy', values)
@@ -29,9 +30,9 @@ def _cache(path, rows: int = 500):
     return data
 
 
-def _draws(cache, device, count: int = 4, n: int = 64, sizes=None, staged=None) -> list:
+def _draws(cache, device, count: int = 4, n: int = 64, sizes=None, staged=None, values=False) -> list:
     """``count`` draws of ``n`` rows (``sizes``: one size a draw), with ``staged`` (a draw's flag; None: as made)."""
-    rehearsal = Rehearsal(cache, ['a@d3first', 'b@d3first'], 300, seed=5)
+    rehearsal = Rehearsal(cache, ['a@d3first', 'b@d3first'], 300, seed=5, values=values)
     out = []
     for i, size in enumerate(sizes or [n] * count):
         if staged is not None:
@@ -41,12 +42,13 @@ def _draws(cache, device, count: int = 4, n: int = 64, sizes=None, staged=None) 
 
 
 def _same(a, b):
-    obs_a, masks_a, joint_a = a
-    obs_b, masks_b, joint_b = b
+    obs_a, masks_a, joint_a, value_a = a
+    obs_b, masks_b, joint_b, value_b = b
     assert obs_a.keys() == obs_b.keys()
     for key in obs_a:
         assert obs_a[key].dtype == obs_b[key].dtype and torch.equal(obs_a[key].cpu(), obs_b[key].cpu()), key
     assert torch.equal(masks_a.cpu(), masks_b.cpu()) and torch.equal(joint_a.cpu(), joint_b.cpu())
+    assert (value_a is None) == (value_b is None) and (value_a is None or torch.equal(value_a.cpu(), value_b.cpu()))
 
 
 def test_a_rehearsal_draw_widens_the_long_fields_and_keeps_the_rows(tmp_path):
@@ -55,12 +57,29 @@ def test_a_rehearsal_draw_widens_the_long_fields_and_keeps_the_rows(tmp_path):
     data = _cache(tmp_path / 'cache')
     rehearsal = Rehearsal(tmp_path / 'cache', ['a@d3first', 'b@d3first'], 300, seed=5)
     assert rehearsal.obs['grid'].dtype == torch.uint8
-    obs, masks, joint = rehearsal.sample(32, 'cpu')
+    obs, masks, joint, value = rehearsal.sample(32, 'cpu')
     for key in LONG_FIELDS:
         assert obs[key].dtype == torch.int64
     assert joint.dtype == torch.float32 and masks.dtype == torch.bool
     rows = {tuple(r) for r in data['obs/link'].tolist()}
     assert all(tuple(r) in rows for r in obs['link'].tolist())
+    assert value is None
+
+
+def test_a_draw_with_values_brings_each_rows_own_and_changes_no_other_field(tmp_path):
+    """``values``: the teacher's value beside its row, the rest of the draw as without it. A cache without them is
+    refused when they are asked for."""
+    data = _cache(tmp_path / 'cache')
+    of_row = {tuple(link): value for link, value in zip(data['obs/link'].tolist(), data['teacher_value'].tolist())}
+    for plain, valued in zip(_draws(tmp_path / 'cache', 'cpu'), _draws(tmp_path / 'cache', 'cpu', values=True)):
+        obs, masks, joint, value = valued
+        assert value.tolist() == [of_row[tuple(link)] for link in obs['link'].tolist()]
+        _same(plain, (obs, masks, joint, None))
+    meta = json.loads((tmp_path / 'cache/cache.json').read_text())
+    meta['fields'].remove('teacher_value')
+    (tmp_path / 'cache/cache.json').write_text(json.dumps(meta))
+    with pytest.raises(SystemExit, match='no teacher values'):
+        _draws(tmp_path / 'cache', 'cpu', values=True)
 
 
 @CUDA
@@ -68,10 +87,10 @@ def test_the_staged_rehearsal_draw_is_the_plain_one(tmp_path, monkeypatch):
     """On the GPU through the pinned buffers (default) or as before (``TRIFORCE_REHEARSE_STAGED=0``), and on the CPU:
     the same rows, in the same order, the same values and dtypes, draw after draw (the buffers reused)."""
     _cache(tmp_path / 'cache')
-    staged = _draws(tmp_path / 'cache', 'cuda')
+    staged = _draws(tmp_path / 'cache', 'cuda', values=True)
     monkeypatch.setenv(rehearse.STAGED_ENV, '0')
-    plain = _draws(tmp_path / 'cache', 'cuda')
-    on_cpu = _draws(tmp_path / 'cache', 'cpu')
+    plain = _draws(tmp_path / 'cache', 'cuda', values=True)
+    on_cpu = _draws(tmp_path / 'cache', 'cpu', values=True)
     for a, b, c in zip(staged, plain, on_cpu):
         _same(a, b)
         _same(a, c)

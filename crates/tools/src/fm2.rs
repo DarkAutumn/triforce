@@ -22,6 +22,8 @@ use crate::rom::RomInfo;
 const ROM_CHECKSUM: &str = "base64:2aFjHVwy01WUuUhIYqJsug==";
 /// A port's characters, from bit 7 of the controller byte (Right) to bit 0 (A).
 const BUTTONS: &[u8; 8] = b"RLDUTSBA";
+/// The comment `to-fm2` names the console's timing by: the format has no word for it.
+const TIMING_COMMENT: &str = "zcore timing ";
 const COMMAND_RESET: u32 = 1;
 const COMMAND_POWER: u32 = 2;
 
@@ -81,6 +83,9 @@ impl Run {
              guid 00000000-0000-0000-0000-000000000000\nfourscore 0\nport0 1\nport1 1\nport2 0\nFDS 0\nNewPPU 0\n\
              RAMInitOption 2\ncomment written by tf replay to-fm2\n"
         );
+        if let Some(timing) = self.timing {
+            writeln!(out, "comment {TIMING_COMMENT}{}", timing.name()).expect("a String takes it");
+        }
         let mut resets = self.resets.iter().peekable();
         for (frame, pads) in self.pads.iter().enumerate() {
             let command = if resets.next_if(|&&r| r as usize == frame).is_some() { COMMAND_RESET } else { 0 };
@@ -105,6 +110,13 @@ impl Run {
                 "palFlag" | "FDS" | "fourscore" | "binary" => "0",
                 "romChecksum" => {
                     rom = Some(value);
+                    continue;
+                }
+                "comment" => {
+                    if let Some(name) = value.strip_prefix(TIMING_COMMENT) {
+                        let timing = Timing::from_name(name);
+                        run.timing = Some(timing.with_context(|| format!("{}: no console timing {name}", at()))?);
+                    }
                     continue;
                 }
                 "savestate" | "saveram" => bail!("{}: the movie starts from a {key}, not at power on", at()),
@@ -133,10 +145,12 @@ impl Run {
         Ok(())
     }
 
-    /// The run played on zcore and recorded: a `TFREPLAY` that verifies.
+    /// The run played on zcore, on the console it names (none: this process's), and recorded: a `TFREPLAY` that verifies.
     fn record(&self, rom: &Arc<Rom>, meta: serde_json::Value) -> Vec<u8> {
-        let mut nes = ZCore::power_on(rom.clone());
+        let timing = self.timing.unwrap_or_default();
+        let mut nes = ZCore::power_on_as(rom.clone(), timing);
         let mut recorder = Recorder::new(Arc::new(RecordOptions { meta, ..RecordOptions::default() }));
+        recorder.name_timing(timing.name());
         recorder.set_source(Source::PowerOn { name: String::new(), delay: 0 });
         let mut resets = self.resets.iter().peekable();
         for &[one, two] in &self.pads {
@@ -197,7 +211,7 @@ mod tests {
     use super::*;
 
     fn run() -> Run {
-        Run { pads: vec![[0, 0], [0x08, 0], [0x81, 0x11], [0xFF, 0x42]], resets: vec![0, 3], timing: None }
+        Run { pads: vec![[0, 0], [0x08, 0], [0x81, 0x11], [0xFF, 0x42]], resets: vec![0, 3], timing: Some(Timing::V1) }
     }
 
     #[test]

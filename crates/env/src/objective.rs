@@ -117,36 +117,8 @@ pub fn bombs_left_behind(state: &GameView, own_bombs: i32) -> usize {
 }
 
 /// [`bombs_left_behind`]'s packs.
-fn packs_left(state: &GameView, own_bombs: i32) -> impl Iterator<Item = &zelda::game::Item> {
+pub(crate) fn packs_left(state: &GameView, own_bombs: i32) -> impl Iterator<Item = &zelda::game::Item> {
     state.items.iter().filter(move |it| it.id == item::BOMBS && it.timer >= 16 && wanted_drop(state, own_bombs, it.id))
-}
-
-/// `drops_left_narrow` (the narrowed `drops-left`, DROPS.md §6 "The narrowest condition that is not blunt"): the most
-/// of his own bombs Link may hold for a pack left behind to count, so that all four of it fit in the bag.
-pub const NARROW_BAG: i32 = 4;
-/// `drops_left_narrow`: the frames a pack must have left beyond Link's walk to it.
-pub const NARROW_MARGIN_FRAMES: f64 = 30.0;
-/// The frames a dropped item's lifetime tick lasts (`ITEM_TIMER` counts down every other frame).
-pub const FRAMES_PER_ITEM_TICK: f64 = 2.0;
-
-/// The narrowed form of [`bombs_left_behind`] (a task's `drops_left_narrow: true`): of its packs, those Link can walk
-/// to from where he stands by the target rule's own reach test ([`walk_distance`]), with ticks enough for that walk
-/// and a margin (ticks × [`FRAMES_PER_ITEM_TICK`] ≥ distance × `zelda::aimless::FRAMES_PER_TILE` +
-/// [`NARROW_MARGIN_FRAMES`]), and only while his own bombs (`objective.own_bombs`) are [`NARROW_BAG`] or fewer. Live
-/// monsters are not read.
-pub fn bombs_left_in_reach(state: &GameView, objective: &Objective) -> usize {
-    if objective.own_bombs > NARROW_BAG {
-        return 0;
-    }
-    packs_left(state, objective.own_bombs)
-        .filter(|it| {
-            let tiles: Vec<Target> = it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile).collect();
-            walk_distance(state, objective, &tiles).is_some_and(|d| {
-                f64::from(it.timer) * FRAMES_PER_ITEM_TICK
-                    >= f64::from(d) * zelda::aimless::FRAMES_PER_TILE + NARROW_MARGIN_FRAMES
-            })
-        })
-        .count()
 }
 
 /// Whether the wanted drops come first for `objective`: the family's `reward.drops_first` (round 25) or the route
@@ -203,7 +175,7 @@ pub fn walk_distance(state: &GameView, objective: &Objective, targets: &[Target]
 /// The wavefront to `objective`'s `targets` (locked doors count as open while Link can open them in a dungeon, a key
 /// or the magic key: `zelda::locks::unlockable_doors`; the grid-point skips are jumps when the objective's specialist
 /// has clips on; a clock that must not be taken is walked round, [`trap_tiles`]).
-fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Wavefront {
+fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Arc<Wavefront> {
     let locked = zelda::locks::unlockable_doors(state);
     state.room().wavefront(targets, &trap_tiles(state, objective), &locked, objective.skips())
 }
@@ -267,7 +239,7 @@ pub fn attach_objective(
     }
     let wavefront = (wavefront && !state.game_over()).then(|| {
         let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
-        Arc::new(wavefront_to(state, &objective, &targets))
+        wavefront_to(state, &objective, &targets)
     });
     Attached {
         objective,
@@ -299,7 +271,7 @@ pub fn observed<'a>(attached: &'a Attached, state: &GameView, masked: bool) -> C
                     return wavefront.clone();
                 }
                 let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
-                Arc::new(wavefront_to(state, &objective, &targets))
+                wavefront_to(state, &objective, &targets)
             });
             Cow::Owned(Attached { objective, wavefront })
         }
@@ -312,7 +284,7 @@ pub fn target_wavefront(
     objective: &Objective,
     state: &GameView,
     reward: &RewardConfig,
-) -> Option<Wavefront> {
+) -> Option<Arc<Wavefront>> {
     if state.game_over() {
         return None;
     }

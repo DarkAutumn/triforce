@@ -11,6 +11,8 @@ checkout, the main checkout or the home directory):
   module's SHA-1, ``problem`` when it is not the build of those sources);
 - ``libraries``: the versions of numpy, torch and the CUDA libraries this process runs on (``triforce.libraries``;
   cuBLAS is ``nvidia-cublas``): another one gives probabilities that differ in their last bits;
+- ``math``: whether the card may round to TF32 (``model.math_switches``: off since Dec 26, until then on for
+  convolutions);
 - ``rom``: the ROM's SHA-1;
 - ``task`` (a training, an evaluation): the family, the yaml (label and SHA-256) and the effective config after
   defaults (and its SHA-256);
@@ -40,11 +42,13 @@ from . import build as module_build
 from . import libraries as python_libraries
 from .paths import ROOT
 
-SCHEMA = 3                  # 2 (Dec 25): a training's fitted tables (``tables``); 3 (Dec 26): the libraries
+SCHEMA = 4                  # 2 (Dec 25): a training's fitted tables (``tables``); 3 (Dec 26): libraries; 4: ``math``
 # The first schema whose records hold a part: an older record says nothing about it.
 SINCE = {'tables': 2, 'libraries': 3}
+# What a record of schema 1 to 3 does not say and is known: PyTorch's defaults were in force.
+MATH_BEFORE = {'convolution_tf32': True, 'matmul_tf32': False}
 # What ``group`` sorts a difference into (``training``: a lab run's resolved PPO, auxiliary and teacher settings).
-GROUPS = ('code', 'libraries', 'task', 'data', 'networks', 'training', 'arguments')
+GROUPS = ('code', 'libraries', 'math', 'task', 'data', 'networks', 'training', 'arguments')
 RUN_FIELDS = ('seeds', 'job', 'kind', 'schema', 'output')         # differ from run to run of one recipe
 
 
@@ -285,11 +289,12 @@ def arguments(values: dict) -> dict:
 
 
 def build(kind: str, *, arguments_: dict, seeds: Optional[dict] = None, **parts) -> dict:
-    """The manifest of a run of ``kind`` (``train``, ``chain``, ``evaluate``): ``code``, ``libraries``, ``rom`` and
-    ``job`` of this process, the given ``parts`` (``task``, ``data``, ``networks``, ``models``, ...), the arguments and
-    seeds."""
-    return {'schema': SCHEMA, 'kind': kind, 'code': code(), 'libraries': libraries(), 'rom': rom(), **parts,
-            'arguments': arguments(arguments_), 'seeds': seeds or {}, 'job': job()}
+    """The manifest of a run of ``kind`` (``train``, ``chain``, ``evaluate``): ``code``, ``libraries``, ``math``,
+    ``rom`` and ``job`` of this process, the given ``parts`` (``task``, ``data``, ``networks``, ``models``, ...), the
+    arguments and seeds."""
+    from .model import math_switches  # pylint: disable=import-outside-toplevel
+    return {'schema': SCHEMA, 'kind': kind, 'code': code(), 'libraries': libraries(), 'math': math_switches(),
+            'rom': rom(), **parts, 'arguments': arguments(arguments_), 'seeds': seeds or {}, 'job': job()}
 
 
 def team(policies, act: Optional[str] = None) -> dict:
@@ -376,8 +381,10 @@ def group(path: str) -> str:
 
 # What a record made before manifests cannot say (``legacy_train``, ``legacy_chain``).
 UNKNOWN_TRAIN = ('code', 'rom', 'task.effective', 'task.yaml_sha256', 'data.start_states', 'data.harvested.sha256',
-                 'data.curriculum.sha256', 'networks.warm_start.checkpoint_sha1', 'job', 'libraries')
-UNKNOWN_CHAIN = ('code.commit', 'code.dirty', 'code.module', 'rom', 'data.start_state.sha256', 'job', 'libraries')
+                 'data.curriculum.sha256', 'networks.warm_start.checkpoint_sha1', 'job', 'libraries',
+                 'math')
+UNKNOWN_CHAIN = ('code.commit', 'code.dirty', 'code.module', 'rom', 'data.start_state.sha256', 'job', 'libraries',
+                 'math')
 
 
 def legacy_train(record: dict) -> dict:
@@ -449,11 +456,13 @@ def read(source) -> dict:
 # set name, the run it resumes), outputs and where it logs, and when its module was built; and the guards that are
 # no part of what trains: the teacher health gate's override (round 41, ``lab.health``: a gate, not the recipe; the
 # verdicts sit beside the manifest) and the frozen stop's (Dec 22, ``lab.train --no-frozen-stop``: it changes where a
-# run frozen on the KL rollback ends, not one update; a run from before it resumes and is compared without a word).
+# run frozen on the KL rollback ends, not one update; a run from before it resumes and is compared without a word);
+# and how fast its network was served, which runs recorded until Dec 26: the batch window, the one staged copy.
 RUN_PATHS = ('schema', 'kind', 'seeds', 'job', 'output', 'code.module.built', 'arguments.seed', 'arguments.run_id',
              'arguments.name', 'arguments.resume', 'arguments.events', 'arguments.logs_dir', 'arguments.models_dir',
              'arguments.output', 'arguments.same_recipe_as', 'arguments.same_team_as', 'arguments.except_',
-             'arguments.first_seed', 'arguments.allow_unhealthy_teacher', 'arguments.no_frozen_stop')
+             'arguments.first_seed', 'arguments.allow_unhealthy_teacher', 'arguments.no_frozen_stop',
+             'training.serve.gather', 'training.serve.staged')
 
 
 def matches(path: str, key: str) -> bool:
@@ -467,7 +476,10 @@ def same_recipe(mine: dict, reference: dict, excepted=()) -> tuple[list, list]:
     """(differences, unknown) of ``mine`` against ``reference``: every difference but the run's own (``RUN_PATHS``)
     and the ``excepted`` keys (``matches``); a difference where a record from before manifests (``schema`` 0) has
     nothing to say (the part it lists in ``unknown``, or a field it never recorded) is unknown, not a difference, and so
-    are the parts a record was made too early to hold (``SINCE``: the fitted tables, the libraries)."""
+    are the parts a record was made too early to hold (``SINCE``: the fitted tables, the libraries).
+    The math of a record before schema 4 is known (``MATH_BEFORE``): TF32 was on."""
+    mine, reference = ({'math': MATH_BEFORE, **record} if 0 < record.get('schema', SCHEMA) < 4 else record
+                       for record in (mine, reference))
     differences, unknown = [], []
     for entry in diff({k: v for k, v in mine.items() if k != 'unknown'},
                       {k: v for k, v in reference.items() if k != 'unknown'}):

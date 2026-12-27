@@ -412,6 +412,8 @@ class PPO:
         # in the rollout, ``rehearsal_coeff`` per minibatch, so they are not forgotten.
         self.rehearsal = None
         self.rehearsal_coeff = 0.0
+        # The weight of ½(V − V_teacher)² on the same rows (docs/lab.md "Rehearsal"; 0: the values drift with the rest).
+        self.rehearsal_value_coeff = 0.0
         # Auxiliary targets (triforce.lab.auxiliary): losses on a lab network's named auxiliary outputs; and
         # what readies them (None: off).
         self.aux_losses: list = []
@@ -419,17 +421,14 @@ class PPO:
 
     def _demo_rows(self, minibatch_size: int):
         """The demonstration rows where an update reads them, placed once.  On the device when they fit in one
-        minibatch or in memory there (at most ``DEMO_DEVICE_BYTES``, and on CUDA a quarter of what is free), so each
+        minibatch or are at most ``DEMO_DEVICE_BYTES``, whatever else is there, so one recipe is one size: each
         minibatch's sample is gathered on the device; else in host memory, each sample moved as it is drawn (round
         28: a gather from host memory per minibatch cost several seconds an update). At the lean update's level 2 the
         rows on the device hold their grids' numbers."""
         if self._demo_placed is None:
             obs, masks, targets = self.demo_batch
             size = sum(t.numel() * t.element_size() for t in (*obs.values(), masks, targets))
-            room = DEMO_DEVICE_BYTES
-            if self.device.type == 'cuda':
-                room = min(room, torch.cuda.mem_get_info(self.device)[0] // 4)
-            if targets.shape[0] <= minibatch_size or size <= room:
+            if targets.shape[0] <= minibatch_size or size <= DEMO_DEVICE_BYTES:
                 obs, masks, targets = ({k: v.to(self.device) for k, v in obs.items()}, masks.to(self.device),
                                        targets.to(self.device))
                 if self.lean >= 2:
@@ -648,6 +647,7 @@ class PPO:
         b_teacher_weight = batch.get('teacher_weight')        # per row (lab: --teacher-weight); None: 1 everywhere
         teacher_kl = torch.tensor(0.0)
         rehearse_kl = torch.tensor(0.0)
+        rehearse_value_gap = torch.tensor(0.0)
 
         demo = None
         if self.demo_batch is not None and cfg.demo_bc_coeff > 0:
@@ -762,8 +762,15 @@ class PPO:
                             teacher_kl = joint_kl(b_teacher[mb], joint_of(),
                                                   None if b_teacher_weight is None else b_teacher_weight[mb])
                     if self.rehearsal is not None and self.rehearsal_coeff > 0:
-                        r_obs, r_masks, r_joint = self.rehearsal.sample(minibatch_size, self.device)
-                        rehearse_kl = joint_kl(r_joint, network.joint_log_probs(r_obs, r_masks))
+                        r_obs, r_masks, r_joint, r_value = self.rehearsal.sample(minibatch_size, self.device)
+                        if self.rehearsal_value_coeff > 0:
+                            joint, value = network.joint_and_value(r_obs, r_masks)
+                            gap = value.view(-1) - r_value
+                            rehearse_value_gap = gap.detach().abs().mean()
+                            loss = loss + self.rehearsal_value_coeff * 0.5 * gap.pow(2).mean()
+                        else:
+                            joint = network.joint_log_probs(r_obs, r_masks)
+                        rehearse_kl = joint_kl(r_joint, joint)
                         loss = loss + self.rehearsal_coeff * rehearse_kl
                     if self.aux_losses:
                         aux_term, aux_stats = aux_loss(self.aux_losses, out.aux, batch, mb, read=False)
@@ -858,6 +865,8 @@ class PPO:
             stats['charts/teacher_coeff'] = self.teacher_coeff
         if self.rehearsal is not None:
             stats['losses/rehearse_kl'] = rehearse_kl.item()
+            if self.rehearsal_value_coeff > 0:
+                stats['losses/rehearse_value_gap'] = rehearse_value_gap.item()
         if placed is not None:
             stats['charts/rehearse_on_card'] = float(placed['card'])
         return stats

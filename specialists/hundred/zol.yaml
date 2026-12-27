@@ -1,24 +1,20 @@
 # zol@hundred: the family's task for the 100% route: d3first's task of the family (specialists/d3first/zol.yaml, so a
-# change to the family reaches both routes) on this route's own start states. Its two tables are off and say why
-# below: nothing trains for 100% yet (the owner, Dec 25), and the launcher refuses a training of it until the route's
-# arrival table exists (inputs.check_route_tables). Written with every other family the route plays by `python -m
-# triforce.route_tasks`: change the route, then run it again.
+# change to the family reaches both routes) on this route's own start states, with the rooms only this route plays:
+# (8, 0x7f) (game.yaml's `routes: [hundred]` entries tag them). Its arrivals are the relay's (docs/routes/hundred.md);
+# the launcher refuses a training of it without the route's arrival table (inputs.check_route_tables). Written with
+# every other family the route plays by `python -m triforce.route_tasks`: change the route, then run it again.
 extends: ../d3first/zol.yaml
 state_routes: [hundred]
+rooms: ['(3, 0x7c)', '(3, 0x7b)', '(3, 0x6b)', '(3, 0x49)', '(3, 0x4b)', '(3, 0x3d)', '(4, 0x40)', '(5, 0x57)', '(6, 0x68)', '(9, 0x63)', '(8, 0x7f)']
 items: {wand: true}
-ram_randomization:
-  chain_hp: 0
-  chain_bombs: 0
-  reasons:
-    chain_hp: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
-    chain_bombs: "no 100% game exists to fit chain_hp.hundred.json from (the owner, Dec 25: nothing trains for it yet)"
+# The hearts and bombs of triforce/chain_hp.hundred.json and the harvested arrivals (the draws are d3first's).
+arrivals_from: relay-2.0.6.1
 reward:
-  # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
+  # The heart price reads triforce/heart_value.hundred.json, which waits for games of the route's own network: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
-  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
-  # nothing else may pay a swing's hit then.
+  # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),
+  # and nothing else pays its hit; at the doors before it, d3first's own terms pay.
   swing_damage: 0.0625
   burn_in_reach: 1
-  beam_kill_reward: 0
-  beam_timed_reward: 0
-  beam_unfired_penalty: 0
+  swing_damage_with_rod: true
+  decay_beyond_health: true

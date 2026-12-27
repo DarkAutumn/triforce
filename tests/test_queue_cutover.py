@@ -1,197 +1,282 @@
-"""The cutover to queue v2 with real wrappers of the code before it (temporary: deleted with the cutover's bullet in
-docs/architecture.md, once no wrapper of that code runs).  The owner's one hard rule for it (Dec 18): "Any cutover
-weirdness is fine...as long as we don't lose and have to restart work": a job that runs under a wrapper of the old
-code when this code arrives must run to its end, report its progress and speed on the way and finish as its child
-did; and a wrapper of the old code that slips in after the cutover must disturb no job of this code.
+"""The change from the lanes to the one line (``scripts/queue_cutover.py``) with real wrappers of the code before it: a
+job that runs goes on to its end and is recorded there, a job that waits is stopped without starting and listed to be
+queued anew, and no wrapper of that code joins or starts a job afterwards.  Temporary: deleted with the script, once
+the old queue's last job has ended (docs/job-queue.md "The cutover").
 
-The old code is ``OLD_COMMIT``'s ``triforce`` package (r45-int before queue v2; main's ``51accda5`` has the same
-queue code), taken from git into a folder of the test's (``git archive``) and run from there: its wrappers and its
-child import it, never this checkout's.  The database is the test's own, made by the old code first."""
+The old code is ``OLD_COMMIT``'s ``triforce`` package, taken from git into a folder of the test's (``git archive``) and
+run from there.  The queue is the test's own, made by the old code first."""
 
-import os
+import json
+import shlex
+import signal
 import sqlite3
 import subprocess
-import time
+import sys
 from pathlib import Path
 
 import pytest
 
+from triforce import job, jobline
 from triforce import jobqueue as q
 
 from .conftest import ROOT
-from .test_job_queue import PYTHON, WRAPPER, environment, wait_until
+from .test_job_queue import PYTHON, SETTINGS, WRAPPER, Queue, environment, sleeper, wait_until
 
-OLD_COMMIT = '0032dff1'
-# The old wrapper, its poll, grace and speed samples short (the same settings as ``WRAPPER``'s, in the old code).
+sys.path.insert(0, str(ROOT / 'scripts'))
+import queue_cutover  # noqa: E402  pylint: disable=wrong-import-position
+
+OLD_COMMIT = '598558ca'
 OLD_WRAPPER = r'''
 import sys
 from triforce import jobqueue, jobspeed, job
 jobqueue.POLL_SECONDS = 0.1
 jobspeed.SAMPLE_SECONDS = 0.2
 job.GRACE_SECONDS = 2.0
-sys.exit(job.main(sys.argv[1:]))
+sys.exit(job.main(sys.argv[2:]))       # ``triforce job ...``
 '''
-# A long job as the old code's tools are: it reports its progress and a training's speed into its row (the old
-# ``jobs``), until the file ``argv[1]`` is there; then its last report, and exit 0.
+CUTOVER = r'''
+import sys
+sys.path.insert(0, 'scripts')
+import queue_cutover
+queue_cutover.WAIT_SECONDS = 5.0
+sys.exit(queue_cutover.main())
+'''
+# A long job as the old code's tools are: it reports its progress and a training's speed into its row, until the file
+# ``argv[1]`` is there.
 CHILD = r'''
 import sys, time
 from pathlib import Path
 from triforce import jobs
-jobs.jobspeed.gpu_megabytes = lambda pid=None: None
-go, speed, steps = Path(sys.argv[1]), jobs.Speed('hitnet-768 eager', 20, '4:0.25', total=1e9), 0.0
+go, speed, steps = Path(sys.argv[1]), jobs.Speed('hitnet-768 graphs', 20, '4:0.25', total=1e9), 0.0
 while not go.exists():
     steps += 1000.0
     speed.update(steps)
     jobs.progress(steps, 1e9, 'steps', force=True)
     time.sleep(0.05)
-jobs.progress(1e9, 1e9, 'steps', force=True)
 print('the old child ends', flush=True)
 '''
-# The owner's queues' file (Nov 24 to Dec 18): the default without the machine's entry, which the old code refuses.
-OWNERS_FILE = q.DEFAULT_TEXT.rsplit('\n\n- max-trainings', 1)[0] + '\n'
 
 
 @pytest.fixture(scope='module')
 def old_code(tmp_path_factory) -> Path:
-    """A folder holding the old ``triforce`` package (and its ``VERSION``), as of ``OLD_COMMIT``."""
     folder = tmp_path_factory.mktemp('old-code')
     archive = subprocess.run(['git', '-C', str(ROOT), 'archive', OLD_COMMIT, 'triforce', 'VERSION'],
                              capture_output=True, check=False)
     if archive.returncode != 0:
         pytest.skip(f"no {OLD_COMMIT} in this clone: {archive.stderr.decode(errors='replace').strip()}")
     subprocess.run(['tar', '-x', '-C', str(folder)], input=archive.stdout, check=True)
+    (folder / 'bin').mkdir()
+    (folder / 'bin' / 'triforce').write_text(f'import sys; sys.path.insert(0, {str(folder)!r})\n{OLD_WRAPPER}')
     return folder
 
 
-class Line:
-    """A queue folder of the test's with old and new wrappers started into it."""
+class Old(Queue):
+    """A queue folder with wrappers of the old code started into it, and this code's (``run``)."""
 
     def __init__(self, folder: Path, old: Path):
-        self.folder, self.old, self.started = folder, old, []
-        folder.mkdir()
-        q.config_path(folder).write_text(OWNERS_FILE, encoding='utf-8')
-        (folder / 'loadavg').write_text('3.00 1.00 1.00 2/900 4242\n', encoding='utf-8')
+        super().__init__(folder)
+        self.old = old
+        (folder / 'bin').mkdir(parents=True)
+        self.set_load(3.0)
 
-    def _start(self, code: str, cwd: Path, args: list) -> subprocess.Popen:
-        out = self.folder / f'out-{len(self.started)}.txt'
+    def old_run(self, name: str, *command: str, extra=()) -> subprocess.Popen:
+        out = self.folder / f'old-{name}.txt'
         with open(out, 'w', encoding='utf-8') as file:
-            process = subprocess.Popen([PYTHON, '-c', code, *args], stdout=file, stderr=subprocess.STDOUT,  # pylint: disable=consider-using-with
-                                       cwd=cwd, env=environment(self.folder))
+            process = subprocess.Popen(  # pylint: disable=consider-using-with
+                [PYTHON, str(self.old / 'bin' / 'triforce'), 'job', 'run', '--agent', 'Old', '--task', 'cutover',
+                 '--subtask', name, '--desc', f"The {name} job, 'quoted'.", '--timeout', '1h', *extra, '--', *command],
+                stdout=file, stderr=subprocess.STDOUT, cwd=self.old, env=environment(self.folder))
         process.out = out
         self.started.append(process)
         return process
 
-    def run(self, old: bool, name: str, *command: str, extra=()) -> subprocess.Popen:
-        """``triforce job run`` of ``command`` by a wrapper of the old code (run from its folder: the wrapper and
-        its child import it) or of this code."""
-        args = ['run', '--agent', 'old' if old else 'new', '--task', 'cutover', '--subtask', name, '--desc',
-                f'The {name} job.', '--timeout', '1h', *extra, '--', *command]
-        return self._start(OLD_WRAPPER, self.old, args) if old else self._start(WRAPPER, ROOT, args)
-
-    def _read(self, sql: str, args: tuple = ()) -> list:
-        """Rows of ``sql``, read-only (the test never makes the file: a wrapper does); [] before there is one."""
-        path = self.folder / q.DB_NAME
-        if not path.is_file():
+    def rows(self) -> list[dict]:
+        con = q.reporter(self.folder)
+        if con is None:
             return []
-        con = sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True)
-        con.row_factory = sqlite3.Row
         try:
-            return [dict(row) for row in con.execute(sql, args)]
-        except sqlite3.OperationalError as error:
-            if 'no such table' in str(error):       # the file is there, its tables not yet
-                return []
-            raise
+            return q.read_jobs(con)
+        except sqlite3.OperationalError:        # its tables are not there yet
+            return []
         finally:
             con.close()
 
-    def row(self, subtask: str):
-        return next(iter(self._read("SELECT * FROM jobs WHERE subtask = ?", (subtask,))), None)
+    def cutover(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([PYTHON, '-c', CUTOVER, *args], capture_output=True, text=True, cwd=ROOT, check=False,
+                              env=environment(self.folder), timeout=120)
 
-    def columns(self) -> set:
-        return {row['name'] for row in self._read('PRAGMA table_info(jobs)')}
-
-    def samples(self, job_id: int) -> list:
-        return [row['ts'] for row in self._read("SELECT ts FROM speed_samples WHERE job = ?", (job_id,))]
-
-    def close(self):
-        for process in self.started:
-            if process.poll() is None:
-                process.kill()
-            process.wait()
+    def ask(self, *args: str) -> subprocess.CompletedProcess:
+        """This code's ``triforce job ARGS``."""
+        return subprocess.run([PYTHON, '-c', WRAPPER, *args], capture_output=True, text=True, cwd=ROOT, check=False,
+                              env=environment(self.folder), timeout=60)
 
 
 @pytest.fixture
-def line(tmp_path, old_code):
-    queue = Line(tmp_path / 'queue', old_code)
-    yield queue
-    queue.close()
+def queue(tmp_path, old_code):
+    line = Old(tmp_path / 'queue', old_code)
+    yield line
+    line.close()
 
 
-def progress(row: dict) -> dict:
-    import json
-    return json.loads(row['progress'] or '{}').get('steps') or {}
-
-
-def test_a_job_under_an_old_wrapper_runs_to_its_end_through_the_cutover(line, tmp_path, monkeypatch):
-    """An old wrapper's long job (its progress and speed reported the old way) runs while this code's wrappers join
-    the same database (the join adds this code's columns), run jobs of every new kind (a training, an ``--after``
-    job, an ``--after-ok`` job skipped), and ``job list`` and the GUI read it: the old wrapper reports on, its
-    child ends, it finishes ``completed`` with the child's exit 0 and frees its place, and says no error."""
+def test_what_runs_drains_what_waits_is_stopped_and_listed_and_old_code_is_out(queue, tmp_path):
     go = tmp_path / 'go'
-    old = line.run(True, 'old-index', PYTHON, '-c', CHILD, str(go))
-    wait_until(lambda: (line.row('old-index') or {}).get('status') == 'running', 60, "the old job runs")
-    old_id, place = line.row('old-index')['id'], line.row('old-index')['place']
-    assert line.row('old-index')['queues_aware'] == 1               # the old code's own mark: its wrapper ran
-    wait_until(lambda: len(line.samples(old_id)) >= 2, 60, "the old wrapper's speed samples")
-    assert 'after' not in line.columns()                            # the old code's schema
+    runs = queue.old_run('runs', PYTHON, '-c', CHILD, str(go))
+    wait_until(lambda: queue.status('runs') == 'running', 60, "the old job runs")
+    running = queue.row('runs')['id']
+    behind = queue.old_run('behind', 'touch', str(tmp_path / 'started'), extra=('--after', str(running), '--after-ok'))
+    wait_until(lambda: queue.status('behind') == 'queued', 60, "an old job waits")
+    last = queue.old_run('last', 'echo', 'a b', extra=('--after', str(queue.row('behind')['id'])))
+    wait_until(lambda: queue.status('last') == 'queued', 60, "another behind it")
 
-    began = time.time()
-    training = line.run(False, 'new-training', PYTHON, '-c', 'import time; time.sleep(1)', extra=('--training',))
-    wait_until(lambda: line.row('new-training') is not None, 60, "the new training joins")
-    assert {'after', 'after_ok', 'ready_ts'} <= line.columns()      # its join's setup, the old job running
-    after = line.run(False, 'new-after', 'true', extra=('--after', str(line.row('new-training')['id'])))
-    failing = line.run(False, 'new-fails', 'false')
-    assert failing.wait(timeout=60) == 1
-    skipped = line.run(False, 'new-skipped', 'true',
-                       extra=('--after', str(line.row('new-fails')['id']), '--after-ok'))
-    assert training.wait(timeout=60) == 0 and after.wait(timeout=60) == 0 and skipped.wait(timeout=60) == 3
-    listing = subprocess.run([PYTHON, '-m', 'triforce.cli', 'job', 'list'], capture_output=True, text=True,
-                             env=environment(line.folder), cwd=ROOT, check=False, timeout=60)
-    assert listing.returncode == 0 and f'#{old_id}' in listing.stdout, listing.stdout + listing.stderr
-    from .test_training_gui import gui     # pylint: disable=import-outside-toplevel
-    monkeypatch.setenv(q.QUEUE_DIR_ENV, str(line.folder))
-    jobs, _, _ = gui.read_queue(time.time())
-    assert old_id in {job['id'] for job in jobs}
+    refused = queue.ask('list')
+    assert refused.returncode == 2 and 'scripts/queue_cutover.py' in refused.stderr
+    said = queue.cutover()
+    assert said.returncode == 0 and '2 jobs of the old queue wait' in said.stdout, said.stderr
+    assert queue.status('behind') == 'queued' and not (queue.folder / 'queue-lanes.db').exists()    # only said
 
-    reported = progress(line.row('old-index'))['done']
-    wait_until(lambda: progress(line.row('old-index'))['done'] > reported, 60, "the old job reports on")
-    wait_until(lambda: max(line.samples(old_id)) > time.time() - 1 and max(line.samples(old_id)) > began, 60,
-               "the old wrapper samples on")
+    done = queue.cutover('--apply')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert behind.wait(timeout=30) == last.wait(timeout=30) == 128 + signal.SIGTERM
+    assert queue.status('behind') == queue.status('last') == 'interrupted'
+    assert jobline.config_path(queue.folder).read_text() == jobline.DEFAULT_TEXT
+    assert (queue.folder / 'queue-lanes.db').is_file()
+    script = (queue.folder / 'requeue-Old.sh').read_text()
+    assert '--after 1 --after-ok -- touch' in script and '--after $(new 2) -- echo' in script
+
+    # The listed script queues them anew, the ids going on, behind the old job that still runs.
+    jobline.config_path(queue.folder).write_text(SETTINGS)
+    fake = tmp_path / 'triforce'
+    calls = tmp_path / 'calls'
+    fake.write_text(f'#!/bin/sh\necho "$@" >> {calls}\necho $(( $(wc -l < {calls}) + 3 ))\n')
+    fake.chmod(0o755)
+    listed = script.replace(next(line for line in script.splitlines() if line.startswith('T=')), f'T={fake}')
+    again = tmp_path / 'requeue-Old.sh'
+    again.write_text(listed)
+    for _ in range(2):                  # what is queued already is left alone
+        subprocess.run(['bash', str(again)], check=True, capture_output=True)
+    first, second = calls.read_text().splitlines()
+    assert "--desc The behind job, 'quoted'. --priority 2 --timeout 3600s --after 1 --after-ok -- touch" in first
+    assert '--after 4 -- echo a b' in second
+    new = queue.run('new', *sleeper(0), extra=('--after', str(running), '--after-ok'))
+    wait_until(lambda: queue.status('new') == 'queued', 60, "a new job waits for the old one")
+    assert queue.row('new')['id'] == 4
+    beside = queue.run('beside', *sleeper(0))
+    assert beside.wait(timeout=60) == 0 and queue.row('beside')['place'] == 'regular-2'     # the old job has slot 1
+
+    # The old wrapper goes on reporting and records the end; its place and the job behind it follow.
+    before = queue.row('runs')['progress']['steps']['done']
+    wait_until(lambda: queue.row('runs')['progress']['steps']['done'] > before, 60, "the old job reports on")
+    assert queue.cutover('--finish').returncode != 0
     go.write_text('')
-    assert old.wait(timeout=60) == 0, old.out.read_text()
-    row = line.row('old-index')
-    assert (row['status'], row['exit_code']) == ('completed', 0) and progress(row)['done'] == 1e9
-    held = q.take_lock(q.lock_path(line.folder, place))
-    assert held is not None                                         # its place is free
-    os.close(held)
-    said = old.out.read_text()
-    assert 'the old child ends' in said and 'Traceback' not in said and 'Error' not in said, said
+    assert runs.wait(timeout=60) == 0, runs.out.read_text()
+    assert (queue.status('runs'), queue.row('runs')['exit_code']) == ('completed', 0)
+    assert 'the old child ends' in runs.out.read_text() and 'Traceback' not in runs.out.read_text()
+    assert new.wait(timeout=60) == 0
+
+    # Old code is out, before and after the lanes' columns are dropped.
+    for _ in range(2):
+        late = queue.old_run('late', 'touch', str(tmp_path / 'started'))
+        assert late.wait(timeout=60) != 0
+        assert 'this triforce job is from before the one line' in late.out.read_text()
+        done = queue.cutover('--finish')
+        assert done.returncode == 0, done.stderr
+    con = q.connect(queue.folder)
+    names = {row['name'] for row in con.execute('PRAGMA table_info(jobs)')}
+    con.close()
+    assert names == {'id', *q._COLUMNS}         # pylint: disable=protected-access
+    assert len(queue.rows()) == 5 and not (tmp_path / 'started').exists()
 
 
-def test_an_old_wrapper_that_slips_in_after_the_cutover_disturbs_no_job_of_this_code(line, tmp_path):
-    """The recipe forbids it, but a wrapper of the old code that joins a line of this code (a frozen worktree's own
-    ``triforce job``) kills nothing: this code's running job runs on to its end, and the old wrapper's own job runs
-    too (by its old rules)."""
+def test_nothing_changes_while_a_waiting_wrapper_wont_stop_and_a_second_try_lists_every_job(queue, tmp_path):
+    runs = queue.old_run('runs', PYTHON, '-c', CHILD, str(tmp_path / 'go'))
+    wait_until(lambda: queue.status('runs') == 'running', 60, "the old job runs")
+    after = ('--after', str(queue.row('runs')['id']))
+    names = ('first', 'second')
+    waiting = [queue.old_run(name, 'touch', str(tmp_path / 'started'), extra=after) for name in names]
+    wait_until(lambda: all(queue.status(name) == 'queued' for name in names), 60, "two old jobs wait")
+    waiting[1].send_signal(signal.SIGSTOP)
+    said = queue.cutover('--apply')
+    assert said.returncode == 1 and 'nothing is changed yet' in said.stdout
+    assert f"pid {waiting[1].pid}" in said.stdout and f"pid {waiting[0].pid}" not in said.stdout
+    assert not (queue.folder / 'queue-lanes.db').exists() and queue.ask('list').returncode == 2
+    waiting[1].send_signal(signal.SIGCONT)
+    assert queue.cutover('--apply').returncode == 0
+    script = (queue.folder / 'requeue-Old.sh').read_text()
+    assert '--subtask first' in script and '--subtask second' in script     # the first try's too
+    assert waiting[1].wait(timeout=30) == 128 + signal.SIGTERM and not (tmp_path / 'started').exists()
+
+    # And back: refused while a job of the new line is there, then the old code works on its file again.
+    jobline.config_path(queue.folder).write_text(SETTINGS)
+    new = queue.run('new', *sleeper(0), extra=after)
+    wait_until(lambda: queue.status('new') == 'queued', 60, "a new job waits")
+    assert 'new' in queue.cutover('--undo').stderr
+    new.send_signal(signal.SIGTERM)
+    new.wait(timeout=30)
+    done = queue.cutover('--undo')
+    assert done.returncode == 0, done.stderr
+    assert queue.ask('list').returncode == 2
+    (tmp_path / 'go').write_text('')
+    assert runs.wait(timeout=60) == 0
+    assert queue.old_run('back', 'true').wait(timeout=90) == 0
+
+
+def test_every_line_of_the_list_is_a_command_the_queue_takes(tmp_path):
+    """A run queues anew as it was, a training with ``--vram``; a build, a suite, a setup or a race is a comment, and a
+    job behind another agent's job says so and is refused until its new id is written in."""
+    con = q.connect(tmp_path)
+    with q.transaction(con):
+        q.setup(con)
+        for name in ('jobs_join', 'jobs_start'):
+            con.execute(f'DROP TRIGGER {name}')
+
+    def add(agent, verb, subtask, command, after=None, **fields):
+        fields = {'agent': agent, 'task': 't', 'verb': verb, 'kind': verb, 'subtask': subtask, 'description': 'It is.',
+                  'cwd': str(tmp_path), 'estimate': 60.0, 'status': 'queued', 'command': json.dumps(command),
+                  'after': after and json.dumps(after), **fields}
+        return con.execute(f"INSERT INTO jobs ({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})",
+                           tuple(fields.values())).lastrowid
+    add('A', 'run', 'done', ['x'], kind='train', status='completed', speed=json.dumps({'gpu_peak_mb': 5400}))
+    train = add('A', 'run', 'tr', ['python', '-m', 'triforce.lab.train'], kind='train')
+    suite = add('A', 'test', 'python+asm+build', ['pytest'])
+    ids = [train, suite, add('A', 'setup', 'b', ['triforce', 'job', 'setup', 'b', '--from', 'main']),
+           add('A', 'golden', 'g', ['zelda-headless.py']), add('A', 'run', 'own', ['a'], [train, suite]),
+           add('B', 'run', 'theirs', ['b'], [train], after_ok=1)]
+    texts = {agent: text for agent, (_, text) in queue_cutover.requeue_files(con, ids, {}).items()}
+    con.close()
+    commands = [shlex.split(line) for text in texts.values() for line in text.splitlines() if line.startswith('queue ')]
+    assert len(commands) == 3
+    for words in commands:
+        dash = words.index('--')
+        parsed = [word.replace(f'NEW-ID-OF-{suite}', '9').replace(f'NEW-ID-OF-{train}', '9') for word in words[3:dash]]
+        parsed = ' '.join(parsed).replace(f'$(new {train})', '8')
+        job.build_parser().parse_args(['run', *shlex.split(parsed.replace('It is.', "'It is.'"))])
+    assert '--vram 6G' in texts['A'] and 'triforce job test python asm --build --agent A' in texts['A']
+    assert f"it waited for #{train} (A's, who queues it anew)" in texts['B']
+    with pytest.raises(SystemExit):
+        job.build_parser().parse_args(['run', *commands[-1][3:commands[-1].index('--')]])
+
+
+def test_an_old_wrapper_nobody_stopped_never_starts_its_job(queue, tmp_path):
+    """One the cutover could not reach: the new line goes on beside it, shows it and gives it no turn; when its turn
+    comes by its own rules the database refuses the start, and it ends."""
     go = tmp_path / 'go'
-    script = f"import time; from pathlib import Path\nwhile not Path({str(go)!r}).exists(): time.sleep(0.05)"
-    new = line.run(False, 'new-long', PYTHON, '-c', script, extra=('--training',))
-    wait_until(lambda: (line.row('new-long') or {}).get('status') == 'running', 60, "the new job runs")
-    old = line.run(True, 'old-late', PYTHON, '-c', 'print("the late old job ran")')
-    assert old.wait(timeout=60) == 0, old.out.read_text()
-    said = old.out.read_text()
-    assert 'the late old job ran' in said and 'Traceback' not in said, said
-    assert (line.row('old-late')['status'], line.row('old-late')['queues_aware']) == ('completed', 1)   # the old code
-    assert new.poll() is None and line.row('new-long')['status'] == 'running'
+    runs = queue.old_run('runs', PYTHON, '-c', CHILD, str(go))
+    wait_until(lambda: queue.status('runs') == 'running', 60, "the old job runs")
+    waits = queue.old_run('waits', 'touch', str(tmp_path / 'started'), extra=('--after', str(queue.row('runs')['id'])))
+    wait_until(lambda: queue.status('waits') == 'queued', 60, "an old job waits")
+    con = q.reporter(queue.folder)
+    with q.transaction(con):
+        q.setup(con)
+    con.close()
+    jobline.config_path(queue.folder).write_text(SETTINGS)
+    assert queue.run('beside', *sleeper(0)).wait(timeout=60) == 0
+    listed = queue.ask('list')
+    assert listed.returncode == 0 and 'is of the old queue and never starts' in listed.stdout, listed.stderr
+    given = queue.ask('priority', str(queue.row('waits')['id']), '1', '--agent', 'Old')
+    assert given.returncode == 2 and 'is of the old queue and never starts' in given.stderr
+    assert queue.status('waits') == 'queued'
     go.write_text('')
-    assert new.wait(timeout=60) == 0, new.out.read_text()
-    assert line.row('new-long')['status'] == 'completed'
+    assert runs.wait(timeout=60) == 0
+    assert waits.wait(timeout=60) != 0 and 'queue it with --priority' in waits.out.read_text()
+    assert not (tmp_path / 'started').exists()
+    assert queue.run('new', *sleeper(0)).wait(timeout=60) == 0 and queue.status('waits') == 'dead'

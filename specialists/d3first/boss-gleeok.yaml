@@ -4,7 +4,7 @@
 # §2 and §4.2) record them: every reset a harvested handoff (1.0), the no-damage and max-steps endings as failures
 # with a 120-step no-damage window. The run's 1,200 handoffs were 4:0x13's only (not kept); today's harvest also
 # holds 8:0x3c's, so the family's rooms stay. The lab reads this file for the key f"{family}@d3first".
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _bomb_drops.yaml]                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: boss-gleeok
 rooms:
 - (4, 0x13)
@@ -39,7 +39,7 @@ max_steps: 1000
 endings:
   no-damage: hard-failure
   max-steps: hard-failure
-no_damage_steps: 120
+no_damage_frames: 1440                  # 2.1.0.0: in frames (`_generation.yaml`), 120 actions of 12
 warm_start: null
 notes: 'Gleeok (Dungeon 4, Nov 11-12): the two-headed one (object $43), a body at the top of the room with two necks; only
   the heads take damage (they share one HP byte, slot 5''s), a head that is cut off flies around the room and can''t be

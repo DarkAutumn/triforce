@@ -3,7 +3,7 @@ owner's Darknut fighter (r40_darknut_fighter.py, room '5b': kill one, take the d
 training env on 3:0x5b's first pass with the drop cycle fixed (specialists/experiments/r43-carrier/5bs-c<CYCLE>.yaml),
 every reward term the env pays summed a visit.  A job of the queue:
 
-    triforce job run ... --express --timeout 10m -- .venv/bin/python scripts/experiments/r43_fighter_rewards.py \
+    triforce job run ... --priority 1 --timeout 10m -- .venv/bin/python scripts/experiments/r43_fighter_rewards.py \
         CYCLE PER_STATE SEED0 OUT.jsonl [WORKERS]
 """
 import collections

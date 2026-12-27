@@ -1,7 +1,7 @@
 #!/bin/bash
 # Round 40, Carrier43 (round40.md "Why the Darknut teacher walks past 3x5b's bomb carriers", 6): an arm's last
 # checkpoint (store run r43-carrier/ARM) measured from the worktree whose code it trained on; output under this
-# checkout's target/r43/arms/ARM. A job of the queue (express, 10m):
+# checkout's target/r43/arms/ARM. A job of the queue (priority 1, 10m):
 #   r43_arm_eval.sh ARM WORKTREE room    3x5b's first pass at cycle 0 and 1 (300 episodes each, sample, replays)
 #   r43_arm_eval.sh ARM WORKTREE seeds   darknut's seed states in the training env (20 a state, sample)
 #   r43_arm_eval.sh ARM WORKTREE chain   Dungeon 3 from its entrance, 300 runs, beside walkers it912 (the judge's chain)

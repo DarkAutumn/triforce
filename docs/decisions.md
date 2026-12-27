@@ -5420,3 +5420,51 @@ can't be used to prove code played after. So it goes off for play together with 
 if it is on; the cap of 64 rows a batch may go then.
 **In training too** (the owner: "if it doesn't cost anything why leave it for training?"): our three tile layers forward and backward take 2.95 ms against
 4.92 at 1,024 rows and 10.8 against 18.9 at 4,096 (`~/zelda/research/speed-pass/`). PyTorch allows it for convolutions by default; nobody had chosen it.
+
+## 2026-12-26 — One job queue: a priority number, the load and the card's memory (the owner's design)
+
+His: every job says how much graphics memory it needs and the queue passes over what doesn't fit; then the priority number (0 "we need this immediately",
+1 today's express, builds and tests, 2 normal, 3 and up "get to it when you get to it"), which replaces the express, regular, spare and tools queues and the
+training limit; slots that open by load average; 19 GB of the card for our jobs. The lead's: the loads (regular 2, 3, 4 under 50, 35, 20; a second fast slot
+under 45), because today's Goriya twins ran at 2,900 steps a second each at loads of 29 to 51; a training holds itself to its memory instead of being killed;
+a smaller job passes a big one only if it ends before the big one could start; CPU shares by cgroup weight (50, 30, 10, 1 against his programs' 100), since
+nice does nothing between groups. `--after` means only "I need that job's result". Cutover without backward compatibility: every agent takes the change in,
+cancels its waiting jobs and queues them anew; what runs drains. Built by agent QueueThree, reviewed by fable, in force before 2.1.0.0's long training.
+The last 14 days played through the rules showed the jobs of priority 2 waiting four times as long as in the lanes, three quarters of it for the third and
+fourth regular slot; the owner left the loads to the lead, who took 50, 45, 35 and a start every 20 seconds (`docs/job-queue.md` "Measured").
+
+**The shares were changed before it went in** (the lead, on QueueThree's measurements). Jobs below every program would have starved the trainings: the programs
+at 100 are also what agents run in their terminals. The full-size Goriya teacher beside a program that wants the same 8 processors, seconds a round:
+
+| Its weight | 100, nothing beside | 100 | 50 | 30 | 10 |
+|---|---|---|---|---|---|
+| Seconds a round | 6.7 | 7.4 | 11.5 | 17 | not one in 200 s |
+
+A program of 60 frames a second beside four jobs that want its processors, 99 of 100 frames done within (a frame has 16.7 ms):
+
+| Jobs at / the program at | 10 / 100 | 30 / 100 | 50 / 100 | 100 / 100 | 100 / 1000 |
+|---|---|---|---|---|---|
+| | 9.8 ms | 11.8 ms | 15.7 ms | 126 ms | 15.9 ms |
+
+So: jobs 100, 100, 100 and 10, nothing of ours above the owner's own programs, and his players and the training GUI raise themselves to 1000 when they start.
+Until then every job had 100: the `CPUWeight=10` that docs/reward-play.md named was never in the code.
+
+## 2026-12-26 — The 100% route played from power on, and three of its rules (the lead's; `~/zelda/research/next-version/relay/whole.md`)
+
+2.0.6.1's repaired network played `hundred` as a relay from power on to Zelda (each leg from real arrivals; ox1e, ox7b, ox6d with the planner, ox52 with
+evenly drawn choices): 597 of 1,000 finish the last leg, Ganon in all of them. 303 of its steps pass at 98% or better or share any%'s teacher; 37 need their
+own training, mostly any%'s habits (ox1e W, 2x4e N) and Dungeon 8's 8x1e. Its arrivals are 100%'s start table.
+1. **ox0f passed without its rupees ends the game** by name, as an item left out does (before, he went in and out of the candle shop until he was stuck).
+2. **The whistle's target is the nearest place where the recorder can be played**, on `hundred` only (ox52 from N: 0 of 1,000 before, 60 of 60 after).
+3. **Pay by damage only from the rod on** (`swing_damage_with_rod`, `hundred` only). Trial T6, goriya with the wooden sword on any%: more hits in both seeds
+   (+0.48, +0.28 a round of its 18 doors), wins and time without a common sign. So any% keeps the settled pay; with the rod in hand he chooses between weapons
+   and the pay has something to say. A trial of four short trainings at Dungeon 7's Goriya doors settles it before 100%'s teachers train.
+
+## 2026-12-26 — The planner's choices are not learned: 9x10's teaching trial failed (`~/zelda/reverse-c-trial.md`)
+
+300 visits of 9x10, a planner's choices as labels (it plays the room in 18.2 s with 0.18 hits), four twins of a student on two seeds each, judged on 32
+unused arrivals. The taught student was **1.66 ± 0.35 s slower** than the plain one and hit more (1.68 against 1.39). In the fight it matched the planner in
+4% of the unseen decisions where he left the student's move; with the room clear in 75%: it took over the push from the east (74% of visits, 3% before), not
+the fighting. So: no planner's labels in 2.1.0.0's data, and none recorded for 3x4d and 4x13. The push from the east is taught in Wizzrobe's own training
+(its starts and objective, already in the tasks). Touches of the Bubbles fell only with labels that refuse a touch (0.34 ± 0.13 a visit), which is the hit
+aid's way; its trial goes on. Not known: whether near-equal moves, hidden memory or too few visits are the cause.

@@ -218,7 +218,8 @@ of the 29:58 record: "He should screen wrap to the W wall, walk north until his 
 walk half a tile higher, but doesn't) then go E"): ow-tektite's `clips: {wrap_ways: true}` offers CLIP W on the W edge's
 rows and makes it the objective's way (game.yaml `wrap_way`), and the exit is judged by the row he comes out on, Y `$5D`,
 0x1f's row. From 2.0.1.0 to 2.0.6.0 that row's `span` had vetoed the wrap. 1,000 whole games of 2.0.6.0 with it against
-the same seeds without: 879 won against 883, 3.35 s sooner at Dungeon 5's door. The wrap exits of 0x75, 0x0c, 0x51 and 0x60, and
+the same seeds without: 879 won against 883, 3.35 s sooner at Dungeon 5's door. **0x31 from N to E** (step 194) is wrapped the same way from 2.1.0.0 on (ow-ghini's
+`clips`): S along the W side to Y `$75`, CLIP W, out E. The wrap exits of 0x75, 0x0c, 0x51 and 0x60, and
 both dock clips, are the only ways through those rooms on this route (no `stretch:`, clips only, the owner's Nov 18
 rule): a run with the run-time switch off has no way past them. The shared blocks keep their stretches
 (`d4-island`, `arrow-20`, `arrow-20n`; `ring-07` is d2first's alone since 2.0.3.0).
@@ -525,6 +526,26 @@ Also skipped in round 36: 2:0x1e (104), Dodongo 2:0x0e (105), 5:0x66 from W (137
 Gohma 6:0x1c (213). The explorer needed 8 attempts at 5:0x65 from E (chains 0, 2) and 2:0x3e (chain 1).
 
 ## The states as built
+
+**2.1.0.0, Dec 26 (SecondTiming): the whole route in one walk from power on, on the console's second timing.** 269 doors
+(275 steps, both ways of every stretch) from commit `6393290a`, `LINK` with 16610 idle frames, with no segment
+start, no state set up and no network's game in it: the first walk that is one game from power on to Zelda's room.
+Installed whole; both audits clean (`entry_states audit`, `start_audit`: 270 seed states, 0 fail). What the explorer
+did not play by itself:
+
+| Where (step) | How |
+|---|---|
+| 4:0x32 (38), 5:0x05 (128), 5:0x66 (135), 7:0x49 (161), 7:0x1b (170), 7:0x1c (171) | the fight ended by the game's own deaths (the sparkle), then crossed by the explorer. The old walk had 3:0x59 and not 4:0x32 |
+| 9:0x61 from the cave (262) | the explorer with Link's hearts filled |
+| 0x21 out of the cave (193) | a script: he leaves S at X 32 to 48, where real games do (all of 120 arrivals of 2.0.6.1 enter 0x31 at X 40). The explorer had left at X 144, from where the wrap is no shortcut |
+| 0x31 N to E (194) | a script: down the W side, CLIP W, E: the wrap the owner said yes to on Dec 26. Left to itself the explorer walks across |
+| 9:0x61's block clip (251) | `r44_clip61.py`'s way, made from this walk's machine, unhurt |
+| Ganon (273) | a scripted fighter with the sword and the silver arrow, unhurt from the one heart the walk had left |
+
+0x1e (111) the explorer crossed by the wrap of itself. Link carries fewer bombs than in the walk before from Dodongo
+(2:0x0e) on, 3 instead of 7, and none into Dungeon 9's last part; keys as before. A reset draws hearts and bombs from the
+arrivals anyway. The tools: `~/zelda/research/second-timing/` (`window.sh`, one resumable window of a walk; the scripts'
+makers; the walk itself with its carried machines, `walk-d3first/`).
 
 **2.0.5.0, Dec 13-14 (NoPickup; the owner: 1:0x44 crossed, the boomerang never taken, "restart everything that
 from 1x45 and beyond")**: every door from 1:0x45 (step 76) to Zelda's room 9_32s (274), 195 doors, walked again in

@@ -2,7 +2,7 @@
 S -> the top of the screen, E along the HUD through 0x6c into 0x6d, and back onto the playfield.  Frame by frame from
 d3first's route states, monsters emptied while staging.  A queue job:
 
-    triforce job run --express -- .venv/bin/python scripts/experiments/vwrap_probe.py [grids|...]
+    triforce job run --priority 1 -- .venv/bin/python scripts/experiments/vwrap_probe.py [grids|...]
 """
 
 import argparse

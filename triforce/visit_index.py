@@ -16,7 +16,7 @@ beside it). Any version's set: the route is the checking-out code's (``_native.r
 by the set's own code (``--route-steps``: the JSON list ``_native.route_steps(route)`` gives there), checked
 against every visit's record (room and specialist at its step) before anything is judged.
 
-**Built** (``build``, one express job per part of the games): every replay is played once on the emulator alone
+**Built** (``build``, one short job per part of the games): every replay is played once on the emulator alone
 (``_native.ReplayPlayer``), its visits judged frame by frame while it plays (``VisitJudge``), each visit dropped at
 its first failure (fail early) while the game plays on to its next visit. What a visit's record already says
 fails it (``record_failures``) is never played for. ``merge`` joins the parts into:
@@ -45,8 +45,10 @@ and Link's own bombs against cheat-granted ones (d3first grants none).
 the coverage report.
 
 **Strata** (Dec 22; 2.0.6.0's stage 1: ``~/zelda/research/heart-drops/README.md``, ``waiting/README.md``). A step's
-visits are of up to four kinds (``stratum``, from the visit's record): the route's objective was to fight in the room
-or to cross it, and a heart or a fairy lay in reach while Link was hurt, or none did.  A fight is slower than a
+visits are of up to eight kinds (``stratum``, from the visit's record): the route's objective was to fight in the room
+or to cross it; a heart or a fairy lay in reach while Link was hurt, or none did; and (Dec 26) a pack of bombs fell that
+his bag had room for, or none did (2.0.6.1 takes a pack in 14% of its crossings of 7x29 and in 32% of 3x5b's, and the
+fastest tenth of either held none: the pickups its bomb-drop rule was made for).  A fight is slower than a
 crossing and a detour for a heart slower than none, so the fastest tenth of a step's visits held no fight where most
 arrivals cross (Patra's 9x16 W: 4,725 fight rows in the demonstrations from 2.0.4.0's games, none from 2.0.5.0's) and
 no hurt pickup (7x1c W, 5x24 E, 1x35 S).  Each stratum is therefore sampled as a room of its own, the fastest of its
@@ -57,7 +59,7 @@ taken whole and gives the rest back to the step's others in proportion, so a ste
 report mark it ``short``: there the games themselves must supply more.  An index built before the strata (its rows
 and summary without them) gets them from the set's records when it is read (``record_strata``: no replay is played).
 
-**Demonstrations from the sample** (``demos``, one express job per part of its games; 2.0.5.0, the owner, Dec 14):
+**Demonstrations from the sample** (``demos``, one short job per part of its games; 2.0.5.0, the owner, Dec 14):
 each game's replay is played once, and each of its sampled visits is played again through **today's** env and task
 (``demo_env``: the visit's family task on the route, its observation, mask and executor, the split swing as it has
 it; the entry state loaded exactly, nothing drawn) with the old network's recorded actions (DECISIONS, named by the
@@ -160,7 +162,8 @@ STATES_SUFFIX = '.visit-states'
 PARTS_SUFFIX = '.visits.parts'
 EXAMPLES = 3
 PERCENTILES = (10, 20, 50, 75, 90)
-FIGHT, CROSS, DROP = 'fight', 'cross', '+drop'          # a stratum's name: fight or cross, then +drop or nothing
+FIGHT, CROSS, DROP, PACK = 'fight', 'cross', '+drop', '+bombs'     # a stratum's name: fight or cross, then what fell
+BAG = 8                     # a bag short of this has room for a dropped pack (the bag both routes start with)
 
 
 class IndexError_(Exception):
@@ -194,6 +197,9 @@ class SetFiles:
     def _replays(self) -> Path:
         args = (self.meta.get('manifest') or {}).get('arguments') or {}
         given, output = args.get('replays'), args.get('output')
+        stored = self.dir.parent / self.stem
+        if self.dir.name == 'chains' and stored.is_dir():       # a landed version's set in the store: 1000/chains/<stem>.jsonl
+            return stored                                       # beside 1000/<stem>/; the folder it was played into may go
         if given:
             path = Path(given)
             if not path.is_absolute() and output and str(self.records).endswith(output):
@@ -201,8 +207,6 @@ class SetFiles:
             if path.is_dir():
                 return path
         beside = [self.dir / 'replays' / self.stem, self.dir / self.stem]
-        if self.dir.name == 'chains':       # a landed version's sets in the store: 1000/chains/<stem>.jsonl, 1000/<stem>/
-            beside.append(self.dir.parent / self.stem)
         for fallback in beside:
             if fallback.is_dir():
                 return fallback
@@ -315,13 +319,16 @@ def record_failures(visit: dict, step: dict, boomerangs: int) -> list:
 def stratum(visit: dict) -> str:
     """The stratum of a visit, from its record: ``fight`` when the route's objective was to fight in the room at any
     of its decisions (``goal_fought``, zelda::goals: the room's monsters, or its bombs below the route's floor), else
-    ``cross``; ``+drop`` when a heart or a fairy lay where Link could walk to it while he was hurt (``hurt_drop``).
+    ``cross``; ``+drop`` when a heart or a fairy lay where Link could walk to it while he was hurt (``hurt_drop``);
+    ``+bombs`` when a dropped pack was taken, or lay or ran out while he left with room in the bag.
     The situation, not what Link did in it, and the same for every visit whatever its outcome: the strata's shares are
     the arrivals'."""
     if visit.get('goal_fought') is None or visit.get('drops') is None:
         raise IndexError_(f"a visit of step {visit.get('step')} has no goal_fought or no drops in its record (a set "
                           f"from before they were recorded): its stratum is unknown")
-    return (FIGHT if visit['goal_fought'] else CROSS) + (DROP if hurt_drop(visit) else '')
+    untaken = visit['bomb_drop_left'] + visit['bomb_drop_expired'] > 0 and visit['bombs_out'] < BAG
+    return ((FIGHT if visit['goal_fought'] else CROSS) + (DROP if hurt_drop(visit) else '')
+            + (PACK if visit['bomb_drop_taken'] or untaken else ''))
 
 
 def hurt_drop(visit: dict) -> bool:
@@ -1273,15 +1280,16 @@ def demos_file(door: str) -> str:
 _DEMO_ENVS: dict = {}
 
 
-def demo_env(family: str, route: str):
+def demo_env(family: str, route: str, timing: str):
     """The family's task on ``route`` as training plays it (``specialists/<route>/<family>.yaml``: its observation,
     mask and executor, the split swing as the task has it), but every reset loads its state exactly
     (``exact_starts``: no RNG, spawn, entry-rule or fresh-room draw) and draws no RAM (``ram_randomization`` off):
-    the machine the replay recorded, as it recorded it. One a process, reused."""
-    key = (family, route)
+    the machine the replay recorded, as it recorded it, on a console of its ``timing``: on the other a game's recorded
+    actions part from it at a sample fetch. One a process, reused."""
+    key = (family, route, timing)
     if key not in _DEMO_ENVS:
         _DEMO_ENVS[key] = _native.Env(demo_task(family, route).replace(ram_randomization={}), explicit_starts=True,
-                                      exact_starts=True)
+                                      exact_starts=True, timing=timing)
     return _DEMO_ENVS[key]
 
 
@@ -1360,10 +1368,10 @@ def visit_start(row: dict, route: str, first: int, game: GamePlayer, links: Path
     return link
 
 
-def reset_visit(row: dict, route: str, link: Path, clips_allowed: bool):
+def reset_visit(row: dict, route: str, link: Path, clips_allowed: bool, timing: str):
     """The visit's family env (``demo_env``) reset from ``link`` (``visit_start``): (env, first observation). Raises
     ``Dropped`` (``error``) when the env refuses it."""
-    env = demo_env(row['specialist'], route)
+    env = demo_env(row['specialist'], route, timing)
     env.set_clips_allowed(clips_allowed)
     try:
         obs, _ = env.reset(seed=0, options={'start_state': str(link)})
@@ -1397,7 +1405,8 @@ def play_recorded(row: dict, route: str, replay: dict, game: GamePlayer, links: 
         raise Dropped('record', f"{hi - lo} decisions in frames {row['frame_in']}-{row['frame_out']}, the record "
                                 f"{row['decisions']}")
     link = visit_start(row, route, int(frames[lo]), game, links, replay['set_dir'])
-    env, obs = reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
+    env, obs = reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)),
+                           replay['timing'])
     start = int(frames[lo])
     observations, actions = [], []
     info, ended = {}, False
@@ -1453,12 +1462,13 @@ def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: 
 
 def game_replay(set_dir, replay: str) -> tuple[dict, GamePlayer]:
     """A game's replay (``replay``: its path under the set's folder ``set_dir``) as ``play_recorded`` reads it (its
-    decisions' frames and actions, its action table, its visits' records) and its ``GamePlayer``."""
+    decisions' frames and actions, its action table, its visits' records, the console's timing it was recorded in) and
+    its ``GamePlayer``."""
     data = (Path(set_dir) / replay).read_bytes()
     parsed = _native.Replay(data)
     decisions = parsed.decisions()
     return ({'set_dir': Path(set_dir), 'frames': np.asarray(decisions['frame']), 'actions': decisions['action'],
-             'table': parsed.meta['actions'],
+             'table': parsed.meta['actions'], 'timing': parsed.meta.get('timing', 'V1'),
              'visits': [e['record'] for e in parsed.events() if e['type'] == 'visit']}, GamePlayer(data))
 
 

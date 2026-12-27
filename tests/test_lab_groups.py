@@ -170,9 +170,9 @@ def test_7x1b_is_a_room_teacher_and_goriya_trains_without_it(monkeypatch):
     assert not any(slot.startswith('patra') for slot in store.group_slots('others'))
 
 
-# 2.0.6.0's stage-1 harvest (`--data harvested=261219-gen7h`), in the machine's store: the session's store links only
+# 2.1.0.0's stage-1 harvest (`--data harvested=261226-gen8h2`), in the machine's store: the session's store links only
 # the current and pinned snapshots.
-GENERATION_HARVEST = Path.home() / 'triforce-shared' / 'data' / 'harvested' / '261219-gen7h'
+GENERATION_HARVEST = Path.home() / 'triforce-shared' / 'data' / 'harvested' / '261226-gen8h2'
 
 
 @pytest.mark.skipif(not (GENERATION_HARVEST / 'darknut').is_dir(), reason=f'no {GENERATION_HARVEST}')
@@ -222,7 +222,8 @@ def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path
     tracked every walked door, so the declaration kept is ow-boulder@d3first's (its bare task's 0x17-0x19 from E).
     2.0.5.1: ow-zora@d3first draws its dock starts (`scripts/dock_starts.py`, built from the previous model's
     harvest); until the trajectories this checkout pins hold them its load is refused by name (`inputs.dock_gaps`,
-    tests/test_inputs.py), and it loads as the others without the curriculum's check; no other member waits so."""
+    tests/test_inputs.py), and it loads as the others without the curriculum's check; so do 2.1.0.0's ow-ghini and wizzrobe
+    for theirs (`scripts/taught_ways.py`)."""
     # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this checkout's
     # snapshot: tests/test_starts.py pins its share and draw, tests/test_inputs.py its checks.
     monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
@@ -245,7 +246,7 @@ def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path
             if mine['enabled']:
                 assert {k: v for k, v in mine.items() if k != 'trajectories'} == {
                     k: v for k, v in theirs.items() if k != 'trajectories'}, key
-    assert awaited <= {'ow-zora@d3first'}, awaited
+    assert awaited <= {'ow-ghini@d3first', 'ow-zora@d3first', 'wizzrobe@d3first'}, awaited
     boulder, = parse_families(['ow-boulder@d3first'], 1, state_route='d3first', states_dir=REPO_STATES_DIR,
                               tracks_dir=tmp_path)
     assert '0_17e_[0-9]' in boulder.config.to_dict()['curriculum']['untracked']
@@ -399,3 +400,22 @@ def test_the_generations_hitnet_builds_at_768_and_runs_a_forward_pass():
                  else torch.rand(2, *spec['shape'])) for key, spec in native_spec().items() if key != 'action_mask'}
     heads, _ = network.heads(obs)
     assert heads.kind.shape == (2, 11) and heads.value.shape == (2,) and heads.aux['hit'].shape == (2, 352)
+
+
+def test_the_hundred_routes_teachers_hold_every_step_the_relay_lost():
+    """`groups.hundred.yaml`: `--group` finds a route's own teachers by their name's start, and they hold every step that
+    fewer than 98% of the relay's games passed (Dec 26) but five, where Link came in with too few hearts to judge the play
+    (5x24, 8x0f, 8x4c, 8x3c) or a rule was at fault (0x52)."""
+    lost = {52: 'ow', 79: 'ow', 90: 'rope', 91: 'goriya', 108: 'ow', 114: 'ow', 125: 'ow', 162: 'ow', 194: 'ow', 213: 'wizzrobe',
+            215: 'wizzrobe', 221: 'wizzrobe', 237: 'ow', 240: 'ow', 241: 'ow', 242: 'ow', 247: 'darknut', 251: 'darknut',
+            253: 'darknut', 255: 'gohma', 256: 'darknut', 259: 'gohma', 261: 'darknut', 262: 'darknut', 271: 'ow', 275: 'ow',
+            321: 'patra', 323: 'patra', 324: 'wizzrobe', 325: 'wizzrobe', 327: 'wizzrobe', 334: 'wizzrobe'}
+    names = {'ow': 'hundred-overworld', 'rope': 'hundred-rope', 'goriya': 'hundred-goriya-2x4f', 'gohma': 'hundred-gohma-8x1e',
+             'wizzrobe': 'hundred-wizzrobe', 'darknut': 'hundred-darknut', 'patra': 'hundred-patra'}
+    steps = _native.route_steps('hundred')
+    assert groups.get('goriya').route == 'd3first'
+    for index, name in lost.items():
+        group, step = groups.get(names[name]), steps[index]
+        room = f"{step['level']}x{step['room']:02x}"
+        assert group.route == 'hundred'
+        assert {f"{step['specialist']}@hundred", f"{step['specialist']}@hundred[{room}]"} & set(group.members), (index, name)

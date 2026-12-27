@@ -5,7 +5,7 @@
 //! NMI in every game mode and depends on nothing else, and its period is 32767 frames ([`rng::PERIOD`]), so every
 //! delay moves the game's random numbers and no memory needs to be written.  The idle sits on the file-select
 //! screen, before the name is entered, so one saved machine state per idle length serves every name:
-//! `triforce/states/power_on/idle_<frames>.state`, one every [`IDLE_STEP`] frames up to the longest run delay
+//! `triforce/states/power_on_v2/idle_<frames>.state`, one every [`IDLE_STEP`] frames up to the longest run delay
 //! ([`idle_state_name`], [`nearest_idle`]).  A run loads the nearest one at or below its delay and idles the rest
 //! (at most [`IDLE_STEP`] - 1 frames); without the files it idles every frame.  The screen waits any number of
 //! frames.
@@ -79,19 +79,19 @@ fn boot_error<T>(message: impl Into<String>) -> Result<T, ZeldaError> {
 }
 
 /// The state store name of the machine `frames` idle frames into the file-select screen
-/// (`power_on/idle_02000`).
+/// (`power_on_v2/idle_02000`).
 pub fn idle_state_name(frames: u32) -> String {
     format!("{}/idle_{frames:05}", idle_states_dir())
 }
 
-/// Where the idle states of this process's consoles lie in the state store. Each timing of the console walks its own:
-/// the clocks they stand at differ.
+/// Where the idle states of this process's consoles lie in the state store. Each timing of the console walks its own
+/// (`power_on` is `V1`'s): the clocks they stand at differ.
 pub fn idle_states_dir() -> &'static str {
     #[cfg(feature = "zcore")]
-    if zcore::Timing::default() == zcore::Timing::V2 {
-        return "power_on_v2";
+    if zcore::Timing::default() == zcore::Timing::V1 {
+        return "power_on";
     }
-    "power_on"
+    "power_on_v2"
 }
 
 /// The idle frames of the saved state a run with `delay` starts from (0: none, it starts at power on).

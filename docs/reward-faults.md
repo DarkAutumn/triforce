@@ -1,7 +1,7 @@
 # The reward's three faults and the price of range: what each switch changes
 
-Dec 25, for the generation after 2.0.6.0. Every key below is off (absent from a task's JSON at its default, so the pinned
-task hashes stand); a generation's task file names the ones it wants. The mechanics: architecture.md "The range prices and
+Dec 25, for the generation after 2.0.6.0. Every key below is off by default (absent from a task's JSON then); a
+generation's task file names the ones it wants. 2.1.0.0's (`specialists/d3first/_generation.yaml`) names them all. The mechanics: architecture.md "The range prices and
 three faults".
 
 | Key (`reward.`) | The fault | With the key |

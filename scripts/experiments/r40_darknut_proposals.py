@@ -14,7 +14,7 @@ replays, nothing played).
     on the frame it was laid: the bombs a minimum of 2 would leave unpaid, and how well the mask's count tells the
     bombs that hurt two or more.
 
-It reads many replays: a job of the machine's queue (``jobs.require_job``: ``triforce job run ... --express
+It reads many replays: a job of the machine's queue (``jobs.require_job``: ``triforce job run ... --priority 1
 --timeout 10m -- .venv/bin/python scripts/experiments/r40_darknut_proposals.py ...``).
 """
 

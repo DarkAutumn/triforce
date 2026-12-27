@@ -56,7 +56,7 @@ class Hand:
                 on_result(RunResult(ROUTE, seed, 'error', last))
                 continue
             result = game(self.piece, seed, last, bombs=self.bombs, **self.held)
-            for step in relay.course(result.to_dict(), self.piece)['steps']:
+            for step in relay.course(result.to_dict(), self.piece, STEPS)['steps']:
                 folder = self.keep / str(step)
                 folder.mkdir(parents=True, exist_ok=True)
                 # One bomb lent by the room, 41 rupees.
@@ -91,6 +91,19 @@ def test_a_leg_ends_where_a_dungeon_does():
     assert len(found) == 9 and found[0][0] == 0 and found[-1][1] is None
     assert [STEPS[end - 1]['exit'] for _, end in found[:-1]] == ['triforce'] * 8
     assert all(a[1] == b[0] for a, b in zip(found, found[1:]))
+
+
+def test_a_relay_goes_on_and_is_harvested_on_its_own_timing_alone(folder, tmp_path):
+    here = relay._native.ZCORE_TIMING
+    assert folder.state['timing'] == here
+    folder.check_timing()
+    other = 'V2' if here == 'V1' else 'V1'
+    folder.state['timing'] = other
+    folder.save()
+    with pytest.raises(relay.RelayError, match=f'timing {other}, this process plays {here}'):
+        folder.go(1.0, 1)
+    with pytest.raises(relay.RelayError, match=f'timing {other}, this process plays {here}'):
+        folder.harvest(tmp_path / 'out')
 
 
 def test_every_finisher_is_a_parent_equally_often(folder):
@@ -146,9 +159,9 @@ def test_a_room_that_starves_the_leg_is_the_planners_at_once(folder):
     assert len(set(folder.parents(piece).values())) == 50
 
 
-def stop_leg_two(folder, planner=0.0) -> dict:
-    """Step ``STOPPED`` of leg 2 stops its games; ``planner`` of the planner's tries get through. Returns the planner's
-    piece."""
+def stop_leg_two(folder, planner=0.0, loose=0.0) -> dict:
+    """Step ``STOPPED`` of leg 2 stops its games; ``planner`` of the planner's tries get through, and where it is
+    stopped ``loose`` of those with the choices drawn evenly. Returns the planner's piece."""
     played(folder, first(0.5), hearts=2.5, bombs=2)
     # 70 of the leg's games get to the door, one of them through it, and it dies behind it: under two in a hundred.
     played(folder, lambda n, seed: STOPPED + 1 if n < 1 else STOPPED if n < 70 else SECOND + 1, bombs=2, hearts=1.5)
@@ -157,6 +170,10 @@ def stop_leg_two(folder, planner=0.0) -> dict:
     assert (room['after'], room['at'], room['name']) == ('leg2', STOPPED, f'leg2-planner-{STOPPED}')
     reached = [seed for n, seed in enumerate(folder.seeds(folder.piece('leg2'))) if n < 70]
     assert set(folder.parents(room).values()) == set(reached)
+    if not planner:
+        last = played(folder, first(loose, STOPPED))
+        assert (last['kind'], last['from'], last['to']) == ('loose', STOPPED, STOPPED + 1)
+        assert (last['after'], last['at']) == ('leg2', STOPPED)
     return room
 
 
@@ -169,6 +186,26 @@ def test_a_stopped_door_the_planner_opens(folder):
     row = next(row for row in folder.doors() if row['step'] == STOPPED)
     assert (row['tries'], row['passed'], row['died']) == (70, 1, 69)            # the planner's tries stand apart
     assert row['planner'] == {'tries': 100, 'passed': 20, 'died': 80}
+
+
+def test_a_door_the_planner_seldom_opens_is_played_until_it_has_the_parents(folder):
+    """0:0x1e N to E (Dec 26): 40 of the planner's 1,000 games got through, and the walk's state was taken instead."""
+    stop_leg_two(folder, planner=0.04)
+    again = folder.next_piece()
+    assert again['kind'] == 'planner' and again['runs'] == 200 and len(folder.missing(again)) == 100
+    played(folder, first(0.04, STOPPED))
+    onward = folder.next_piece()
+    assert (onward['walked'], onward['after']) == (None, again['name'])
+    assert len(set(folder.parents(onward).values())) == 8
+
+
+def test_a_door_the_planner_never_opens_is_tried_with_the_choices_drawn_evenly(folder):
+    """0:0x52 from N (Dec 26): one step S and the recorder, and all 2,000 games went back N."""
+    stop_leg_two(folder, loose=0.3)
+    onward = folder.next_piece()
+    assert (onward['walked'], onward['behind'], onward['after']) == (None, None, f'leg2-loose-{STOPPED}')
+    row = next(row for row in folder.doors() if row['step'] == STOPPED)
+    assert (row['tries'], row['planner']['passed'], row['loose']) == (70, 0, {'tries': 100, 'passed': 30, 'died': 70})
 
 
 def test_behind_a_door_nothing_opens_the_walk_goes_on_with_real_bags(folder, tmp_path):
@@ -266,11 +303,68 @@ def test_a_game_that_left_the_route_is_told_from_one_that_stayed(folder):
     """A wrong way out of a room is that room's, wherever off the route the game ended and however."""
     piece = folder.next_piece()
     run = game(piece, 0, 5).to_dict()
-    assert relay.course(run, piece)['end'] == 'died'
+    assert relay.course(run, piece, STEPS)['end'] == 'died'
     run['rooms'][-1]['outcome'] = 'exit-wrong'
     run['rooms'].append({**run['rooms'][-1], 'step': None, 'room': '0x01', 'outcome': 'death'})
-    did = relay.course(run, piece)
+    did = relay.course(run, piece, STEPS)
     assert did['end'] == 'strayed' and max(did['steps']) == 5
+
+
+def test_a_game_that_leaves_out_a_part_of_the_route_did_not_play_it(folder):
+    """The relay, Dec 26: 268 of 277 games left 0:0x1e by W instead of E, past 0x0f's hundred rupees, and were on the
+    route again four steps from the candle's shop, which they could not pay. The room they left by is the one that stops
+    them, not the shop."""
+    piece = folder.next_piece()
+    whole = game(piece, 0).to_dict()
+    run = {**whole, 'rooms': [dict(room) for room in whole['rooms'] if room['step'] not in (6, 7)]}
+    run['rooms'][5]['outcome'] = 'exit-wrong'
+    did = relay.course(run, piece, STEPS)
+    assert did['end'] == 'strayed' and max(did['steps']) == 5
+    assert did['ahead'] == {room['index'] for room in run['rooms'][6:]}
+    # Back where it left, it goes on as any other game.
+    back = {**whole, 'rooms': [dict(room) for room in (*whole['rooms'][:6], whole['rooms'][9], *whole['rooms'][5:])]}
+    back['rooms'][5]['outcome'] = back['rooms'][6]['outcome'] = 'exit-wrong'
+    for index, room in enumerate(back['rooms']):
+        room['index'] = index
+    did = relay.course(back, piece, STEPS)
+    assert did['end'] == 'won' and did['ahead'] == {6} and did['steps'].keys() == set(range(piece['to'] + 1))
+    # No finisher, no arrival in what it left out or after.
+    write_jsonl(folder.games_file(piece), [RunResult.from_dict(run)])
+    folder.save()
+    assert folder.finishers(piece) == [] and folder.tries(piece)[5] == {'tries': 1, 'strayed': 1}
+    placed, mapping = folder.placed()
+    assert max(row['step'] for row in placed) == 5 and mapping['left_out'][relay.AHEAD] > 0
+
+
+def test_a_stretchs_other_way_is_no_part_left_out():
+    clips, plain = ([step['index'] for step in STEPS if step['way'] == way] for way in ('clips', 'plain'))
+    assert not relay.leaves_out(STEPS, clips[1], plain[3] + 1)          # the clip way, past the plain way's steps
+    assert not relay.leaves_out(STEPS, clips[0] - 1, plain[0])          # the plain way, past the clip way's
+    assert relay.leaves_out(STEPS, clips[0], plain[3] + 1) and relay.leaves_out(STEPS, clips[0] - 1, plain[3] + 1)
+    assert relay.leaves_out(STEPS, 3, 5) and not relay.leaves_out(STEPS, 3, 4)
+
+
+def test_a_game_the_engine_ends_for_what_it_left_behind_strayed(folder):
+    """"went past (0, 0x0f) without the rupees" is booked on the room he left the wrong way: 0:0x1e's, on the route."""
+    piece = folder.next_piece()
+    run = game(piece, 0, 5).to_dict()
+    run['reason'], run['rooms'][-1]['outcome'] = 'went past (0, 0x0f) without the rupees', 'missed'
+    did = relay.course(run, piece, STEPS)
+    assert did['end'] == 'strayed' and max(did['steps']) == 5
+
+
+def test_a_game_that_walks_off_the_map_strayed(folder):
+    """The engine ends it as an error (0:0x4e, E of the food's shop, has no family); it is the room's own miss."""
+    piece = folder.next_piece()
+
+    class OffTheMap(Hand):
+        def run_many(self, route, seeds, on_result):
+            for seed in seeds:
+                result = game(piece, seed, 5)
+                result.result, result.reason = 'error', f'Room (level 0, room 0x4e) {relay.NO_NETWORK} in game.yaml'
+                on_result(result)
+    folder.play(OffTheMap(piece, None), piece, folder.missing(piece))
+    assert folder.runs(piece, errors=True) == {} and folder.tries(piece)[5] == {'tries': 100, 'strayed': 100}
 
 
 def test_batches_fit_the_time_left(folder):

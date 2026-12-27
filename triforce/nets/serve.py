@@ -1,10 +1,12 @@
 """Serving torch networks to the pool's workers (docs/lab.md "How an experimental network acts").
 
-A ``Server`` owns one ``_native.ExternalQueue`` and a thread that loops: take every pending observation
-(``ExternalQueue.take``), run each network on its rows (``LabNet.heads``; any module with that method, ``ZeldaPolicy``
-too), answer the logits, the values and the hit head's logits per joint action (``aux['hit']``; NaN for a network
-without one: the replay's DECISIONS record the danger of those that have one). The workers pick the actions in Rust
-from those logits, by the act mode, with the keyed noise (``policy::logits``). ``Server.policy(network)`` is the
+A ``Server`` owns one ``_native.ExternalQueue`` and a thread that loops: take the rows waiting for one network
+(``ExternalQueue.take``: packed observations, straight into page-locked memory), copy them to the device, run the
+network on them (``LabNet.heads``; any module with that method, ``ZeldaPolicy`` too) and answer the logits, the values
+and the hit head's logits per joint action (``aux['hit']``; NaN for a network without one: the replay's DECISIONS
+record the danger of those that have one). On the GPU up to ``IN_FLIGHT`` batches are under way at once: while the card
+computes one the thread takes and launches the next, and it sleeps while the card works. The workers pick the actions
+in Rust from the logits, by the act mode, with the keyed noise (``policy::logits``). ``Server.policy(network)`` is the
 network as a policy for ``EnvPool.play`` / ``EnvPool.rollout`` (beside Rust ``_native.Policy`` objects in the same
 call).
 
@@ -26,6 +28,7 @@ import os
 import threading
 import time
 import weakref
+from collections import deque
 from typing import Optional
 
 import numpy as np
@@ -35,12 +38,17 @@ from .. import _native
 from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
 from ..model import WAND_KEY
 
-DEFAULT_GATHER = 0.005      # at most this many seconds a batch waits for the other active envs' rows (eager forwards)
-GRAPH_GATHER = 0.001        # ... with CUDA graphs (a forward is cheap: answering sooner beats a fuller batch)
-ACTIVE_SECONDS = 1.0        # an env that asked this recently is waited for (``Server._loop``)
-IDLE_SECONDS = 3600.0       # with no env active the thread blocks this long for a request (``close`` wakes it)
+POLL_SECONDS = 0.1          # the thread looks up this often while requests keep coming (a freed network, ``_collect``)
+ACTIVE_SECONDS = 1.0        # ... for this long after the last batch
+IDLE_SECONDS = 3600.0       # after that it blocks this long for a request (``close`` wakes it)
 CPU_THREADS = 4             # torch threads when serving on the CPU
-GRAPH_BUCKETS = (1, 2, 4, 8, 16, 32, 64)    # batch sizes a CUDA graph is captured for; larger batches run eagerly
+# Batch sizes a CUDA graph is captured for; the last is the largest batch, so that one method computes every row: with
+# PyTorch's default (``torch.backends.cudnn.allow_tf32``) cuDNN takes TF32 for the tile grid's convolutions at each size
+# to 64 (error 1e-3), and full precision for one of them at 128. A logit then moves by up to 2e-3 with the size of its
+# batch, where the sizes to 64 agree within 1e-5: 36 of 500 whole games took another turn (docs/performance.md "One
+# process").
+GRAPH_BUCKETS = (1, 2, 4, 8, 16, 32, 64)
+IN_FLIGHT = 2               # batches under way at once on the GPU
 GRAPH_CHECKS = 3            # a new graph's first replays are compared with the eager forward on the same rows
 GRAPH_TOLERANCE = 1e-4      # ... and must agree within this (a graph replays the captured kernels; 0 measured)
 JOINT = NUM_KINDS * NUM_DIRECTIONS * NUM_DURATIONS     # hit logits per row (``kind * 32 + direction * 4 + duration``)
@@ -102,81 +110,62 @@ def serve_graphs() -> bool:
 
 def serve_mode() -> dict:
     """How this process serves its networks, for a run's manifest (``training.serve``): ``graphs`` (CUDA graphs
-    replayed) or ``eager``, the batch window in seconds, the device, the precision, whether a graph's batch is one
-    staged copy (``staged``) and whether the answers carry the hit logits (``hits``; a learner's with graphs don't)."""
+    replayed) or ``eager``, the device, the precision and whether the answers carry the hit logits (``hits``; a
+    learner's with graphs don't)."""
     device = serve_device()
     graphs = serve_graphs() and device.type == 'cuda'
-    default = GRAPH_GATHER if graphs else DEFAULT_GATHER
     capture_all = graphs and _LEARNER['on']
     return {'forward': 'graphs' if graphs else 'eager', 'device': device.type,
-            'gather': float(os.environ.get('TRIFORCE_SERVE_GATHER', default)),
             'half': serve_half() and device.type == 'cuda',
-            'staged': graphs and flag('TRIFORCE_SERVE_STAGING', True),
             'hits': not capture_all or flag('TRIFORCE_SERVE_HITS', False)}
 
 
-def _bucket(rows: int) -> Optional[int]:
-    return next((b for b in GRAPH_BUCKETS if b >= rows), None)
+def _bucket(rows: int) -> int:
+    return next(b for b in GRAPH_BUCKETS if b >= rows)
 
 
 class _Graph:
-    """One network's forward at one batch size, captured as a CUDA graph: static inputs filled in place, one
-    replay, the logits, value (and with ``hits`` the hit logits) side by side in a static output. A replay launches
-    the captured kernels in one call, so it costs about a millisecond where the eager forward's Python and launches
-    cost 4-5 (docs/lab.md "Acting speed").  ``staged``: the observation arrays are one pinned host buffer and one
-    device buffer (each array a view at its own aligned offset), so a batch is one host-to-device copy instead of one
-    per array (round40.md "Where a teacher's time goes")."""
+    """One network's forward at one batch size, captured as a CUDA graph: it reads the server's rows on the device in
+    place (``inputs``: ``Server._views`` of the batch size) and leaves the logits, value (and with ``hits`` the hit
+    logits) side by side in ``output``. A replay launches the captured kernels in one call, so it costs a fraction of a
+    millisecond where the eager forward's Python and launches cost 4-5 (docs/lab.md "Acting speed")."""
 
-    ALIGN = 64
-
-    def __init__(self, network, obs: dict, half: bool, device, hits: bool = True, staged: bool = False):
-        """``obs``: the rows to capture with, numpy arrays of the bucket's size."""
-        self.network, self.half, self.hits, self.staged = network, half, hits, staged
-        if staged:
-            offsets, total = {}, 0
-            for key, value in obs.items():
-                offsets[key] = total
-                total += -(-value.nbytes // self.ALIGN) * self.ALIGN
-            self.host = torch.empty(total, dtype=torch.uint8, pin_memory=True)
-            self.device_buffer = torch.empty(total, dtype=torch.uint8, device=device)
-            host = self.host.numpy()
-            self.host_views = {key: host[offsets[key]:offsets[key] + value.nbytes].view(value.dtype)
-                               .reshape(value.shape) for key, value in obs.items()}
-            self.inputs = {key: self.device_buffer[offsets[key]:offsets[key] + value.nbytes]
-                           .view(torch.from_numpy(value[:0]).dtype).view(value.shape) for key, value in obs.items()}
-            for key, value in obs.items():
-                self.host_views[key][...] = value
-            self.device_buffer.copy_(self.host)
-        else:
-            self.inputs = {key: torch.from_numpy(value).to(device) for key, value in obs.items()}
+    def __init__(self, network, inputs: dict, half: bool, hits: bool = True):
+        self.network, self.inputs, self.half, self.hits = network, inputs, half, hits
+        torch.cuda.synchronize()        # nothing of an earlier batch under way beside the capture
         stream = torch.cuda.Stream()
-        stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
             for _ in range(3):      # warm-up off the default stream (lazy initialisation, cuBLAS workspaces)
-                self._forward()
+                self.forward()
         torch.cuda.current_stream().wait_stream(stream)
         self.graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(self.graph):
-            self.output = self._forward()
+            self.output = self.forward()
         self.checks = GRAPH_CHECKS
 
-    def _forward(self) -> torch.Tensor:
+    def forward(self) -> torch.Tensor:
+        """The eager forward on the same rows."""
         with torch.autocast('cuda', dtype=torch.float16, enabled=self.half):
             heads, _ = self.network.heads(self.inputs)
         return _flat(heads, self.hits)
 
-    def run(self, obs: dict, rows) -> torch.Tensor:
-        """Replays on ``rows`` of the batch's arrays ``obs`` (``rows``: the bucket's size, padded)."""
-        if self.staged:
-            for key, value in obs.items():
-                np.take(value, rows, axis=0, out=self.host_views[key])
-            self.device_buffer.copy_(self.host, non_blocking=True)
-        else:
-            for key, value in obs.items():
-                self.inputs[key].copy_(torch.from_numpy(value[rows]).to(self.inputs[key].device, non_blocking=True),
-                                       non_blocking=True)
+    def run(self) -> torch.Tensor:
         self.graph.replay()
         return self.output
+
+
+class _Flight:
+    """One batch under way: its packed rows and its answers in host memory (page-locked for the GPU, whose copies then
+    run by themselves), and when the card is done with it."""
+
+    def __init__(self, row_bytes: int, answer: int, cuda: bool):
+        self.rows = torch.empty((GRAPH_BUCKETS[-1], row_bytes), dtype=torch.uint8, pin_memory=cuda)
+        self.answers = torch.empty((GRAPH_BUCKETS[-1], answer), dtype=torch.float32, pin_memory=cuda)
+        self.taking, self.answering = self.rows.numpy(), self.answers.numpy()
+        # Blocking: the waiting thread sleeps. By default CUDA spins, half of this thread's time until Dec 26, on a
+        # processor a game could use (docs/performance.md "One process").
+        self.done = torch.cuda.Event(blocking=True) if cuda else None
+        self.batch = None
 
 
 def _flat(heads, hits: bool = True) -> torch.Tensor:
@@ -204,16 +193,14 @@ def weights_hash(network: torch.nn.Module) -> int:
 class Server:
     """Serves networks to pools through one queue (the module docstring)."""
 
-    def __init__(self, device=None, gather: Optional[float] = None, threads: int = CPU_THREADS,
-                 half: Optional[bool] = None, graphs: Optional[bool] = None, wand: bool = False):
+    def __init__(self, device=None, threads: int = CPU_THREADS, half: Optional[bool] = None,
+                 graphs: Optional[bool] = None, wand: bool = False):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.device = torch.device(device) if device is not None else serve_device()
         self.half = (serve_half() if half is None else half) and self.device.type == 'cuda'
         # CUDA graphs (``_Graph``) for networks without recurrent state, per batch size bucket; a network whose
         # capture fails or whose replay disagrees with its eager forward is served eagerly from then on.
         self.graphs = (serve_graphs() if graphs is None else graphs) and self.device.type == 'cuda'
-        default = GRAPH_GATHER if self.graphs else DEFAULT_GATHER
-        self.gather = float(os.environ.get('TRIFORCE_SERVE_GATHER', default)) if gather is None else gather
         self._graphs: dict[tuple[int, int], _Graph] = {}
         self._eager: set[int] = set()
         # In a learner process with graphs (``learner_process``): each network's buckets are captured all at once at
@@ -224,11 +211,8 @@ class Server:
         # The lab trainer's server (``capture_all``) answers no hit logits: a training never reads them (a play's
         # records do, `Decided.danger`); ``$TRIFORCE_SERVE_HITS=1`` keeps them.
         self.hits = not self.capture_all or flag('TRIFORCE_SERVE_HITS', False)
-        # A batch's observation arrays go to the GPU as one copy (``_Graph`` ``staged``), in plays and trainings
-        # alike; ``$TRIFORCE_SERVE_STAGING=0``: one copy an array.
-        self.staged = self.graphs and flag('TRIFORCE_SERVE_STAGING', True)
         # A measurement (``$TRIFORCE_SERVE_ALTERNATE=1``, round40.md "Where a teacher's time goes"): a learner's
-        # rollouts alternate between the graphs (1 ms window) and the eager forward (5 ms), the first with graphs,
+        # rollouts alternate between the graphs and the eager forward, the first with graphs,
         # so both are timed under the same load; ``replaying`` says which the current rollout serves with.
         self.alternate = self.capture_all and os.environ.get('TRIFORCE_SERVE_ALTERNATE', '') not in ('', '0')
         self.replaying = self.graphs
@@ -238,8 +222,10 @@ class Server:
         if self.device.type == 'cpu':
             # torch's default (every core) contends with the pool's workers: measured 4 decisions/s on 10 envs.
             torch.set_num_threads(threads)
-        self._seen: dict[int, float] = {}       # slot -> when it last asked (the envs a batch waits for)
         self.queue = _native.ExternalQueue(wand)
+        self._active = 0.0                      # when the last batch came
+        self._free_flights: Optional[list[_Flight]] = None      # ``_flights``
+        self._device_rows: Optional[torch.Tensor] = None        # the batch being computed, packed (``_views``)
         self.models: dict[int, torch.nn.Module] = {}
         self._keys: dict = {}
         self._states: dict[tuple[int, int], tuple[int, torch.Tensor]] = {}
@@ -257,7 +243,7 @@ class Server:
         _SERVERS.add(self)
         self.batches = 0
         self.rows = 0
-        self.busy = 0.0                         # seconds spent answering (``answer``): the server thread's load
+        self.busy = 0.0                         # seconds with a batch under way: the server thread's load
         self.graph_bytes = 0                    # GPU memory the learner's captures took (``capture_all``)
         self._graph_bytes: dict[int, int] = {}  # ... per index (given back when the index is freed)
 
@@ -307,7 +293,6 @@ class Server:
             kept.load_state_dict(network.state_dict())
             if self.alternate:
                 self.replaying = not self.replaying
-                self.gather = GRAPH_GATHER if self.replaying else DEFAULT_GATHER
             return self.policy(kept, key)
         served = copy.deepcopy(network)
         if self.capture_all:
@@ -358,104 +343,106 @@ class Server:
         name_os_thread('net-server')
         self.native_id = threading.get_native_id()
         try:
+            under_way: deque[_Flight] = deque()
+            free = self._flights()
             while not self.queue.closed:
-                # Wait for every env that asked in the last second (they step their emulators at different times; a
-                # batch per straggler costs a forward each), at most ``gather`` seconds.  With none active the thread
-                # blocks until a request comes (Nov 23: an idle server woke ten times a second, per served network).
-                now = time.monotonic()
-                self._seen = {slot: t for slot, t in self._seen.items() if now - t < ACTIVE_SECONDS}
-                batch = self.queue.take(timeout=0.1 if self._seen else IDLE_SECONDS, gather=self.gather,
-                                        target=max(1, len(self._seen)))
-                if batch is None:
+                # Whatever waits goes along at once; with nothing waiting the oldest batch is seen to. A batch gathers
+                # its rows by itself, while the card works on the ones before it. With no env active the thread blocks
+                # until a request comes (Nov 23: an idle server woke ten times a second, per served network).
+                timeout = (0.0 if under_way else POLL_SECONDS if time.monotonic() - self._active < ACTIVE_SECONDS
+                           else IDLE_SECONDS)
+                batch = self.queue.take(free[-1].taking, timeout)
+                began = time.monotonic()
+                if batch is not None:
+                    self._active = began
+                    under_way.append(self.launch(batch, free.pop()))
+                elif not under_way:
                     if self._orphans:
                         self._collect()
                     continue
-                now = time.monotonic()
-                for slot in batch['slot']:
-                    self._seen[int(slot)] = now
-                self.answer(batch)
+                if batch is None or not free:
+                    free.append(self.land(under_way.popleft()))
+                self.busy += time.monotonic() - began
         except BaseException as error:  # pylint: disable=broad-exception-caught
             self.error = error
             self.queue.close(f"the network server failed: {type(error).__name__}: {error}")
             raise
 
-    @torch.no_grad()
-    def answer(self, batch: dict):
-        """Runs every network on its rows of ``batch`` (an ``ExternalQueue.take`` dict) and answers them."""
-        began = time.monotonic()
-        models = batch['model']
-        count, size = len(models), self.queue.logits_size
-        logits = np.empty((count, size), dtype=np.float32)
-        values = np.empty(count, dtype=np.float32)
-        hit = np.empty((count, JOINT), dtype=np.float32) if self.hits else None
-        for model in np.unique(models):
-            rows = np.nonzero(models == model)[0]
-            network = self.models[int(model)]
-            state = self._state_rows(network, int(model), batch, rows)
-            out = (self._graphed(int(model), network, batch, rows) if state is None and self.graphs and self.replaying
-                   else None)
-            new_state = None
-            if out is None:
-                obs = {key: torch.from_numpy(value[rows]).to(self.device, non_blocking=True)
-                       for key, value in batch['obs'].items()}
-                with torch.autocast('cuda', dtype=torch.float16, enabled=self.half):
-                    heads, new_state = network.heads(obs, state)
-                out = _flat(heads, self.hits).cpu().numpy()     # one copy back: the logits, value (and hit) together
-            logits[rows] = out[:, :size]
-            values[rows] = out[:, size]
-            if hit is not None:
-                hit[rows] = out[:, size + 1:]
-            if new_state is not None:
-                self._keep_states(int(model), batch, rows, new_state)
-        self.queue.answer(batch['slot'], logits, values, hit)
-        self.batches += 1
-        self.rows += count
-        self.busy += time.monotonic() - began
+    def _flights(self) -> list:
+        """The batches not under way, made at the first call: host memory for ``IN_FLIGHT`` batches, and one set of rows
+        on the device, whose graphs read them there (the card computes one batch after the other)."""
+        with self._lock:
+            if self._free_flights is None:
+                cuda = self.device.type == 'cuda'
+                width = self.queue.logits_size + 1 + (JOINT if self.hits else 0)
+                if cuda:
+                    self._device_rows = torch.zeros((GRAPH_BUCKETS[-1], self.queue.row_bytes), dtype=torch.uint8,
+                                                    device=self.device)
+                self._free_flights = [_Flight(self.queue.row_bytes, width, cuda)
+                                      for _ in range(IN_FLIGHT if cuda else 1)]
+            return self._free_flights
 
-    def _graphed(self, model: int, network, batch: dict, rows) -> Optional[np.ndarray]:
-        """``rows`` of ``batch`` through ``network``'s CUDA graph for their bucket (the rows padded by repeating the
-        last; rows are independent), as the logits and value of each row; None when it is served eagerly (a batch
-        above the largest bucket, a network marked eager).  A capture that fails, or one of a graph's first replays
-        that disagrees with the eager forward on the same rows, marks the network eager with a warning."""
-        bucket = _bucket(len(rows))
-        if bucket is None or model in self._eager:
+    def _views(self, rows: torch.Tensor, count: int) -> dict:
+        """The first ``count`` packed rows as the observation's arrays, in place."""
+        return {name: rows[:count, at:at + int(np.prod(shape)) * getattr(torch, dtype).itemsize]
+                .view(getattr(torch, dtype)).view(count, *shape) for name, shape, dtype, at in self.queue.packed}
+
+    @torch.no_grad()
+    def launch(self, batch, flight: _Flight) -> _Flight:
+        """Starts ``batch`` (an ``ExternalQueue.take`` into ``flight``) on the device; ``land`` answers it."""
+        count, model = len(batch), batch.model
+        network, rows = self.models[model], flight.rows
+        if self._device_rows is not None:
+            rows = self._device_rows
+            rows[:count].copy_(flight.rows[:count], non_blocking=True)
+        state = self._state_rows(network, batch)
+        out = self._graphed(model, network, count) if state is None and self.graphs and self.replaying else None
+        if out is None:
+            with torch.autocast('cuda', dtype=torch.float16, enabled=self.half):
+                heads, state = network.heads(self._views(rows, count), state)
+            out = _flat(heads, self.hits)
+            if state is not None:
+                self._keep_states(batch, state)
+        flight.answers[:count].copy_(out[:count], non_blocking=True)
+        if flight.done is not None:
+            flight.done.record()
+        flight.batch = batch
+        return flight
+
+    def land(self, flight: _Flight) -> _Flight:
+        """Waits for the card and answers ``flight``'s rows; it is free then."""
+        if flight.done is not None:
+            flight.done.synchronize()
+        batch, flight.batch = flight.batch, None
+        self.batches += 1
+        self.rows += len(batch)
+        self.queue.answer(batch, flight.answering)
+        return flight
+
+    def _graphed(self, model: int, network, count: int) -> Optional[torch.Tensor]:
+        """The first ``count`` rows on the device through ``network``'s CUDA graph for their bucket (the rows after
+        them, an earlier batch's, are computed too and not read; rows are independent); None when it is served eagerly
+        (a network marked eager).  A capture that fails, or one of a graph's first replays that disagrees with the
+        eager forward on the same rows, marks the network eager with a warning."""
+        if model in self._eager:
             return None
-        padded = np.concatenate([rows, np.repeat(rows[-1:], bucket - len(rows))])
-        arrays = batch['obs']
+        bucket = _bucket(count)
         graph = self._graphs.get((model, bucket))
         try:
-            if graph is None and self.capture_all:
-                # A learner process captures nothing beside its learner's GPU work: every bucket at the network's
-                # first batch (the rows repeated to each size), none later (a bucket missing then is served eagerly).
+            if graph is None:
                 if model in self._captured:
                     return None
-                self._captured.add(model)
-                reserved = torch.cuda.memory_reserved(self.device)
-                for size in GRAPH_BUCKETS:
-                    sized = np.resize(rows, size)
-                    self._graphs[(model, size)] = _Graph(network, {key: value[sized] for key, value in arrays.items()},
-                                                         self.half, self.device, self.hits, self.staged)
-                grown = torch.cuda.memory_reserved(self.device) - reserved
-                self.graph_bytes += grown
-                self._graph_bytes[model] = grown
-                print(f"triforce: served network {model}: {len(GRAPH_BUCKETS)} CUDA graphs captured (batches of "
-                      f"{', '.join(map(str, GRAPH_BUCKETS))} rows; never more), {grown / 2 ** 20:.0f} MB of GPU memory",
-                      flush=True)
-                graph = self._graphs[(model, bucket)]
-            if graph is None:
-                graph = self._graphs[(model, bucket)] = _Graph(
-                    network, {key: value[padded] for key, value in arrays.items()}, self.half, self.device, self.hits,
-                    self.staged)
-            out = graph.run(arrays, padded)
+                graph = self._capture(model, network, bucket)
+            out = graph.run()
             if self.audit is not None:
-                self._audit(network, batch, rows, out[:len(rows)])
+                self._audit(network, count, out[:count])
             if graph.checks:
                 graph.checks -= 1
-                with torch.autocast('cuda', dtype=torch.float16, enabled=self.half):
-                    eager = _flat(network.heads(graph.inputs)[0], self.hits)
-                if not torch.allclose(out, eager, atol=GRAPH_TOLERANCE, rtol=GRAPH_TOLERANCE, equal_nan=True):
-                    raise RuntimeError(f"graph and eager forward differ by {float((out - eager).abs().max()):.3g}")
-            return out[:len(rows)].cpu().numpy()
+                eager = graph.forward()[:count]
+                if not torch.allclose(out[:count], eager, atol=GRAPH_TOLERANCE, rtol=GRAPH_TOLERANCE, equal_nan=True):
+                    raise RuntimeError(
+                        f"graph and eager forward differ by {float((out[:count] - eager).abs().max()):.3g}")
+            return out
         except Exception as error:     # pylint: disable=broad-exception-caught
             self._eager.add(model)
             self._graphs = {k: v for k, v in self._graphs.items() if k[0] != model}
@@ -464,27 +451,47 @@ class Server:
                   f"the run goes on): {type(error).__name__}: {error}", flush=True)
             return None
 
-    def _audit(self, network, batch: dict, rows, graphed: torch.Tensor):
+    def _capture(self, model: int, network, bucket: int) -> _Graph:
+        """The graph of ``network`` for ``bucket`` rows.  A learner process (``capture_all``) captures nothing beside
+        its learner's GPU work: every bucket now, at the network's first batch, none later."""
+        def capture(size: int):
+            self._graphs[(model, size)] = _Graph(network, self._views(self._device_rows, size), self.half, self.hits)
+        if not self.capture_all:
+            capture(bucket)
+            return self._graphs[(model, bucket)]
+        self._captured.add(model)
+        reserved = torch.cuda.memory_reserved(self.device)
+        for size in GRAPH_BUCKETS:
+            capture(size)
+        grown = torch.cuda.memory_reserved(self.device) - reserved
+        self.graph_bytes += grown
+        self._graph_bytes[model] = grown
+        print(f"triforce: served network {model}: {len(GRAPH_BUCKETS)} CUDA graphs captured (batches of "
+              f"{', '.join(map(str, GRAPH_BUCKETS))} rows; never more), {grown / 2 ** 20:.0f} MB of GPU memory",
+              flush=True)
+        return self._graphs[(model, bucket)]
+
+    def _audit(self, network, count: int, graphed: torch.Tensor):
         """``$TRIFORCE_SERVE_AUDIT=1`` (round40.md "Where a teacher's time goes"): every graphed answer against the
         eager forward the server would have run on the same rows (unpadded), into ``audit``: rows, the largest
         difference of a logit or value, and the decisions whose pick differs, kind, direction then duration head by
         head as the Rust actor picks (``policy::logits``: the legal logits plus one Gumbel draw shared by both)."""
-        obs = {key: torch.from_numpy(value[rows]).to(self.device) for key, value in batch['obs'].items()}
+        obs = self._views(self._device_rows, count)
         with torch.autocast('cuda', dtype=torch.float16, enabled=self.half):
             eager = _flat(network.heads(obs)[0], self.hits)
         a, b = graphed.float().cpu().numpy(), eager.float().cpu().numpy()
         size = self.queue.logits_size
         both = np.isfinite(a[:, :size + 1]) & np.isfinite(b[:, :size + 1])
-        self.audit['rows'] += len(rows)
+        self.audit['rows'] += count
         self.audit['max_diff'] = max(self.audit['max_diff'], float(np.abs(a[:, :size + 1] - b[:, :size + 1])[both]
                                                                    .max(initial=0.0)))
-        mask = batch['obs']['action_mask'][rows].astype(bool)
+        mask = obs['action_mask'].cpu().numpy()
         noise = -np.log(-np.log(np.random.default_rng(self.audit['rows']).uniform(1e-12, 1.0, a[:, :size].shape)))
 
         def pick(logits, i, lo, hi) -> int:
             return int(np.where(mask[i, lo:hi], logits[i, lo:hi] + noise[i, lo:hi], -np.inf).argmax())
         kinds, dirs, durations = NUM_KINDS, NUM_DIRECTIONS, NUM_DURATIONS
-        for i in range(len(rows)):
+        for i in range(count):
             kind = pick(a, i, 0, kinds)
             same = kind == pick(b, i, 0, kinds)
             if same:
@@ -493,22 +500,21 @@ class Server:
                         and pick(a, i, u0, u0 + durations) == pick(b, i, u0, u0 + durations))
             self.audit['flips'] += int(not same)
 
-    def _state_rows(self, network, model: int, batch: dict, rows) -> Optional[torch.Tensor]:
-        fresh = network.initial_state(len(rows)) if hasattr(network, 'initial_state') else None
+    def _state_rows(self, network, batch) -> Optional[torch.Tensor]:
+        fresh = network.initial_state(len(batch)) if hasattr(network, 'initial_state') else None
         if fresh is None:
             return None
         fresh = fresh.to(self.device)
-        for i, row in enumerate(rows):
-            kept = self._states.get((model, int(batch['slot'][row])))
-            step, job = int(batch['step'][row]), int(batch['job'][row])
-            if kept is not None and (batch['bootstrap'][row] or (step > 0 and kept[0] == job)):
+        for i, (slot, job, step, bootstrap) in enumerate(zip(batch.slot, batch.job, batch.step, batch.bootstrap)):
+            kept = self._states.get((batch.model, slot))
+            if kept is not None and (bootstrap or (step > 0 and kept[0] == job)):
                 fresh[i] = kept[1]
         return fresh
 
-    def _keep_states(self, model: int, batch: dict, rows, state: torch.Tensor):
-        for i, row in enumerate(rows):
-            if not batch['bootstrap'][row]:
-                self._states[(model, int(batch['slot'][row]))] = (int(batch['job'][row]), state[i].detach())
+    def _keep_states(self, batch, state: torch.Tensor):
+        for i, (slot, job, bootstrap) in enumerate(zip(batch.slot, batch.job, batch.bootstrap)):
+            if not bootstrap:
+                self._states[(batch.model, slot)] = (job, state[i].detach())
 
     def close(self, reason: str = "the network server stopped"):
         """Fails every waiting and later request and ends the thread."""

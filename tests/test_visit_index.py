@@ -190,7 +190,8 @@ def test_sample_prefers_fewer_waits_and_reversals():
 
 
 def _visit(fought=0, drops=(), health_in=3.0, hits=0, **more):
-    return {'goal_fought': fought, 'drops': list(drops), 'health_in': health_in, 'hits': hits, **more}
+    return {'goal_fought': fought, 'drops': list(drops), 'health_in': health_in, 'hits': hits, 'bomb_drop_taken': 0,
+            'bomb_drop_left': 0, 'bomb_drop_expired': 0, 'bombs_out': 4, **more}
 
 
 def _drop(kind='heart', deficit=0.0, to_drop=3, hits=0, fate='taken'):
@@ -215,6 +216,9 @@ def test_a_visits_stratum_is_the_routes_objective_and_a_drop_in_reach_while_hurt
     assert V.stratum(_visit(fought=1, drops=[_drop(fate='expired', **no_walk)])) == 'fight'
     assert V.stratum(_visit(fought=1, drops=[_drop(fate='taken', **no_walk)])) == 'fight+drop'     # and he took it
     assert V.stratum(_visit(fought=1, hits=2)) == 'fight'                                  # hurt, and nothing fell
+    assert V.stratum(_visit(bomb_drop_taken=1, bombs_out=8)) == 'cross+bombs'
+    assert V.stratum(_visit(fought=1, drops=[_drop(deficit=1.0)], bomb_drop_left=1)) == 'fight+drop+bombs'
+    assert V.stratum(_visit(bomb_drop_expired=1, bombs_out=8)) == 'cross'                  # no room in the bag
     for record in ({'step': 245, 'drops': []}, {'step': 245, 'goal_fought': 1}):
         with pytest.raises(V.IndexError_, match='no goal_fought or no drops'):
             V.stratum(record)
