@@ -2288,3 +2288,34 @@ def test_a_cards_counter_left_is_the_queues_time_left():
     lefts = [counter['left'] for counter in gui.job_counters(job, now)]
     assert lefts == [100.0, 300.0]
     assert gui.jobqueue.time_left(job, now) == max(lefts)
+
+
+def test_a_job_that_runs_one_tool_after_another_shows_the_part_that_runs(qapp, queue, monkeypatch, job_env):
+    """Dec 27: a recording's job calls its tool twice; its row names the first part's folder, whose finished bar
+    stayed on the screen while the second part ran."""
+    from triforce import events
+    logs, root = job_env
+    job = run_as_job(queue, monkeypatch, subtask='two-parts', kind='script', place='regular-1')
+
+    def part(total):
+        return events.TrainingPlan(events.new_log_dir('x', logs), 'x', 'eval',
+                                   [{'name': 'r36-merge-record', 'status': 'running', 'total': total}])
+
+    first = part(10)
+    window = gui.Window(root)
+    try:
+        assert window.views[0].model.dir.resolve() == first.directory.resolve()
+        first.finish('completed')
+        window._scan_and_update()
+        assert window.views[0].model.dir.resolve() == first.directory.resolve()      # nothing newer yet
+        second = part(30)
+        window._scan_and_update()
+        view, = window.views
+        assert view.key == gui.job_key({'id': job}) and view.model.dir.resolve() == second.directory.resolve()
+        assert [run.name for run in view.model.runs] == ['recording the teachers'] and len(view.rows) == 1
+        web, = gui.WebState(root, machine=lambda: '', scan_every=0).refresh()['jobs']
+        assert web['plan'] is not None and web['box'] is not None
+        second.finish('completed')
+    finally:
+        window.close()
+        window.deleteLater()
