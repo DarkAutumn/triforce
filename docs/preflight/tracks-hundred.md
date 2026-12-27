@@ -6,28 +6,25 @@
 
 | task | tracks | stages | finished | refused | inconclusive |
 |---|---:|---:|---:|---:|---:|
-| boss-gohma@hundred | 2 | 18 | 9 | 0 | 9 |
-| ow-zora@hundred | 27 | 203 | 142 | 5 | 56 |
+| boss-gohma@hundred | 2 | 16 | 9 | 0 | 7 |
+| ow-zora@hundred | 27 | 202 | 143 | 2 | 57 |
 | ow-leever@hundred | 9 | 55 | 46 | 1 | 8 |
-| ow-peahat@hundred | 18 | 121 | 99 | 2 | 20 |
-| ow-moblin@hundred | 35 | 259 | 180 | 3 | 76 |
-| darknut@hundred | 24 | 188 | 109 | 0 | 79 |
-| wizzrobe@hundred | 22 | 189 | 99 | 0 | 90 |
-| patra@hundred | 7 | 59 | 23 | 0 | 36 |
+| ow-peahat@hundred | 18 | 121 | 96 | 2 | 23 |
+| ow-moblin@hundred | 35 | 256 | 178 | 3 | 75 |
+| darknut@hundred | 24 | 190 | 106 | 0 | 84 |
+| wizzrobe@hundred | 22 | 190 | 97 | 0 | 93 |
+| patra@hundred | 7 | 63 | 36 | 0 | 27 |
 | d2-rope@hundred | 6 | 44 | 39 | 0 | 5 |
-| goriya@hundred | 15 | 121 | 60 | 0 | 61 |
+| goriya@hundred | 15 | 119 | 52 | 0 | 67 |
 
 ## Refused stages (and starts that were not the track)
 
-- ow-zora@hundred `hundred_0_2dw_0` (length 141, stride 15): point 81: exit-wrong, exit-wrong, exit-wrong
-- ow-zora@hundred `hundred_0_2dw_0` (length 141, stride 15): point 21: exit-wrong, exit-wrong, exit-wrong
-- ow-zora@hundred `hundred_0_2dw_0` (length 141, stride 15): point 6: exit-wrong, exit-wrong, exit-wrong
 - ow-zora@hundred `hundred_0_38s_0` (length 55, stride 6): point 1: exit-wrong, exit-wrong, exit-wrong
 - ow-zora@hundred `hundred_0_6fw_0` (length 28, stride 3): point 1: exit-wrong, exit-wrong, exit-wrong
 - ow-leever@hundred `hundred_0_48w_0` (length 96, stride 10): point 36: exit-wrong, exit-wrong, exit-wrong
 - ow-peahat@hundred `hundred_0_1de_0` (length 70, stride 7): point 7: exit-wrong, exit-wrong, exit-wrong
-- ow-peahat@hundred `hundred_0_28s_v2_0` (length 74, stride 8): point 2: exit-wrong, exit-wrong, exit-wrong
+- ow-peahat@hundred `hundred_0_27e_v2_0` (length 115, stride 12): point 7: exit-wrong, exit-wrong, exit-wrong
 - ow-moblin@hundred `hundred_0_53e_0` (length 54, stride 6): point 12: exit-wrong, exit-wrong, exit-wrong
-- ow-moblin@hundred `hundred_0_62e_0` (length 93, stride 10): point 13: exit-wrong, exit-wrong, exit-wrong
+- ow-moblin@hundred `hundred_0_62e_0` (length 76, stride 8): point 4: exit-wrong, exit-wrong, exit-wrong
 - ow-moblin@hundred `hundred_0_6bc_0` (length 127, stride 13): point 23: exit-wrong, exit-wrong, exit-wrong
 
