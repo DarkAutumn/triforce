@@ -1,7 +1,8 @@
-# The 100% route's own teachers (docs/lab.md "Groups of families"): any%'s nineteen (groups.yaml), each continued once from
-# its settled run (`lab.train --load`), and one room more: 0x1e. The owner, Dec 25: once this route holds something any% never does, every later room is its
-# own teachers'; and an any% network, which doesn't know the wand, can't play a task of this route. A continued teacher's name is any%'s
-# with the route's before it, so that `--group` finds this file. Members and keys as in groups.yaml.
+# The 100% route's own teachers (docs/lab.md "Groups of families"): any%'s nineteen (groups.yaml), and one room more, 0x1e.
+# Each is trained on from an any% network of the same generation (`lab.train --load`): the one network, or the group's own teacher
+# where that starts better. The owner, Dec 25: once this route holds something any% never does, every later room is its own
+# teachers'; and an any% network, which doesn't know the wand, can't play a task of this route. A teacher's name is any%'s with the
+# route's before it, so that `--group` finds this file. Members and keys as in groups.yaml.
 route: hundred
 # As any%'s, with the wand's inputs and head (docs/wand-action.md 4): `--load` widens the any% teacher to it.
 network:
@@ -15,7 +16,7 @@ teachers:
   # rooms behind it are lost. Any% has no Blue Gohma. Two of the family's three doors are 8x1e's; the third is 6x1c.
   hundred-boss-gohma:
     members: [boss-gohma@hundred]
-  # 0x1e, where 3% of the relay's games left E from N: a room of its own, from any%'s overworld teacher (the lead, Dec 27).
+  # 0x1e, where 3% of the relay's games left E from N: a room of its own (the lead, Dec 27).
   hundred-ow-tektite-ox1e:
     members: ['ow-tektite@hundred[ox1e]']
   # The wrong ways out any% learned. The three families at twice a share hold them all but 0x1e: 0x2d, 0x3e and 0x55 are ow-zora's,
@@ -42,8 +43,7 @@ teachers:
   # With 2x4f, the magic boomerang's three Blue Goriyas with the wooden sword.
   hundred-goriya:
     members: [goriya@hundred]
-  # The two rooms any% took out of their families: its family teachers never train there, so neither do these. They go on from
-  # any%'s own teachers of the rooms.
+  # The two rooms any% takes out of their families.
   hundred-darknut-5x05:
     members: ['darknut@hundred[5x05]']
   hundred-goriya-7x1b:

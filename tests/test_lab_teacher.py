@@ -741,7 +741,7 @@ def test_the_cli_reads_tables_and_refuses_with_a_reason(tmp_path, capsys, monkey
 
 
 def test_what_a_run_plays_of_the_arrivals(tmp_path):
-    assert play.room_prefix('5x05') == '5_05'
+    assert play.room_prefix('5x05') == '5_05' and play.room_prefix('ox1e') == '0_1e'
     assert play.doors_wanted(None, None) is None and play.doors_wanted(None, ['3_59']) == ['3_59']
     assert play.doors_wanted(['5_05'], None) == ['5_05']                # a room teacher plays its room
     assert play.doors_wanted(['5_05'], ['5_05e', '3_59']) == ['5_05e'] and play.doors_wanted(['5_05'], ['3_59']) == []

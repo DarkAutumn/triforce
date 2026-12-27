@@ -14,6 +14,5 @@ arrivals_from: relay-2.0.6.1
 # This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).
 ram_randomization: {bombs_to_bag: true}
 curriculum:
-  # No track, so trained from the door alone: every door: any%'s network, which this teacher goes on from, got
-  # through on the relay.
+  # No track, so trained from the door alone: every door: any%'s one network got through on the relay.
   untracked: ['hundred_*']

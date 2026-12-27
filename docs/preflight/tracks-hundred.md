@@ -28,3 +28,13 @@
 - ow-moblin@hundred `hundred_0_62e_0` (length 76, stride 8): point 4: exit-wrong, exit-wrong, exit-wrong
 - ow-moblin@hundred `hundred_0_6bc_0` (length 127, stride 13): point 23: exit-wrong, exit-wrong, exit-wrong
 
+## The rooms where any%'s group teachers fail, and 0x1e (Dec 27, 10 seeds a stage)
+
+8x7d and 8x2e both ways, 5x24 and 2x3f, and ow-tektite's (only 0x1e's three are drawn). None is refused.
+
+| task | tracks | stages | finished | refused | inconclusive |
+|---|---:|---:|---:|---:|---:|
+| boss-manhandla@hundred | 4 | 32 | 23 | 0 | 9 |
+| boss-digdogger@hundred | 1 | 9 | 3 | 0 | 6 |
+| trap-room@hundred | 1 | 9 | 6 | 0 | 3 |
+| ow-tektite@hundred | 16 | 113 | 99 | 0 | 14 |

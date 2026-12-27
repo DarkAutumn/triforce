@@ -52,17 +52,21 @@ ROUTE, BASE = 'hundred', 'd3first'
 # Whose games the route's arrivals are: the relay's (``triforce.relay``), 2.0.6.1's network from power on to Zelda.
 ARRIVALS = 'relay-2.0.6.1'
 # The start doors without a curriculum track, by family (`*`: every door of it), and why. Tracks were searched for the
-# doors any%'s network lost on the relay and their families' others (Dec 27); through the rest it finds its way already.
-PASSED = "any%'s network, which this teacher goes on from, got through on the relay"
+# doors any%'s one network lost on the relay, their families' others, and the rooms where the group's own any% teacher fails though
+# the one network doesn't (8x7d, 8x2e, 5x24, 2x3f; trials of Dec 27).
+PASSED = "any%'s one network got through on the relay"
 UNTRACKED: Dict[str, Dict[str, str]] = {
     **{family: {'*': PASSED} for family in (
-        'boss-aquamentus', 'boss-digdogger', 'boss-dodongo', 'boss-gleeok', 'boss-manhandla', 'dodongo-crossing', 'equipment-room',
+        'boss-aquamentus', 'boss-dodongo', 'boss-gleeok', 'dodongo-crossing', 'equipment-room',
         'ganon', 'gibdo', 'lanmola', 'like-like', 'moldorm', 'ow-boulder', 'ow-ghini', 'ow-lynel', 'ow-start', 'pols-voice',
-        'trap-room', 'vire', 'wallmaster', 'zol')},
+        'vire', 'wallmaster', 'zol')},
+    'boss-digdogger': dict.fromkeys(('7_1cw', '7_39s'), PASSED),
     'boss-gohma': {'6_1cs': PASSED},
+    'boss-manhandla': dict.fromkeys(('3_4dw', '8_6es'), PASSED),
     'ow-tektite': dict.fromkeys(('0_0cc', '0_0ccave', '0_0ce', '0_0ds', '0_2cc', '0_2ccave', '0_2ce', '0_74c', '0_74e', '0_74r',
                                  '0_76e', '0_79c', '0_7aw'), "a walk or a single clip from the door, as in d3first's task"),
-    'goriya': dict.fromkeys(('1_23s', '1_23w', '1_44w', '2_1es', '2_5es'), PASSED)}
+    'goriya': dict.fromkeys(('1_23s', '1_23w', '1_44w', '2_1es', '2_5es'), PASSED),
+    'trap-room': dict.fromkeys(('1_22c', '1_22e', '3_4cs', '3_5aw', '4_11s', '6_48s'), PASSED)}
 # The families whose curriculum is off in the base task and on here, and why.
 CURRICULUM = {'ow-tektite': "on for 0x1e, which any% leaves another way: 3% of the relay's games left it E from N"}
 # The families with tracks some stage of which the probe refused (docs/preflight/tracks-hundred.md): a track whose stage is won too

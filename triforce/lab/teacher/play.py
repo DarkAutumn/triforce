@@ -36,11 +36,11 @@ class PlayError(Exception):
 
 
 def room_prefix(room: str) -> str:
-    """A room in the owner's notation as the start of its doors' names (``5x05`` -> ``5_05``)."""
-    found = re.fullmatch(r'(\d)x([0-9a-f]{2})', room.strip().lower())
+    """A room in the owner's notation as the start of its doors' names (``5x05`` -> ``5_05``, ``ox1e`` -> ``0_1e``)."""
+    found = re.fullmatch(r'([o\d])x([0-9a-f]{2})', room.strip().lower())
     if not found:
-        raise PlayError(f"{room!r} is not a room (5x05)")
-    return f"{found.group(1)}_{found.group(2)}"
+        raise PlayError(f"{room!r} is not a room (5x05, ox1e)")
+    return f"{found.group(1).replace('o', '0')}_{found.group(2)}"
 
 
 def run_families(run_dir: Path) -> tuple[dict, list]:
