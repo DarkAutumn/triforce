@@ -853,12 +853,42 @@ pub fn apply_drop_state<R: Rng + ?Sized>(
 }
 
 /// A curriculum start past its track's first point (round 43, Tracks45; the lead: "a track start keeps its own
-/// mid-room state"): of the reset's family draws only the hearts stay (`hp`); the bag, the keys and the kill counters
-/// are the track state's own, and no room value or drop state is drawn for it. A 3:0x5b first-pass point after the
-/// kill keeps cycle 1 (no carrier lit, no second kill asked); a 3:0x59 point mid-fight keeps the bag its track held.
-/// The draws are still made (the random stream as a seed start's up to here); only their writes are dropped.
+/// mid-room state"): of the reset's family draws only the hearts stay (`hp`); the keys and the kill counters are the
+/// track state's own, and no room value or drop state is drawn for it. A 3:0x5b first-pass point after the kill keeps
+/// cycle 1 (no carrier lit, no second kill asked). The bag is a draw of its own ([`arrival_bag`], [`track_bag`]). The
+/// draws are still made (the random stream as a seed start's up to here); only their writes are dropped.
 pub fn track_point_values(values: &mut Vec<(Var, u8)>) {
     values.retain(|(v, _)| matches!(v, Var::HeartsAndContainers | Var::PartialHearts));
+}
+
+/// The bag a backward track's start brings to its door (2.1.0.0; the lead, Dec 26: a track's own 7 or 8 bombs, where a
+/// dropped pack is never worth a detour, is no arrival's): one of `arrivals`' bombs in `chain_bombs` of the resets, else
+/// the family's uniform draw as `values` holds it; then the room's own where the task lists it (`room_bombs`,
+/// `room_bomb_counts`). None where the task draws no bombs at all: such a task keeps its tracks' bags.
+pub fn arrival_bag<R: Rng + ?Sized>(
+    spec: &crate::config::RamRandomization,
+    at: MapLocation,
+    entry: Option<&str>,
+    arrivals: Option<Arrivals<'_>>,
+    values: &[(Var, u8)],
+    rng: &mut R,
+) -> Option<u8> {
+    let mut bag: Vec<(Var, u8)> = values.iter().copied().filter(|(v, _)| *v == Var::Bombs).collect();
+    if let Some(bombs) = arrivals.and_then(|a| a.bombs).filter(|b| b.len() >= MIN_CHAIN_SAMPLES)
+        && spec.chain_bombs.is_some_and(|p| rng.random::<f64>() < p)
+    {
+        bag = vec![(Var::Bombs, bombs[rng.random_range(0..bombs.len())])];
+    }
+    apply_room_values(spec, at, entry, rng, &mut bag);
+    bag.iter().find(|(v, _)| *v == Var::Bombs).map(|&(_, bombs)| bombs)
+}
+
+/// The bag at a track's point and at its entry, had Link brought `brought` bombs where the track brought `entry` and
+/// holds `now`: the bombs laid (or found) on the way stay laid (or found), within an empty and a full (`max`) bag.
+pub fn track_bag(brought: i32, entry: i32, now: i32, max: i32) -> (i32, i32) {
+    let laid = entry - now;
+    let bag = (brought - laid).clamp(0, max);
+    (bag, (bag + laid).max(0))
 }
 
 /// A harvested start's values (round 43, Carrier43): it keeps the hearts, items and room its run handed over, but a
@@ -1865,6 +1895,19 @@ mod tests {
         track_point_values(&mut values);
         assert!(values.iter().all(|(v, _)| matches!(v, Var::HeartsAndContainers | Var::PartialHearts)), "{values:?}");
         assert!(one(&values, Var::HeartsAndContainers).is_some(), "the hearts draw stays");
+        // Its bag: what an arrival brings, less what the track laid, within the bag.
+        assert_eq!(track_bag(3, 8, 6, 8), (1, 3));
+        assert_eq!(track_bag(1, 8, 5, 8), (0, 3), "no fewer than none, and three were laid all the same");
+        assert_eq!(track_bag(7, 2, 6, 8), (8, 4), "a pack taken on the way, no more than full");
+        let full = vec![5u8; MIN_CHAIN_SAMPLES];
+        let hearts = vec![3.0; MIN_CHAIN_SAMPLES];
+        let door = Some(Arrivals { hearts: &hearts, bombs: Some(&full) });
+        let at = MapLocation::new(5, 0x05, false);
+        let mut spec = crate::config::RamRandomization { chain_bombs: Some(1.0), ..Default::default() };
+        assert_eq!(arrival_bag(&spec, at, None, door, &[(Var::Bombs, 1)], &mut rng()), Some(5));
+        assert_eq!(arrival_bag(&spec, at, None, None, &[(Var::Bombs, 1)], &mut rng()), Some(1), "no table: the uniform draw");
+        spec.chain_bombs = None;
+        assert_eq!(arrival_bag(&spec, at, None, door, &[], &mut rng()), None, "a task without a bomb draw keeps its tracks'");
         // A training reset that arms the bomb drop (`drop_bombs`): a real armed triple, at its real frequency.
         let armed: Vec<(u8, u8, u8, u32)> = table.armed().copied().collect();
         assert!(armed.iter().all(|r| r.1 == 10 && r.2 != 0 && r.0 >= 10), "{armed:?}");

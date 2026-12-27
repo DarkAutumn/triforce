@@ -748,6 +748,10 @@ pub struct CurriculumConfig {
     pub threshold: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untracked: Vec<String>,
+    /// Globs of the tracks (`*7_1bw_*`) whose starts keep the bag of bombs their track held, where every other
+    /// backward track's start draws an arrival's ([`crate::start_states::arrival_bag`]): the task states why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep_bag: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuck: Option<StuckRule>,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -774,6 +778,7 @@ impl Default for CurriculumConfig {
             fraction: 0.5,
             threshold: 0.6,
             untracked: Vec::new(),
+            keep_bag: Vec::new(),
             stuck: None,
             phase_starts: 0.0,
             phase_kinds: Vec::new(),

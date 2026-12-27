@@ -163,7 +163,7 @@ class Collector:
     metrics to the rollout's ``RolloutMetrics`` (``extra``, ``cohorts``).  ``tried``: ``EnvPool.rollout``'s
     ``tried`` settings (the lab's look-ahead labels for candidates not taken; the buffers keep them).  ``spoil_aid``:
     ``EnvPool.rollout``'s (None, 'label' or 'act': the spoil aid, a teacher aid, ``docs/spoil-aid.md``; the buffers
-    keep its verdicts).  A recurrent
+    keep its verdicts), and so ``hit_aid`` (the hit aid's settings, docs/rust-actor.md "The hit aid").  A recurrent
     network (``LabNet.recurrent``) is readied in sequence order (``RolloutBuffer.recompute_sequence``, sequences of
     ``chunk_length``) from the state the last rollout ended with (``carry``, per env). ``pinned``: the buffers'
     observations in page-locked memory (``RolloutBuffer.upload``, the lean update's).
@@ -171,13 +171,14 @@ class Collector:
 
     def __init__(self, pool, memory_length: int, gamma: float, lam: float, search: Optional[dict] = None,
                  budget: Optional[int] = None, tried: Optional[dict] = None, chunk_length: int = 16,
-                 spoil_aid: Optional[str] = None, pinned: bool = False):
+                 spoil_aid: Optional[str] = None, pinned: bool = False, hit_aid: Optional[dict] = None):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.pool = pool
         self.n_envs = pool.num_envs
         self.search = search
         self.tried = tried
         self.spoil_aid = spoil_aid
+        self.hit_aid = hit_aid
         self.gamma, self.lam = gamma, lam
         self.chunk_length = chunk_length
         self.carry = None
@@ -197,7 +198,8 @@ class Collector:
         return RolloutBuffer(memory_length, self.n_envs, self.pool.obs_spec, self.gamma, self.lam,
                              search=self.search is not None,
                              tried=0 if self.tried is None else int(self.tried['candidates']),
-                             spoil=self.spoil_aid is not None, pinned=self.pinned)
+                             spoil=self.spoil_aid is not None, pinned=self.pinned,
+                             hit=self.hit_aid is not None)
 
     def resize(self, memory_length: int):
         """The next rollout (``start``) takes ``memory_length`` decisions an env (the lab's sampling across
@@ -222,6 +224,8 @@ class Collector:
                 search['tried'] = self.tried
             if self.spoil_aid is not None:
                 search['spoil_aid'] = self.spoil_aid
+            if self.hit_aid is not None:
+                search['hit_aid'] = self.hit_aid
             try:
                 self.pool.rollout([policy], self._buffers[index].memory_length, self._views[index], **search)
             except BaseException as err:  # pylint: disable=broad-exception-caught

@@ -1466,14 +1466,21 @@ VIEW_PREFIX = 'triforce-team-'
 
 
 def sweep_views(base: Path) -> list[Path]:
-    """Removes the team views under ``base`` whose process is gone (``triforce-team-<pid>-*``); returns them."""
+    """Removes the team views under ``base`` whose process is gone (``triforce-team-<pid>-*``); returns them. Several
+    processes start at once and sweep the same ones: each view is taken by renaming it to this process first, and one
+    that another has taken is left to it."""
     swept = []
     for folder in Path(base).glob(f'{VIEW_PREFIX}*'):
         pid = folder.name[len(VIEW_PREFIX):].split('-', 1)[0]
         if not pid.isdigit() or Path(f'/proc/{pid}').exists():
             continue
-        make_writable(folder)
-        shutil.rmtree(folder, ignore_errors=True)
+        mine = folder.with_name(f'{VIEW_PREFIX}{os.getpid()}-swept-{folder.name[len(VIEW_PREFIX):]}')
+        try:
+            folder.rename(mine)
+        except FileNotFoundError:
+            continue
+        make_writable(mine)
+        shutil.rmtree(mine, ignore_errors=True)
         swept.append(folder)
     return swept
 

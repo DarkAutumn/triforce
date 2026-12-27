@@ -5,6 +5,7 @@ teachers as continuations (docs/lab.md "Judging a teacher"; 2.0.6.0's ``launch.s
 **The plan file** (YAML)::
 
     agent: Stage1Run207            # the queue's --agent and --task for every job
+    priority: 3                    # the queue's --priority of every job but a fire job (default: the queue's own)
     task: 2.0.7.0
     worktree: ~/git/triforce-gen80 # the frozen worktree every job runs from
     out: target/s1run              # reads/, sweeps/, exit/ and queued.tsv (relative to the worktree)
@@ -227,6 +228,8 @@ def queue_argv(config: dict, job: Job, ids: dict) -> list:
             argv.append('--after-ok')
     if job.kind == 'fire':
         argv += ['--priority', '1']
+    elif config.get('priority') is not None:
+        argv += ['--priority', str(config['priority'])]
     if job.vram is not None:
         argv += ['--vram', f'{job.vram:g}G']
     if job.timeout:

@@ -446,7 +446,7 @@ def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monke
     the task's `demos.files` are read from that snapshot (`collect.demos_folder`, `inputs.task_demos`), so darknut's
     group passes `check_demos` there while the current snapshot's schema 12 files are refused; the manifest's demos
     entries name the snapshot's files. The task is darknut's with the files it named then (the eight `r46-*`)."""
-    from triforce import manifest as manifest_  # pylint: disable=import-outside-toplevel
+    from triforce import manifest as manifest_, paths  # pylint: disable=import-outside-toplevel
     from triforce.inputs import task_demos  # pylint: disable=import-outside-toplevel
     from triforce.lab import collect  # pylint: disable=import-outside-toplevel
     from .conftest import REPO_STATES_DIR
@@ -461,6 +461,7 @@ def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monke
     (store / 'data' / 'trajectories').mkdir(parents=True)
     (store / 'data' / 'trajectories' / 'gen12').symlink_to(real.parent / 'trajectories' / '261209-gen12')
     monkeypatch.setenv('TRIFORCE_SHARED', str(store))
+    monkeypatch.setattr(paths, 'pins', lambda checkout=None: {})        # this store has no snapshot the checkout pins
     monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
     data = collect.data_options(['demos=gen7', 'trajectories=gen12'])
     assert data == {'demos': 'gen7', 'trajectories': 'gen12'}

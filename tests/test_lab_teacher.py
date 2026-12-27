@@ -629,6 +629,8 @@ def test_every_read_is_chained_behind_its_training_and_a_room_teacher_is_fired_b
     assert all(len(job.desc) <= 120 for job in found)
     script = launch.commands(config, found)
     assert script.count('--vram 4.5G') == 1 and script.count('--priority 1 ') == 1        # patra's training; the fire job
+    waits = launch.commands({**config, 'priority': 3}, found)
+    assert waits.count('--priority 3 ') == len(found) - 1 and waits.count('--priority 1 ') == 1
     assert '--after $TRAIN_WALKERS --after-ok' in script and '--after $READ_WALKERS --after-ok' in script
     assert 'TRAIN_DARKNUT=$(' in script
     assert "--ref 'gen7=" + str(tmp_path / 'gen80/target/s1run/reads/g7') + "/*'" in script     # quoted: a glob

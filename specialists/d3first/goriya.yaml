@@ -80,6 +80,11 @@ curriculum:
   # too"): the track comes back, with its evidence, only if a fresh Goriya run fails 7x49.
   untracked:
   - d3first_7_49s_[0-9]
+  # 2.1.0.0: a track's start draws an arrival's bag. Not 7x1b's: from 6 bombs on the room is crossed, below it is fought
+  # (routes.yaml `treasure_below_rooms`), so a crossing track with 3 bombs, or a fight's with 7, can end only in a wrong
+  # exit (`track_probe`: `~rule1030` refused from its first stage on).
+  keep_bag:
+  - '*7_1bw_*'
 one_room: true
 max_steps: 2000
 warm_start: null

@@ -1264,16 +1264,20 @@ schema 14 (`docs/bomb-proximity.md` §9: base `261219-mined14`, then `demo_rewri
 visit's choices kept; `--data demos=261219-gen14`.
 
 **2.1.0.0's data** (Dec 26), all of it from 2.0.6.1's official games on seeds 40000-42999 (43000-44999 are held out,
-`scripts/training_set.py`). None of the snapshots is the store's current one: the tracks are pinned in
-`triforce/data_pins.yaml`, a launch names the other two (`--data harvested=261226-gen8h2 --data demos=261226-gen16`):
+`scripts/training_set.py`). None of the snapshots is the store's current one: demonstrations and tracks are pinned in
+`triforce/data_pins.yaml`, a launch names the harvest (`--data harvested=261226-gen8h2`; without it it is refused).
 
 - `harvested/261226-gen8h2`: 79,772 arrivals at 266 doors. They were played on the console's first timing and checked
   against the walk of the second.
-- `demos/261226-gen16`: 150 qualifying visits a route step, rewritten, with 0x31's wrap and 9x10's push by script.
-- `trajectories/261226-gen16`: `261219-gen15d` with 159 of its 219 stale plain tracks explored again from the new walk. A
-  track found again replaces the old one only if it loses at most half a heart more and is at most half as long
-  again (or saves a whole heart): a search that wins by wandering would teach the wandering
-  ([P6](training-preflight.md)'s M31). The rules' and fighters' tracks stay.
+- `demos/261226-gen17`: 150 qualifying visits a route step, their bags and hearts as arrivals bring them (the fastest alone
+  held one empty bag in 150 at 7x2a, arrivals one in two), at most half of a step's rewritten, with 0x31's wrap and 9x10's
+  push by script. Not to be had from these games: hurt visits with a drop where a hit nearly always follows (7x1c, 5x24,
+  8x5e: the sample marks them `short`), and empty bags at 7x19 and 7x1a, where the route grants the bomb.
+- `trajectories/261226-gen17`: `261219-gen15d` with 163 of its 219 stale plain tracks replaced. Of the old track and every
+  search from the new walk (up to seven seeds) the best by 20 decisions a heart lost, its own decisions, and 60 for a whole way off the
+  games' (the share of its points more than 24 px from every point of the door's demonstrations): on average 1.5 hearts lost
+  instead of 2.1, 56 decisions instead of 70, 13% of the way off the games' instead of 24%. 9x04's now goes W along row `$6D` to X
+  `$90` as every game does ([M31](training-mistakes.md)). The rules' and fighters' tracks stay.
 - `triforce/chain_hp.d3first.json`: hearts and bombs from the same games.
 
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
@@ -1373,15 +1377,17 @@ the hole (4,639 visits; the 8 games that ended there are deaths, no bomb laid in
 The games hardly show either (2.0.6.1's network wraps in 0 of 1,000 visits to 0x31; 2.0.6.0 pushed 9x10's block W in 1 of 40), so
 `scripts/taught_ways.py` plays them with the env's own actions, from real games' machines, and writes both starts and
 demonstrations: at each decision the MOVE that leaves the shortest rest without a hit, in 9x10 a search for the shortest way
-its Bubbles don't touch. Nothing is written into the machine.
+out. A Bubble's touch is allowed there: it takes no health, and the 160 frames without the sword fall into the emptied room
+and the cellar behind it. Nothing is written into the machine.
 
 - **`wrap HARVEST`**: from every harvested arrival at 0x31 from N, S along the W side, W to the edge, CLIP W, out E. Two
   starts an arrival (phase kind `wrap`): on the way S, and at the W edge on a row that offers the clip. The whole way is
   `mined-0_31n.npz`, in place of the walks across. It needs ow-ghini's `clips: {wrap_ways: true}`.
-- **`push SETS`**: 9x10 from S at its last kill in a training set's games, where the whole trip's side is W; every third
-  start further on, on the scripted way to the corridor (phase kind `push`). It needs wizzrobe's `reward: {push_trip: true}`.
+- **`push SETS`**: 9x10 from S at its last kill in a training set's games, where the whole trip's side is W and the script
+  is out sooner than the game was; every third start further on, on the scripted way to the corridor (phase kind `push`). It needs wizzrobe's `reward: {push_trip: true}`.
 - **`demos`**: a rewritten corpus with both ways in it: 0x31's file from `wrap`, and 9x10 from S as each visit's own fight
-  and then the scripted push.
+  and then the scripted push, where that is faster than the visit's own way out (80 of 149 visits, 430 frames against 507 from
+  the last kill; with the touches refused it was 45, 456 against 503); else the fight alone.
 
 ### The dock warps: a missed whirlwind a failure, and dock starts (2.0.5.1)
 
@@ -1699,8 +1705,9 @@ or by room (`docs/training-preflight.md` P11).
   offered is refused at the plan (`registry.split_problem`). The cache records each source's `split_swing`, and the
   student is stamped `split_swing` when a source it trains on offered it (or its `--init` network was), so the
   families with the switch on play it (`registry.check_split`).
-- **The spoil aid's rows** (`r36_merge_distill.py train --edited-weight W`; recordings made with `--spoil-aid`): the
-  policy term of a row whose label the aid edited (`spoil_vetoed`) weighs W times the others, the weights scaled so the
+- **The teacher aids' rows** (`r36_merge_distill.py train --edited-weight W`; recordings made with `--spoil-aid` or
+  `--hit-aid`, docs/rust-actor.md "In a recording"): the policy term of a row whose label an aid edited (the cache's
+  `edited`; none in a recording made without one) weighs W times the others, the weights scaled so the
   average training row stays at 1; 1 (the default) is the unweighted loss. With any W, `distill.json`'s `val_edited`
   gives the held-out edited rows' KL and top-1 agreement each epoch, in total and by key.
 - A family whose every room on the route is a room slot (Wallmaster) has its own keys neither loaded nor checked

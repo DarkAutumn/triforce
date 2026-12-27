@@ -27,7 +27,7 @@
 //!   Link on a dock warp's water spot at a moment of the Zora's cycle, `scripts/dock_starts.py`), whose
 //!   `0000.state` is a moment inside the room. A reset draws one with probability SHARE: a kind alike, then a door
 //!   of it alike, then one of that door's tracks; it starts as a track point inside the room
-//!   does (the env's `track_point_values`) and is never retired. Loaded only when SHARE is above 0 (else the folder's
+//!   does (the env's `track_point_values`), with its own bag, and is never retired. Loaded only when SHARE is above 0 (else the folder's
 //!   phase tracks are left out, as other routes' tracks are), and kept for every seed state of the task, those it
 //!   declares `untracked` too (`untracked` names the doors without a backward track). They have no progress.
 //!

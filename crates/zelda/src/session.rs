@@ -87,6 +87,8 @@ pub struct TrialOutcome {
     /// whether in a Wallmaster's hand ([`crate::Change::wallmastered`]).
     pub left: Option<crate::enums::MapLocation>,
     pub wallmastered: bool,
+    /// It left otherwise than by an exit of the objective [`Session::trial_toward`] was given.
+    pub wrong_exit: bool,
     /// Frames the trial emulated (the option's, menus included; no look-ahead).
     pub frames: u32,
 }
@@ -1058,6 +1060,18 @@ impl<N: Nes> Session<N> {
     /// the room is followed for so many frames, once standing still and once walking each way, until one of them is
     /// clean ([`TrialOutcome::caught`]: none was).
     pub fn trial(&mut self, action: Action, rng_phase: Option<u32>, ahead: u32) -> Result<TrialOutcome, ZeldaError> {
+        self.trial_toward(action, rng_phase, ahead, None)
+    }
+
+    /// [`Session::trial`], and whether the action leaves the room by a way that is no exit of `objective`, the current
+    /// state's ([`TrialOutcome::wrong_exit`]; false without one).
+    pub fn trial_toward(
+        &mut self,
+        action: Action,
+        rng_phase: Option<u32>,
+        ahead: u32,
+        objective: Option<&crate::objectives::Objective>,
+    ) -> Result<TrialOutcome, ZeldaError> {
         let checkpoint = self.checkpoint();
         let pre_entry = self.executor.last_pre_entry.take();
         let simulating = self.simulating();
@@ -1106,6 +1120,7 @@ impl<N: Nes> Session<N> {
             caught,
             left: change.entered_room().then(|| change.state.full_location()),
             wallmastered: change.wallmastered(),
+            wrong_exit: objective.is_some_and(|o| crate::objectives::leaves_wrongly(&self.map, &change, o)),
             frames,
         })
     }

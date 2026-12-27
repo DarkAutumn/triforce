@@ -63,6 +63,8 @@ import numpy as np
 from . import jobs, paths
 from . import visit_index as V
 
+visit_key = V.visit_key
+
 KIND = 'demo-rewrite'
 PLAN = 'plan.json'
 SCAN_LEDGER = 'scan.jsonl'
@@ -217,10 +219,6 @@ def sample_tasks(sample: Path, route: str, rooms: Optional[set] = None) -> list:
 
 def game_key(row: dict) -> str:
     return f"{row['set']}/{row['seed']}"
-
-
-def visit_key(row: dict) -> str:
-    return f"{row['set']}/{row['seed']}/{row['index']}"
 
 
 def rows_name(key: str) -> str:
@@ -555,6 +553,13 @@ def latest_visits(lines: list) -> dict:
     """Every scanned visit by its key: (its ledger line, its record), the latest line's where a visit was scanned
     again (after an error)."""
     return {f"{line['key']}/{v['index']}": (line, v) for line in lines for v in line['visits']}
+
+
+def defective(folder) -> frozenset:
+    """The visits a work folder's scan found a defect in (``visit_key``): what ``visit_index sample --scanned`` holds to
+    half of a step's sample."""
+    return frozenset(key for key, (_, v) in latest_visits(Ledger(Path(folder) / SCAN_LEDGER).lines()).items()
+                     if v.get('defects'))
 
 
 def check_version(plan: dict) -> None:
