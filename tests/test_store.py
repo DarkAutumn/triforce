@@ -410,6 +410,19 @@ def test_views_of_gone_processes_are_swept(tmp_path):
     assert alive.is_dir() and not gone.exists()
 
 
+def test_trainings_that_start_together_sweep_a_gone_view_once_and_none_fails(tmp_path):
+    """The Dec 26 rehearsal: three trainings started within a minute, and one died on a file another was sweeping."""
+    from concurrent.futures import ThreadPoolExecutor
+    views = [tmp_path / f'{store.VIEW_PREFIX}{999999000 + i}-gone' for i in range(30)]
+    for view in views:
+        for part in range(20):
+            (view / 'models' / f'part{part}' / 'run').mkdir(parents=True)
+            (view / 'models' / f'part{part}' / 'run' / 'act').write_text('model')
+    with ThreadPoolExecutor(8) as pool:
+        swept = [folder for found in pool.map(lambda _: store.sweep_views(tmp_path), range(8)) for folder in found]
+    assert sorted(swept) == views and not list(tmp_path.iterdir())
+
+
 def test_data_is_the_callers_folder_else_the_stores_snapshot_else_refused_naming_both(tmp_path, monkeypatch):
     import re
     from triforce.inputs import MissingInput, check_curriculum, check_harvested
