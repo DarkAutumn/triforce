@@ -655,7 +655,7 @@
   "identity": {
    "route": "hundred",
    "route_steps_sha256": "5d788478ac530ac803533ba53ed78b25785ba6d97c2d45445c7715d5aa46578a",
-   "entry_states_sha256": "7e82928b4a1c5fc11ee218612735293d530f933af6575ea19a99adc2e0dadaec",
+   "entry_states_sha256": "2de1ddace0cb79fd162613f48601cff8caaad55f9c194c4cfbe3bb227b42c9fb",
    "tfzstate": 7
   },
   "arrivals": 99587,
@@ -699,6 +699,21 @@
     "code": {
      "commit": "a3e05640f3778e4755cb3614f13738321518e5fe",
      "describe": "v2.0.6.1-49-ga3e05640",
+     "version": "2.0.6.1"
+    }
+   },
+   {
+    "identity": {
+     "route": "hundred",
+     "route_steps_sha256": "5d788478ac530ac803533ba53ed78b25785ba6d97c2d45445c7715d5aa46578a",
+     "entry_states_sha256": "7e82928b4a1c5fc11ee218612735293d530f933af6575ea19a99adc2e0dadaec",
+     "tfzstate": 7
+    },
+    "until": "2026-12-26",
+    "why": "the same walk, named by the route's own entries (arrivals.walk_identity)",
+    "code": {
+     "commit": "d62a7bd9c27cdf99b7619f710f19914c0e031f49",
+     "describe": "v2.0.6.1-62-gd62a7bd9",
      "version": "2.0.6.1"
     }
    }
