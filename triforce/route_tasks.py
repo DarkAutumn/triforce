@@ -48,6 +48,8 @@ from .specialist import load_specialist
 ROUTE, BASE = 'hundred', 'd3first'
 # Whose games the route's arrivals are: the relay's (``triforce.relay``), 2.0.6.1's network from power on to Zelda.
 ARRIVALS = 'relay-2.0.6.1'
+# The start doors without a curriculum track, by family, and why.
+UNTRACKED: Dict[str, Dict[str, str]] = {}
 # A `start_states` glob of one room's door states (`3_4b*_[0-9]`); anything else (`start`) is kept as it is.
 ROOM_GLOB = re.compile(r'\d_[0-9a-f]{2}')
 # What a unit of a swing's damage pays, and what a burn costs where the blade could have reached (docs/wand-swing-study.md
@@ -165,6 +167,17 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     lines += [f"  {key}: {str(value).lower() if isinstance(value, bool) else format(value, 'g')}" for key, value in SWING_PAY.items()]
     if (theirs['reward'].get('clump_spot') or {}).get('kill'):
         lines.append("  clump_spot: {kill: 0}")
+    curriculum = theirs.get('curriculum') or {}
+    if curriculum.get('phase_starts') or family in UNTRACKED:
+        lines.append("curriculum:")
+    if curriculum.get('phase_starts'):
+        lines += [f"  # {base}'s phase starts are moments of its own doors and games; its teacher, which this route's goes on from,",
+                  "  # has practised them.", "  phase_starts: 0"]
+    if family in UNTRACKED:
+        reasons = UNTRACKED[family]
+        lines += textwrap.wrap("No track, so trained from the door alone: " + '; '.join(f"{door}: {why}" for door, why in reasons.items()) + ".",
+                               116, initial_indent='  # ', subsequent_indent='  # ', break_long_words=False, break_on_hyphens=False)
+        lines.append("  untracked: [" + ', '.join(f"'{namespace}_{door}_[0-9]'" for door in reasons) + "]")
     return '\n'.join(lines) + '\n'
 
 
