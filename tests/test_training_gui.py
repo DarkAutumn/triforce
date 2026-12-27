@@ -1826,7 +1826,7 @@ def test_a_scripts_job_shows_one_line_of_progress(qapp, queue, monkeypatch, job_
             box = one_box(view)
             assert pill_texts(box)[:2] == ['RUNNING', 'eval'] and not box['bar']
             assert gui.row_numbers(run, 'evaluating') == '1024 / 4096 decisions'
-            assert gui.row_bar_label(run, 'evaluating', 0.25) == '1024/4096'
+            assert gui.row_bar_label(run, 'evaluating', 0.25) == '25%'
             assert gui.row_phase(run, 'evaluating', time_now()).startswith('1024/4096 decisions · ')
             assert gui.row_fraction(run, 'evaluating', time_now()) == 0.25
         finally:
@@ -2319,3 +2319,18 @@ def test_a_job_that_runs_one_tool_after_another_shows_the_part_that_runs(qapp, q
     finally:
         window.close()
         window.deleteLater()
+
+
+def test_a_recordings_row_says_its_speed_and_time_left(qapp, tmp_path):
+    """Dec 27: a recording (counted in decisions, without a success rate) showed neither in the window."""
+    import json
+    entry = {'name': 'r36-merge-record', 'events': 'progress.jsonl', 'total': 1_000_000, 'status': 'evaluating'}
+    lines = [{'seq': 0, 'ts': 1000.0, 'event': 'eval_start', 'episodes': 1_000_000, 'unit': 'decisions'},
+             {'seq': 1, 'ts': 2000.0, 'event': 'eval_progress', 'done': 400_000, 'episodes': 1_000_000,
+              'unit': 'decisions'}]
+    (tmp_path / 'progress.jsonl').write_text(''.join(json.dumps(line) + '\n' for line in lines), encoding='utf-8')
+    run = gui.Run(tmp_path, 0, entry)
+    run.poll()
+    assert gui.row_rate(run, 'evaluating', 2300.0) == '400 sps · 20m 00s left'
+    assert gui.row_numbers(run, 'evaluating') == '400.0k / 1.0M decisions'
+    assert gui.row_bar_label(run, 'evaluating', 0.4) == '40%'
