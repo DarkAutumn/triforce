@@ -13,3 +13,7 @@ items: {wand: true}
 arrivals_from: relay-2.0.6.1
 # This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).
 ram_randomization: {bombs_to_bag: true}
+curriculum:
+  # No track, so trained from the door alone: 1_23s, 1_23w, 1_44w, 2_1es, 2_5es: any%'s network, which this teacher
+  # goes on from, got through on the relay.
+  untracked: ['hundred_1_23s_[0-9]', 'hundred_1_23w_[0-9]', 'hundred_1_44w_[0-9]', 'hundred_2_1es_[0-9]', 'hundred_2_5es_[0-9]']

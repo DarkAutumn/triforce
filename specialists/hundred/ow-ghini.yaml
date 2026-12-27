@@ -17,3 +17,6 @@ curriculum:
   # has practised them.
   phase_starts: 0
   phase_kinds: []
+  # No track, so trained from the door alone: every door: any%'s network, which this teacher goes on from, got
+  # through on the relay.
+  untracked: ['hundred_*']

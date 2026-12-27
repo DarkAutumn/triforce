@@ -16,3 +16,7 @@ ram_randomization: {bombs_to_bag: true}
 reward:
   # 8x1e's Blue Gohma costs the relay 3.5 hearts a visit, for want of which the rooms behind it are lost.
   heart_value: {exit: true, potential: 20, cap: 1, min_per_heart: 0.6}
+curriculum:
+  # No track, so trained from the door alone: 6_1cs: any%'s network, which this teacher goes on from, got through on
+  # the relay.
+  untracked: ['hundred_6_1cs_[0-9]']

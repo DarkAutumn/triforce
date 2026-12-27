@@ -21,7 +21,8 @@ every family its steps name, and this writes them all, each:
 - ``arrivals_from:`` the relay's model (``ARRIVALS``): the shares of real hearts, bombs and harvested arrivals are the
   base task's, drawn from the route's own table and harvest. The doors of the plain way, which no clip game enters, are
   declared by the table (``provenance.mapping.unfitted``). ``inputs.check_route_tables`` refuses a training of a task
-  whose route has no arrival table;
+  whose route has no arrival table. ``HARVESTED``'s families, whose base task draws no harvested arrivals, draw them here;
+- ``curriculum.untracked``: the doors no track was searched for (``UNTRACKED``, with the reason);
 - the heart price is the base task's (and that of ``HEART_PRICED``'s families), from the route's own table (``triforce/heart_value.<namespace>.json``: flat, 0.6 a
   heart everywhere, until the route's own network has games to fit it from).
 
@@ -49,8 +50,19 @@ from .specialist import load_specialist
 ROUTE, BASE = 'hundred', 'd3first'
 # Whose games the route's arrivals are: the relay's (``triforce.relay``), 2.0.6.1's network from power on to Zelda.
 ARRIVALS = 'relay-2.0.6.1'
-# The start doors without a curriculum track, by family, and why.
-UNTRACKED: Dict[str, Dict[str, str]] = {}
+# The start doors without a curriculum track, by family (`*`: every door of it), and why. Tracks were searched for the
+# doors any%'s network lost on the relay and their families' others (Dec 27); through the rest it finds its way already.
+PASSED = "any%'s network, which this teacher goes on from, got through on the relay"
+UNTRACKED: Dict[str, Dict[str, str]] = {
+    **{family: {'*': PASSED} for family in (
+        'boss-aquamentus', 'boss-digdogger', 'boss-dodongo', 'boss-gleeok', 'boss-manhandla', 'dodongo-crossing', 'equipment-room',
+        'ganon', 'gibdo', 'lanmola', 'like-like', 'moldorm', 'ow-boulder', 'ow-ghini', 'ow-lynel', 'ow-start', 'pols-voice',
+        'trap-room', 'vire', 'wallmaster', 'zol')},
+    'boss-gohma': {'6_1cs': PASSED},
+    'goriya': dict.fromkeys(('1_23s', '1_23w', '1_44w', '2_1es', '2_5es'), PASSED)}
+# The families whose base task draws no harvested arrivals though the route has its own, and the share they get here (the
+# generation's).
+HARVESTED = {'wallmaster': 0.5}
 # A `start_states` glob of one room's door states (`3_4b*_[0-9]`); anything else (`start`) is kept as it is.
 ROOM_GLOB = re.compile(r'\d_[0-9a-f]{2}')
 # The families whose hearts this route prices though the base route's task doesn't, and why; the price is the base's own
@@ -159,6 +171,9 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
               f"arrivals_from: {ARRIVALS}",
               "# This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).",
               "ram_randomization: {bombs_to_bag: true}"]
+    if family in HARVESTED:
+        lines += [f"# {base}'s task draws none: its teachers were trained before a harvest was split by room.",
+                  f"harvested_fraction: {HARVESTED[family]}"]
     if family in HEART_PRICED:
         price = yaml.safe_load(open(os.path.join(SPECIALISTS_DIR, base, '_heart_price.yaml'), encoding='utf-8'))['reward']['heart_value']
         lines += ["reward:", f"  # {HEART_PRICED[family]}.",
@@ -173,9 +188,12 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
         lines.append("  phase_kinds: []")
     if family in UNTRACKED:
         reasons = UNTRACKED[family]
-        lines += textwrap.wrap("No track, so trained from the door alone: " + '; '.join(f"{door}: {why}" for door, why in reasons.items()) + ".",
+        doors: Dict[str, list] = {}
+        for door, why in reasons.items():
+            doors.setdefault(why, []).append('every door' if door == '*' else door)
+        lines += textwrap.wrap("No track, so trained from the door alone: " + '; '.join(f"{', '.join(named)}: {why}" for why, named in doors.items()) + ".",
                                116, initial_indent='  # ', subsequent_indent='  # ', break_long_words=False, break_on_hyphens=False)
-        lines.append("  untracked: [" + ', '.join(f"'{namespace}_{door}_[0-9]'" for door in reasons) + "]")
+        lines.append("  untracked: [" + ', '.join(f"'{namespace}_*'" if door == '*' else f"'{namespace}_{door}_[0-9]'" for door in reasons) + "]")
     return '\n'.join(lines) + '\n'
 
 

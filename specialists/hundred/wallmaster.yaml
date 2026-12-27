@@ -10,3 +10,9 @@ items: {wand: true}
 arrivals_from: relay-2.0.6.1
 # This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).
 ram_randomization: {bombs_to_bag: true}
+# d3first's task draws none: its teachers were trained before a harvest was split by room.
+harvested_fraction: 0.5
+curriculum:
+  # No track, so trained from the door alone: every door: any%'s network, which this teacher goes on from, got
+  # through on the relay.
+  untracked: ['hundred_*']
