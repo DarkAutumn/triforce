@@ -655,7 +655,7 @@
   "identity": {
    "route": "hundred",
    "route_steps_sha256": "5d788478ac530ac803533ba53ed78b25785ba6d97c2d45445c7715d5aa46578a",
-   "entry_states_sha256": "2de1ddace0cb79fd162613f48601cff8caaad55f9c194c4cfbe3bb227b42c9fb",
+   "entry_states_sha256": "1873487295ff6a794dd9548137b82167d4075b6ba681fa01b7e578d4bf21c54d",
    "tfzstate": 7
   },
   "arrivals": 99587,
@@ -714,6 +714,21 @@
     "code": {
      "commit": "d62a7bd9c27cdf99b7619f710f19914c0e031f49",
      "describe": "v2.0.6.1-62-gd62a7bd9",
+     "version": "2.0.6.1"
+    }
+   },
+   {
+    "identity": {
+     "route": "hundred",
+     "route_steps_sha256": "5d788478ac530ac803533ba53ed78b25785ba6d97c2d45445c7715d5aa46578a",
+     "entry_states_sha256": "2de1ddace0cb79fd162613f48601cff8caaad55f9c194c4cfbe3bb227b42c9fb",
+     "tfzstate": 7
+    },
+    "until": "2026-12-26",
+    "why": "walked again from 8x7c (step 245): 8x7c, 8x1f and 8x3e no longer fought; the relay had crossed them",
+    "code": {
+     "commit": "a981ba6d39581eeae9bdf7c2d63ffae3a9c45bf7",
+     "describe": "v2.0.6.1-72-ga981ba6d-dirty",
      "version": "2.0.6.1"
     }
    }
