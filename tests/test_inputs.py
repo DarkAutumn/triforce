@@ -441,7 +441,7 @@ BARE_EFFECTIVE = {
 #   (boss-manhandla), 0x1e's demonstrations back (ow-tektite). A chain with an older network plays as before: its rows'
 #   first column stands.
 D3FIRST_EFFECTIVE = {
-    'boss-aquamentus': 'd5f7692aff9668ce', 'boss-digdogger': 'd369a31b36343f31', 'boss-dodongo': 'fbdcffe1c938ec60',
+    'boss-aquamentus': 'f5a1e41bf2f7cf75', 'boss-digdogger': 'd369a31b36343f31', 'boss-dodongo': 'fbdcffe1c938ec60',
     'boss-gleeok': '5eccccd1be2d634e', 'boss-gohma': '0742f74625d2967a', 'boss-manhandla': 'dd9bd5297b3a48b3',
     'd2-rope': '0d25ca4a713169f1', 'darknut': 'c979d632db2589ec', 'dodongo-crossing': '479cb544647e6fca',
     'equipment-room': 'bcedd0f362356c68', 'ganon': '02b86380d36d1849', 'gibdo': '4d058dca69f1f683',
@@ -494,7 +494,7 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     require_rom()
     tasks = sorted(p.stem for p in task_files(ROOT / 'specialists' / 'd3first'))
     assert tasks == sorted(GENERATION) == sorted(SpecialistConfig.names())
-    crossed = {'boss-aquamentus', 'boss-digdogger', 'boss-gohma', 'dodongo-crossing', 'equipment-room', 'ganon', 'lanmola',
+    crossed = {'boss-digdogger', 'boss-gohma', 'dodongo-crossing', 'equipment-room', 'ganon', 'lanmola',
                'moldorm', 'pols-voice'}
     for family in GENERATION:
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
@@ -512,7 +512,8 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         # 2.1.0.0 (the owner, Dec 26): a stall is a failure in every task but the Wallmasters', by the console's frames.
         task = config.to_dict()
         stall = (task['endings'].get('no-damage'), task['endings'].get('max-steps'), task.get('no_damage_frames'))
-        cutoff = 1800 if family.startswith('ow-') or family in crossed else 1440 if family == 'boss-gleeok' else 2400
+        cutoff = 1800 if family.startswith('ow-') or family in crossed else 2400
+        cutoff = {'boss-gleeok': 1440, 'boss-aquamentus': 900}.get(family, cutoff)      # shorter, or they stand off
         assert stall == ((None,) * 3 if family == 'wallmaster' else ('hard-failure', 'hard-failure', cutoff)), family
         # 2.1.0.0, no pay for range (the owner, Dec 25): a shot's hit pays the blade's 0.25, and nothing pays distance.
         reward = task['reward']

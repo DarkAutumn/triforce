@@ -46,7 +46,10 @@ max_steps: 400
 endings:
   no-damage: hard-failure
   max-steps: hard-failure
-no_damage_frames: 1800                  # 2.1.0.0: in frames (`_generation.yaml`), 150 decisions of 12
+# 2.1.0.0: in frames (`_generation.yaml`). 1,800 was too long here: gen8-boss-aquamentus' two seeds won every real arrival, but hid at the
+# probe above (94 and 100 of 100; gen7's teacher, 150 decisions or about 1,500 frames: 0, and won 53). No other teacher of a fight hid at one heart. 999 of
+# 1,000 visits of 2.0.6.1's 9,468 stay under 575 quiet frames, three were over 900 (1,472, 1,175, 1,151).
+no_damage_frames: 900
 warm_start: null
 notes: Kill Aquamentus, collect the heart container, then leave east into the triforce room (0x36). The objective permits
   no correct exit before the heart is collected.
