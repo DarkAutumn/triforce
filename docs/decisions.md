@@ -5468,3 +5468,11 @@ unused arrivals. The taught student was **1.66 ± 0.35 s slower** than the plain
 the fighting. So: no planner's labels in 2.1.0.0's data, and none recorded for 3x4d and 4x13. The push from the east is taught in Wizzrobe's own training
 (its starts and objective, already in the tasks). Touches of the Bubbles fell only with labels that refuse a touch (0.34 ± 0.13 a visit), which is the hit
 aid's way; its trial goes on. Not known: whether near-equal moves, hidden memory or too few visits are the cause.
+
+## 2026-12-26 — Students learn from teachers that get hit less: on in 2.1.0.0's recording (`~/zelda/research/hit-aid/t2/README.md`)
+
+The hit aid (it refuses a teacher's move that costs a hit in copies of the game, and teaches a clean one in its place) while the demonstrations of twelve
+keys are recorded. Two students a side, 30 doors, 300 unseen arrivals each, 16,800 visits a side: hits **-13.9 ± 1.2%** (the rule asked for 10), Bubble
+touches -22.6%, hearts lost -11.8%, wins +0.02 ± 0.06 points, time -0.09 ± 0.24%; each aided student beats each plain one. So 2.1.0.0's any% recording runs
+with `--hit-aid --hit-aid-plain 7x0d 7x2a --hit-aid-sure-plain 1x35 6x3a 6x58 8x5e 9x04 5x04c 9x4fc` for those keys; the room lists are checked again on the
+new teachers. It costs about 0.7 hours. It is a teacher's aid alone: nothing of it acts when the network plays.
