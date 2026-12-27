@@ -3262,6 +3262,19 @@ pub fn exit_taken_is_correct(
     exit_is_correct_at(map, from, tile, objective, location)
 }
 
+/// Whether `change` takes Link out of the room otherwise than by an exit of `objective`, the one of `change.previous`: a
+/// room change that isn't correct ([`exit_taken_is_correct`]) or a wrong maze loop, as the `exit-wrong` ending judges
+/// them (a retreat counts too: it is no exit of the objective's).
+pub fn leaves_wrongly(map: &GameMap, change: &crate::change::Change, objective: &Objective) -> bool {
+    match change.maze_loop() {
+        Some(l) => !l.correct(&objective.next_rooms),
+        None => {
+            change.changed_location()
+                && !exit_taken_is_correct(map, change, objective, change.state.full_location())
+        }
+    }
+}
+
 /// `exit_is_correct` from Link's room and tile (`GameView::path_tile`: an exit left over the status bar, game.yaml exit
 /// `hud`, is correct only from the band).
 pub fn exit_is_correct_at(

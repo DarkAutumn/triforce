@@ -24,7 +24,7 @@ mod thinking;
 
 pub use actor::{ActorScratch, PolicyActor};
 pub use external::{ExternalQueue, HybridActor, HybridScratch, ModelLease, Net, Request, Taken};
-pub use envs::{ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, PoolChainEnv, PoolSpecialistEnv, TaskEnv, TrainEnv};
+pub use envs::{ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, PoolChainEnv, PoolSpecialistEnv, TaskEnv, TrainEnv, room_number};
 pub use nes::{Origin, PoolNes, PoolState, PoolStore, RgbFn};
 pub use search::{GumbelSearch, SearchConfig, SearchScratch};
 
