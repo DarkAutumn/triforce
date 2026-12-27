@@ -347,7 +347,7 @@ def test_a_clock_that_jumps_holds_nobody(queue):
 def test_after_ok_skips_a_job_whose_job_failed_and_after_runs_it(queue):
     first = queue.add(status='running', place='regular-1', admitted_ts=NOW - 100)
     any_end, only_ok = (queue.add(after=json.dumps([first]), after_ok=ok) for ok in (0, 1))
-    assert queue.turn(any_end).waits == f'waits for #{first} (running) to end (--after)'
+    assert queue.turn(any_end).waits == f'waits for #{first} ? (running) to end (--after)'
     q.update(queue.con, first, status='failed', exit_code=1, finished_ts=NOW + 10)
     queue.die(first)
     assert queue.turn(only_ok, NOW + 200).skip == (f'not run: #{first} failed (exit 1), and --after-ok asks each to '

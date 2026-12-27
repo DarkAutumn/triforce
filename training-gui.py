@@ -1582,7 +1582,7 @@ def loads_tip(line: dict | None) -> str:
 
 def job_view(job: dict, now: float, place: int | None = None, has_plan: bool = False, loads=None) -> dict:
     """A job's card, as the window draws it with its widgets (``JobCard``) and the web view with its elements (the
-    ASCII bar is ``triforce job list``'s alone): 'headline' (agent, task, sub-task), 'description', 'state'
+    ASCII bar is ``triforce job list``'s alone): 'headline' (number, agent, task, sub-task), 'description', 'state'
     (``jobqueue.tags`` without the running step, which the steps' list shows) in 'color' (``job_color``),
     'counters' (``job_counters``), 'speed' (``job_speed``: [(line, colour)] under the counters), 'steps' (a build's
     and a test's: [{'name', 'status'}], status pending, running, completed or failed), 'note' (a running job that
@@ -1599,10 +1599,15 @@ def job_view(job: dict, now: float, place: int | None = None, has_plan: bool = F
     flags = [{'level': flag.get('level'), 'code': flag.get('code'), 'text': flag.get('text'),
               'color': (C.bad if flag.get('level') == 'red' else C.warn)}
              for flag in job.get('flags') or []]
-    return {'headline': jobqueue.headline(job), 'description': job.get('description') or '',
+    return {'headline': job_headline(job), 'description': job.get('description') or '',
             'state': jobqueue.tags({**job, 'steps': None}, now, place), 'color': job_color(job, now),
             'counters': job_counters(job, now, has_plan), 'speed': job_speed(job), 'steps': steps, 'note': note,
             'flags': flags, 'command': job_command(job), 'load': job_load(job, loads)}
+
+
+def job_headline(job: dict) -> str:
+    """A job's first line, its number first: other jobs name it by that (``waits: after #12345``)."""
+    return f"#{job['id']}   {jobqueue.headline(job)}"
 
 
 def job_command(job: dict) -> str:
@@ -1718,7 +1723,7 @@ def job_timing(job: dict, now: float) -> str:
 def job_box(job: dict, model: Training, now: float, place: int | None = None, loads=None) -> dict:
     """The one box of a job that has a plan (the owner, Nov 23: the job's card and its plan's header were two boxes
     saying the same things "all over the place"), as the window's ``Header`` and the web view draw it:
-    'headline' (the job's ``Agent: A   Task: T   Sub-task: S``; the plan's combined name is gone), 'pills' ([(text,
+    'headline' (the job's ``#N   Agent: A   Task: T   Sub-task: S``; the plan's combined name is gone), 'pills' ([(text,
     colour)]: the job's state, QUEUED #n while it waits; the plan's kind; its checkout and branch), 'description',
     'facts' ([(text, colour)], one line, nothing said twice: the place and time against the estimate (``job_timing``),
     OVERRUN in the warning colour, then the plan's start, host and pid, budget and evaluations
@@ -1748,7 +1753,7 @@ def job_box(job: dict, model: Training, now: float, place: int | None = None, lo
     flags = [(' — '.join(flag_lines(flag)), C.bad if flag.get('level') == 'red' else C.warn)
              for flag in job.get('flags') or []]
     counters = [counter for counter in job_counters(job, now, has_plan=True) if counter['label']]
-    return {'headline': jobqueue.headline(job), 'pills': [(text, pill) for text, pill in pills if text],
+    return {'headline': job_headline(job), 'pills': [(text, pill) for text, pill in pills if text],
             'description': job.get('description') or '', 'facts': facts, 'flags': flags, 'bar': len(model.runs) > 1,
             'counters': counters, 'speed': job_speed(job), 'command': job_command(job), 'load': job_load(job, loads)}
 

@@ -234,7 +234,7 @@ def numbered(jobs: list[dict]) -> list[tuple]:
 @dataclass
 class After:
     """Where a waiting job's ``--after`` stands (``after_states``): ``pending``, the jobs it still waits for, each
-    (id, status); ``failed``, why an ``--after-ok`` job will not run (None while it may)."""
+    (id, name, status); ``failed``, why an ``--after-ok`` job will not run (None while it may)."""
     pending: list = field(default_factory=list)
     failed: Optional[str] = None
 
@@ -249,12 +249,14 @@ def after_states(con: sqlite3.Connection, jobs: list[dict]) -> dict:
         return {}
     ids = sorted({job_id for job in waiting for job_id in job['after']})
     rows = {row['id']: dict(row) for row in con.execute(
-        f"SELECT id, status, exit_code, finished_ts FROM jobs WHERE id IN ({', '.join('?' * len(ids))})", ids)}
+        f"SELECT id, name, status, exit_code, finished_ts FROM jobs WHERE id IN ({', '.join('?' * len(ids))})", ids)}
     states = {}
     for job in waiting:
-        named = [rows.get(job_id, {'id': job_id, 'status': 'gone', 'exit_code': None, 'finished_ts': None})
+        named = [rows.get(job_id, {'id': job_id, 'name': None, 'status': 'gone', 'exit_code': None,
+                                   'finished_ts': None})
                  for job_id in job['after']]
-        state = After(pending=[(row['id'], row['status']) for row in named if row['status'] in q.LIVE])
+        state = After(pending=[(row['id'], row['name'] or '?', row['status']) for row in named
+                               if row['status'] in q.LIVE])
         if not state.pending:
             bad = [row for row in named if row['status'] != 'completed'] if job.get('after_ok') else []
             if bad:
@@ -503,9 +505,9 @@ def _offered(con: sqlite3.Connection, job_id: Optional[int], now: float) -> bool
 def _hold_after(job: dict, state: Optional[After]) -> tuple[str, str]:
     if state is not None and state.failed:
         return 'after', f"will not run: {state.failed}, and --after-ok asks each to complete"
-    pending = state.pending if state is not None else [(job_id, '?') for job_id in job['after']]
-    return ('after ' + ' '.join(f'#{job_id}' for job_id, _ in pending),
-            f"waits for {' and '.join(f'#{job_id} ({status})' for job_id, status in pending)} to end "
+    pending = state.pending if state is not None else [(job_id, '?', '?') for job_id in job['after']]
+    return ('after ' + ' '.join(f'#{job_id}' for job_id, _, _ in pending),
+            f"waits for {' and '.join(f'#{job_id} {name} ({status})' for job_id, name, status in pending)} to end "
             f"(--after{'-ok' if job.get('after_ok') else ''})")
 
 
