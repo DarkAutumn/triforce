@@ -39,7 +39,7 @@ impl RewardTrack {
     /// An episode of `config`'s specialist starting at `state`, whose route objective is `objective`.
     pub fn new(config: Arc<SpecialistConfig>, state: &GameView, objective: &Objective) -> Result<Self, ConfigError> {
         let mut track = RewardTrack {
-            critic: GameplayCritic::for_config(&config)?,
+            critic: GameplayCritic::for_state(&config, state)?,
             end_conditions: EndConditions::for_config(&config),
             linger: LingerTracker::default(),
             hearts: HeartTracker::default(),
@@ -52,8 +52,13 @@ impl RewardTrack {
         Ok(track)
     }
 
+    /// [`GameplayCritic::pays_by_damage`].
+    pub fn pays_by_damage(&self) -> bool {
+        self.critic.pays_by_damage()
+    }
+
     /// The next episode starts at `state` (as a training reset: the critic and the end conditions forget the
-    /// last one).
+    /// last one). In the same pay as the last: a track whose [`SpecialistConfig::pays_by_damage`] changes is made anew.
     pub fn restart(&mut self, state: &GameView, objective: &Objective) {
         self.attached = attach(&self.config, state, objective);
         self.begin(state);

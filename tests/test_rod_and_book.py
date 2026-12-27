@@ -250,8 +250,6 @@ def test_an_any_percent_network_goes_on_as_a_100_percent_one_end_to_end(tmp_path
     wand's group, repaired, trained an update, saved under the wand's schemas; then it plays the door, its recording
     names the four forms, and the any% task refuses it as its own refuses the any% network."""
     require_state('hundred_6_19n_0')
-    for module in (inputs, collect):
-        monkeypatch.setattr(module, 'check_route_tables', lambda *args, **kwargs: None)     # no 100% game exists yet
     small = {'d_model': 32, 'layers': 1, 'link_out': 32, 'hidden_dim': 32, 'depth': 1, 'hit_dim': 32, 'hit_depth': 1,
              'feed': True}
     groups = ['type', 'features', 'rel', 'threat', 'chase', 'shooter', 'wizzrobe']

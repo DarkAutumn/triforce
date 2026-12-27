@@ -618,6 +618,8 @@ def validate(root, processes: int = 1) -> dict:
     for door, row in manifest.get('doors', {}).items():
         row['states'] = by_door.get(door, 0)
     manifest['states'] = kept
+    if manifest.get('relay'):       # one begun before it said its console timing played the first
+        manifest['relay'].setdefault('timing', 'V1')
     manifest['validated'] = {**identity(route), 'date': time.strftime('%Y-%m-%d'), 'code': code()['commit'],
                              'moved': dict(sorted(moved.items()))}
     write_json_atomic(root / MANIFEST, manifest, indent=1)

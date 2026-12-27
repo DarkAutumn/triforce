@@ -97,6 +97,7 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
                     for p in task.resolve_start_states(str(REPO_STATES_DIR))})
     path = tmp_path / 'chain_hp.d3first.json'
     monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
+    (tmp_path / 'entry_rule.d3first.json').write_text('{}')      # the reset rule is there (check_route_tables)
     # A table of the old format (Teach61's, hearts by room): no table of GENERATION_MODEL's arrivals.
     path.write_text(json.dumps({'7:0x1b': [2.0] * _native.MIN_CHAIN_SAMPLES}))
     with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.8 of its seed resets.*"
@@ -276,14 +277,12 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
     refit = 'doors' in table and (table.get('provenance') or {}).get('model') == GENERATION_MODEL
-    refused, awaited, untrainable = [], [], []
+    refused, awaited = [], []
     for path in task_files():
         config = load_specialist(str(path))
         if path.parent.name == 'hundred':
-            # The 100% route's tasks: no arrival table, no training (check_route_tables), states installed or not.
-            with pytest.raises(MissingInput, match='no arrival table, no training'):
-                check_task(config, REPO_STATES_DIR, None)
-            untrainable.append(path.name)
+            # The 100% route's tasks: the relay's table is there and its harvest a launch input; no track is yet.
+            check_task(config.replace(harvested_fraction=0.0), REPO_STATES_DIR, None)
             continue
         if config.arrivals_from == GENERATION_MODEL:
             # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this
@@ -314,7 +313,6 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     assert refit or (generation <= set(refused) and all(p.startswith(('d3first/', 'experiments/')) for p in refused))
     waiting = {f'd3first/{family}.yaml' for family in ('ow-ghini', 'ow-zora', 'wizzrobe')}
     assert set(awaited) <= waiting | {'experiments/heart-scale/wizzrobe-57.yaml'}, awaited
-    assert sorted(untrainable) == sorted(p.name for p in (ROOT / 'specialists' / 'hundred').glob('*.yaml'))
 
 
 # Round 40 (Tracks40): the seed states whose stale tracks left the generation's curricula and that the explorer did
@@ -615,7 +613,7 @@ def test_no_other_routes_data_changes_an_any_percent_task():
     another route's rooms and states live in that route's own tasks. `hundred`'s are `specialists/hundred/`, one
     for every family its steps name and no other file, each what `triforce.route_tasks` writes: `d3first`'s task of
     the family on the route's own states, with the rooms the route's map tags (its own among them, each with a
-    start-state glob), the two fitted tables off for a stated reason, the magic wand on with the pay it needs
+    start-state glob), the relay's arrivals, the heart price off, the magic wand on with the pay it needs
     (docs/wand-action.md) and the candle in the families whose trees it burns; nothing else differs. So a chain of the
     route plays every family with the switches a `d3first` chain does, but for the heart price it has no table for, the
     wand with its pay and those candles."""
@@ -639,24 +637,23 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         own = load_specialist(str(path)).to_dict()
         theirs = load_specialist(str(ROOT / 'specialists' / 'd3first' / path.name)).to_dict()
         differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
-        assert {'state_routes', 'ram_randomization'} <= differing, family
-        assert differing <= {'state_routes', 'ram_randomization', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
+        assert {'state_routes', 'arrivals_from'} <= differing, family
+        assert differing <= {'state_routes', 'arrivals_from', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
         extra = {'wand': True, **({'candle': True} if family in trees.values() else {})}
         assert own['items'] == {**theirs['items'], **extra} and 'wand' not in theirs['items'], family
         assert (own['state_routes'], theirs['state_routes']) == (['hundred'], ['d3first']), family
-        # The draws: the two table shares off, each with its reason; every other draw is d3first's.
-        draws, their_draws = own['ram_randomization'], theirs['ram_randomization']
-        assert not draws.get('chain_hp') and not draws.get('chain_bombs'), family
-        assert all('100% game' in draws['reasons'][key] for key in ('chain_hp', 'chain_bombs')), family
-        assert {key for key in draws.keys() | their_draws.keys() if draws.get(key) != their_draws.get(key)} \
-            <= {'chain_hp', 'chain_bombs', 'reasons'}, family
-        # The reward: the heart price off (it reads a table); a swing paid by its damage alone, sword and wand alike
-        # (docs/wand-swing-study.md 7), so no term for its range or for Patra's orbiters; every other term d3first's.
+        # The draws are d3first's, from the relay's arrivals (the route's own table and harvest).
+        assert own['arrivals_from'] == route_tasks.ARRIVALS, family
+        assert (own['ram_randomization'], own['harvested_fraction']) == (theirs['ram_randomization'],
+                                                                         theirs['harvested_fraction']), family
+        assert (own['ram_randomization']['chain_hp'], own['ram_randomization']['chain_bombs']) == (0.5, 0.8), family
+        # The reward: the heart price off (it reads a table); a swing paid by its damage where he holds the rod
+        # (docs/wand-swing-study.md 7; trial T6), by d3first's own terms before it; every other term d3first's.
         price = own['reward']['heart_value']
         assert (price.get('exit', False), price.get('potential', 0), price.get('min_per_heart', 0)) == (False, 0, 0)
-        assert (own['reward']['swing_damage'], own['reward']['burn_in_reach']) == (0.0625, 1.0), family
-        swing = {'heart_value', 'swing_damage', 'burn_in_reach', *route_tasks.SWING_TERMS}
-        assert not any(own['reward'].get(key) for key in route_tasks.SWING_TERMS), family
+        assert {key: own['reward'][key] for key in route_tasks.SWING_PAY} == {
+            'swing_damage': 0.0625, 'burn_in_reach': 1, 'swing_damage_with_rod': True, 'decay_beyond_health': True}, family
+        swing = {'heart_value', *route_tasks.SWING_PAY}
         assert {key: value for key, value in own['reward'].items() if key not in swing} \
             == {key: value for key, value in theirs['reward'].items() if key not in swing}, family
         # The rooms: each tagged with the family on the route's own map, every room of the route's steps of the
@@ -683,17 +680,35 @@ def test_no_other_routes_data_changes_an_any_percent_task():
             assert {key for key in slot.keys() | theirs_slot.keys() if slot.get(key) != theirs_slot.get(key)} \
                 <= {'reward', 'items'}, family
     assert own_rooms == {
-        'goriya': ['(2, 0x4f)'], 'trap-room': ['(2, 0x3f)'], 'ow-zora': ['(0, 0x2d, cave)'],
-        'ow-start': ['(0, 0x0e)', '(0, 0x0e, cave)'], 'stalfos-keese-gel': ['(5, 0x16)', '(5, 0x17)'],
-        'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)'],
-        'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
-        'ow-lynel': ['(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
-        'ow-moblin': ['(0, 0x4d, cave)', '(0, 0x6b)', '(0, 0x6b, cave)', '(0, 0x6c)'],
-        'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
-        'like-like': ['(6, 0x19)'], 'wizzrobe': ['(6, 0x09)'],
+        'boss-gleeok': ['(6, 0x18)'],
+        'boss-gohma': ['(8, 0x1e)'],
+        'boss-manhandla': ['(4, 0x10)', '(8, 0x2e)', '(8, 0x7d)'],
+        'd2-rope': ['(2, 0x6d)'],
+        'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
+        'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)'],
         'equipment-room': ['(6, 0x75, cave)', '(8, 0x0f, cave)', '(8, 0x6f, cave)'],
-        'boss-gohma': ['(8, 0x1e)'], 'boss-manhandla': ['(8, 0x2e)', '(8, 0x7d)'], 'darknut': ['(8, 0x1f)', '(8, 0x7c)'],
-        'dodongo-crossing': ['(7, 0x48)', '(7, 0x58)']}
+        'gibdo': ['(5, 0x34)', '(5, 0x46)'],
+        'goriya': ['(2, 0x4f)'],
+        'like-like': ['(6, 0x19)'],
+        'moldorm': ['(7, 0x7a)'],
+        'ow-boulder': ['(0, 0x08)', '(0, 0x16)'],
+        'ow-ghini': ['(0, 0x20)', '(0, 0x30)'],
+        'ow-leever': ['(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)', '(0, 0x7c)'],
+        'ow-lynel': ['(0, 0x04)', '(0, 0x14)', '(0, 0x15)', '(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)'],
+        'ow-moblin': ['(0, 0x43)', '(0, 0x4b)', '(0, 0x4d, cave)', '(0, 0x4e)', '(0, 0x5e)', '(0, 0x6b)',
+            '(0, 0x6b, cave)', '(0, 0x6c)', '(0, 0x72)'],
+        'ow-octorok': ['(0, 0x49)', '(0, 0x69)', '(0, 0x6a)'],
+        'ow-peahat': ['(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)'],
+        'ow-start': ['(0, 0x0e)', '(0, 0x0e, cave)'],
+        'ow-tektite': ['(0, 0x79)', '(0, 0x7a)'],
+        'ow-zora': ['(0, 0x2d, cave)', '(0, 0x35)', '(0, 0x36)', '(0, 0x7f)'],
+        'patra': ['(9, 0x21)', '(9, 0x71)'],
+        'pols-voice': ['(5, 0x77)'],
+        'stalfos-keese-gel': ['(1, 0x54)', '(4, 0x70)', '(5, 0x16)', '(5, 0x17)', '(7, 0x68)', '(7, 0x6a)'],
+        'trap-room': ['(2, 0x3f)'],
+        'vire': ['(9, 0x24)'],
+        'wizzrobe': ['(6, 0x09)', '(6, 0x1a)', '(6, 0x3c)', '(6, 0x7a)', '(9, 0x46)'],
+        'zol': ['(8, 0x7f)']}
 
 
 def test_the_wrap_ways_are_on_for_0x1e_and_0x31_alone():
@@ -795,15 +810,17 @@ def test_no_other_routes_task_draws_the_hundred_routes_states(tmp_path):
 
 def test_no_arrival_table_no_training(tmp_path, monkeypatch):
     """A task that draws a route's own states trains only once that namespace's arrival table exists
-    (`inputs.check_route_tables`, the first table check of `check_task`): the 100% route's `hundred` has none, so a
-    task naming `hundred` is refused whatever shares it draws; the bare names' and `d3first`'s tables exist, and
-    no task of theirs is stopped there."""
+    (`inputs.check_route_tables`, the first table check of `check_task`): without `hundred`'s a task naming it is refused
+    whatever shares it draws, and without its reset rule too; no task of the bare names or `d3first` is stopped."""
     require_rom()
     states = tmp_path / 'states'
     states.mkdir()
     for path in REPO_STATES_DIR.glob('d3first_5_*.state'):
         os.symlink(path, states / f"hundred_{path.name[len('d3first_'):]}")
-    assert not Path(chain_hp.table_path('hundred')).exists(), "the 100% route has a table: rewrite this test"
+    shipped = chain_hp.table_path
+    inputs.check_route_tables(load_specialist('darknut').replace(state_routes=['hundred']), str(states))
+    monkeypatch.setattr(chain_hp, 'table_path',
+                        lambda namespace: tmp_path / 'chain_hp.hundred.json' if namespace == 'hundred' else shipped(namespace))
     named = load_specialist('darknut').replace(state_routes=['hundred'])
     assert named.resolve_start_states(str(states))
     refusal = r"namespace 'hundred' and .*chain_hp\.hundred\.json is not there: no arrival table, no training"
@@ -817,6 +834,11 @@ def test_no_arrival_table_no_training(tmp_path, monkeypatch):
         with pytest.raises(MissingInput, match=refusal):
             inputs.check_route_tables(config, str(states), start)
     assert inputs.check_route_tables(d3first, str(states), 'd3first_3_59n_0') is None
+    # The table alone is not enough.
+    (tmp_path / 'chain_hp.hundred.json').write_text('{}')
+    with pytest.raises(MissingInput, match='entry_rule.hundred.json is not there: no reset rule, no training'):
+        inputs.check_route_tables(named, str(states))
+    (tmp_path / 'chain_hp.hundred.json').unlink()
     with pytest.raises(MissingInput, match=refusal):
         train.main(['--specialist', str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'), '--iterations', '1',
                     '--parallel', '1', '--no-curriculum', '--no-task-demos', '--models-dir', str(tmp_path), '--device', 'cpu',

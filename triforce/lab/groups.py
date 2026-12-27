@@ -168,7 +168,12 @@ def _network(block, where: str) -> dict:
 
 
 def get(name: str, path: Optional[Path] = None) -> Group:
-    """The teacher ``name`` (SystemExit listing the file's teachers when there is none)."""
+    """The teacher ``name`` (SystemExit listing the file's teachers when there is none), of ``path`` or, without one, of
+    ``GROUPS_FILE`` or another route's file beside it (``groups.hundred.yaml``), whose teachers' names start with the
+    route's."""
+    if path is None:
+        path = next((other for route in [name.partition('-')[0]]
+                     if (other := GROUPS_FILE.with_name(f'{GROUPS_FILE.stem}.{route}.yaml')).is_file()), None)
     groups = load(path)
     if name not in groups:
         raise SystemExit(f"--group {name}: no such teacher in {path or GROUPS_FILE} (teachers: "

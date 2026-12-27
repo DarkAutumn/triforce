@@ -238,6 +238,9 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
 
 ### Groups of families (the generation's teachers)
 
+Another route's own teachers are in `triforce/groups.<route>.yaml` (`groups.hundred.yaml`), their names starting with the
+route's, by which `--group` finds the file.
+
 `triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
 `family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
 env shares by member: four groups (`overworld`, `walkers`, `others` of Pols Voice and Lanmola, `rooms`), four families
@@ -937,7 +940,7 @@ Each stops the run before the queue gives it a place (exit 2), with what to chan
   refused as the arguments are read): use `-` or `_`;
 - a task with no `state_routes` and no `--state-route` (it would draw `d2first`'s states beside `d3first`'s):
   `--state-route d3first` (`--group` sets it), or `--all-routes` for a run meant to;
-- a task of a route without a fitted arrival table (the 100% route's: `inputs.check_route_tables`): fit it first;
+- a task of a route without a fitted arrival table or a reset rule (`inputs.check_route_tables`): build them first;
 - a task's `warm_start` (the lab never loads one: `--load` names the start, and the generation trains from scratch):
   set it to null, or `--allow-warm-start` to train without it;
 - tasks that set an `obs.` switch differently (one network reads one observation);

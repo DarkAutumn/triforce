@@ -10,17 +10,19 @@ every family its steps name, and this writes them all, each:
   reaches both routes, and a chain of the route reads the switches the base route's teachers trained with
   (``env::config::CHAIN_FROM_ROUTE_TASK``, ``TRAINED_FROM_ROUTE_TASK``);
 - ``state_routes: [<route>]``: its own states alone;
-- ``rooms:`` the base task's rooms as far as the route's own map tags them with the family, and the rooms of the
-  route's steps beyond those (game.yaml's ``routes: [<route>]`` entries); ``start_states:`` the base task's globs
+- ``rooms:`` the base task's rooms as far as the route's own map tags them with the family, and beyond those the rooms
+  of the route's steps and any other its own game.yaml entries (``routes: [<route>]``) give the family; ``start_states:`` the base task's globs
   of the rooms a walk of the route enters and one for each such room they do not cover;
 - ``items: {wand: true}``: the magic wand in the swing (docs/wand-action.md), offered once Link holds the rod, and with it
-  the pay that prices a swing by its damage (``SWING_PAY``) in place of the terms that price its range (``SWING_TERMS``);
+  the pay that prices a swing by its damage (``SWING_PAY``), where he holds the rod; at the doors before it the base
+  task's own terms pay, as in the network it starts from;
 - ``candle: true`` beside it where the route burns a tree in a room of the family (a step out by the ``cave`` of a room
   whose game.yaml entrance is ``how: burn``) and the base task leaves the candle off: ``d3first`` burns only 0x6d's;
-- its two fitted tables off, with the reason: the arrivals (``ram_randomization.chain_hp`` and ``chain_bombs``) and
-  the heart price (``reward.heart_value``). No whole game of the route exists to fit them from; with them off the
-  task loads, is played and is walked, and ``inputs.check_route_tables`` refuses a training of it until the route's
-  arrival table exists.
+- ``arrivals_from:`` the relay's model (``ARRIVALS``): the shares of real hearts, bombs and harvested arrivals are the
+  base task's, drawn from the route's own table and harvest. The doors of the plain way, which no clip game enters, are
+  declared by the table (``provenance.mapping.unfitted``). ``inputs.check_route_tables`` refuses a training of a task
+  whose route has no arrival table;
+- the heart price (``reward.heart_value``) off: its table waits for whole games of the route's own network.
 
 Run it after any change to the route's steps or own rooms; ``--check`` writes nothing and exits 1 if a file would
 change (``tests/test_inputs.py`` holds the folder to it). It reads the loaded data, and the loader refuses a new room
@@ -44,13 +46,14 @@ from .paths import SPECIALISTS_DIR
 from .specialist import load_specialist
 
 ROUTE, BASE = 'hundred', 'd3first'
-WHY = "no 100% game exists to fit {table} from (the owner, Dec 25: nothing trains for it yet)"
+# Whose games the route's arrivals are: the relay's (``triforce.relay``), 2.0.6.1's network from power on to Zelda.
+ARRIVALS = 'relay-2.0.6.1'
 # A `start_states` glob of one room's door states (`3_4b*_[0-9]`); anything else (`start`) is kept as it is.
 ROOM_GLOB = re.compile(r'\d_[0-9a-f]{2}')
 # What a unit of a swing's damage pays, and what a burn costs where the blade could have reached (docs/wand-swing-study.md
-# 7: the owner and the lead, Dec 25); and the terms that pay a swing by its range or its place, off beside it.
-SWING_PAY = {'swing_damage': 0.0625, 'burn_in_reach': 1}
-SWING_TERMS = ('beam_kill_reward', 'beam_timed_reward', 'beam_unfired_penalty', 'orbiter_hit')
+# 7: the owner and the lead, Dec 25), with the room's decay by health; from the rod on alone (trial T6, Dec 26: with the
+# wooden sword, all this route has until then but for 15 doors, the pay by damage only cost hits).
+SWING_PAY = {'swing_damage': 0.0625, 'burn_in_reach': 1, 'swing_damage_with_rod': True, 'decay_beyond_health': True}
 
 
 def room_text(room) -> str:
@@ -72,14 +75,16 @@ def families(route: str = ROUTE) -> list:
 
 def own_rooms(route: str, base: str, family: str) -> tuple:
     """``(kept, own)``: the rooms of ``base``'s task of ``family`` that ``route``'s own map tags with the family, as
-    written there; and the rooms of ``route``'s steps of the family beyond them, as sorted ``(level, room,
-    in_cave)``."""
+    written there; and beyond them the rooms of ``route``'s steps of the family and those no step enters that its own
+    game.yaml entries tag with it (0:0x4e: a game walks in by mistake), as sorted ``(level, room, in_cave)``."""
     theirs = load_specialist(os.path.join(SPECIALISTS_DIR, base, f'{family}.yaml')).to_dict()
     kept = [room for room in theirs['rooms'] if _native.specialist_for(room, route) == family]
     listed = {room.replace(' ', '') for room in kept}
-    played = sorted({(step['level'], step['room'], step['in_cave']) for step in _native.route_steps(route)
-                     if step['specialist'] == family})
-    return kept, [room for room in played if room_text(room).replace(' ', '') not in listed]
+    played = {(step['level'], step['room'], step['in_cave']) for step in _native.route_steps(route)
+              if step['specialist'] == family}
+    played |= {(entry['level'], int(entry['location'], 16), bool(entry.get('in_cave'))) for entry in map_entries()
+               if entry.get('routes') == [route] and entry.get('specialist') == family}
+    return kept, [room for room in sorted(played) if room_text(room).replace(' ', '') not in listed]
 
 
 def walked_rooms(route: str, family: str) -> list:
@@ -95,11 +100,16 @@ def covers(glob: str, room) -> bool:
 
 
 @lru_cache(maxsize=1)
+def map_entries() -> list:
+    """game.yaml's room entries as written, a route's own among them."""
+    with open(Path(__file__).with_name('game.yaml'), encoding='utf-8') as file:
+        return yaml.safe_load(file)['rooms']
+
+
+@lru_cache(maxsize=1)
 def burn_entrances() -> frozenset:
     """The rooms with a tree over their cave, ``(level, room)`` (game.yaml's entrances of ``how: burn``)."""
-    with open(Path(__file__).with_name('game.yaml'), encoding='utf-8') as file:
-        rooms = yaml.safe_load(file)['rooms']
-    return frozenset((entry['level'], int(entry['location'], 16)) for entry in rooms
+    return frozenset((entry['level'], int(entry['location'], 16)) for entry in map_entries()
                      if (entry.get('entrance') or {}).get('how') == 'burn')
 
 
@@ -121,9 +131,8 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     if own:
         comment += (f", with the rooms only this route plays: {', '.join(room_text(room) for room in own)} "
                     f"(game.yaml's `routes: [{route}]` entries tag them)")
-    comment += (". Its two tables are off and say why below: nothing trains for 100% yet (the owner, Dec 25), and "
-                "the launcher refuses a training of it until the route's arrival table exists "
-                "(inputs.check_route_tables). Written with every other family the route plays by `python -m "
+    comment += (". Its arrivals are the relay's (docs/routes/hundred.md); the launcher refuses a training of it without "
+                "the route's arrival table (inputs.check_route_tables). Written with every other family the route plays by `python -m "
                 "triforce.route_tasks`: change the route, then run it again.")
     lines = textwrap.wrap(comment, 118, initial_indent='# ', subsequent_indent='# ', break_long_words=False,
                           break_on_hyphens=False)
@@ -144,16 +153,14 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
     lines.append("items: {candle: true, wand: true}   # the trees this route burns are this family's rooms" if burns
                  else "items: {wand: true}")
     namespace = _native.route_namespace(route)
-    why = WHY.format(table=f"chain_hp.{namespace}.json")
-    lines += ["ram_randomization:", "  chain_hp: 0", "  chain_bombs: 0", "  reasons:",
-              f"    chain_hp: \"{why}\"", f"    chain_bombs: \"{why}\"",
+    lines += [f"# The hearts and bombs of triforce/chain_hp.{namespace}.json and the harvested arrivals (the draws are {base}'s).",
+              f"arrivals_from: {ARRIVALS}",
               "reward:",
-              f"  # The heart price reads triforce/heart_value.{namespace}.json, which no 100% game exists to fit: off.",
+              f"  # The heart price reads triforce/heart_value.{namespace}.json, which waits for games of the route's own network: off.",
               "  heart_value: {exit: false, potential: 0, min_per_heart: 0}",
-              "  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);",
-              "  # nothing else may pay a swing's hit then."]
-    lines += [f"  {key}: {value:g}" for key, value in SWING_PAY.items()]
-    lines += [f"  {key}: 0" for key in SWING_TERMS if theirs['reward'].get(key)]
+              "  # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),",
+              "  # and nothing else pays its hit; at the doors before it, d3first's own terms pay."]
+    lines += [f"  {key}: {str(value).lower() if isinstance(value, bool) else format(value, 'g')}" for key, value in SWING_PAY.items()]
     if (theirs['reward'].get('clump_spot') or {}).get('kill'):
         lines.append("  clump_spot: {kill: 0}")
     return '\n'.join(lines) + '\n'

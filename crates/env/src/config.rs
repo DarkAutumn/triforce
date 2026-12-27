@@ -25,6 +25,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zelda::enums::ActionKind;
+use zelda::game::GameView;
 use zelda::room_entry::{DoorRule, EntryRule};
 use zelda::{GameMap, MapLocation};
 
@@ -531,6 +532,12 @@ pub struct RewardConfig {
     /// docs/wand-swing-study.md 5.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub burn_in_reach: Option<f64>,
+    /// `swing_damage`, and `decay_beyond_health` with it, only where Link holds the magic rod as the episode starts (a
+    /// chain: as he enters the room), where he has sword, wand and split to choose from. Everywhere else the task pays as
+    /// if it named neither, by the terms beside them, which may then be on (trial T6, Dec 26: with the wooden sword
+    /// alone the pay by damage only cost hits). Needs `swing_damage`; absent from the JSON while off, the default.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub swing_damage_with_rod: bool,
 }
 
 impl Default for RewardConfig {
@@ -577,6 +584,7 @@ impl Default for RewardConfig {
             split_both: SPLIT_BOTH,
             swing_damage: 0.0,
             burn_in_reach: None,
+            swing_damage_with_rod: false,
         }
     }
 }
@@ -1930,6 +1938,11 @@ impl SpecialistConfig {
         config.validated(&source, map)
     }
 
+    /// Whether an episode (a chain's room) that starts at `state` is paid by `reward.swing_damage`.
+    pub fn pays_by_damage(&self, state: &GameView) -> bool {
+        self.reward.swing_damage > 0.0 && (!self.reward.swing_damage_with_rod || zelda::wand::holds_rod(state))
+    }
+
     /// `drops_left_narrow` with its numbers; None: the ending as round 43 has it, or none.
     pub fn narrow_drops(&self) -> Option<NarrowDrops> {
         self.drops_left_narrow.then_some(NarrowDrops { bag: self.drops_left_bag, far: self.drops_left_far })
@@ -2083,7 +2096,11 @@ impl SpecialistConfig {
                 "needs reward.swing_damage: the wand's swings are paid by the damage they do (docs/wand-swing-study.md)".into(),
             ));
         }
-        // More damage always pays more only while nothing else pays a swing's hit.
+        if self.reward.swing_damage_with_rod && self.reward.swing_damage <= 0.0 {
+            return Err(fail("reward.swing_damage_with_rod", "says where reward.swing_damage pays: name that too".into()));
+        }
+        // More damage always pays more only while nothing else pays a swing's hit. With `swing_damage_with_rod` the
+        // critic leaves the hit terms out where the rod is held ([`GameplayCritic::for_state`]).
         if self.reward.swing_damage > 0.0 {
             if self.reward.burn_in_reach.is_none() {
                 return Err(fail(
@@ -2098,7 +2115,7 @@ impl SpecialistConfig {
                 ("reward.orbiter_hit", self.reward.orbiter_hit),
                 ("reward.clump_spot.kill", self.reward.clump_spot.kill),
             ] {
-                if value != 0.0 {
+                if value != 0.0 && (key == "reward.clump_spot.kill" || !self.reward.swing_damage_with_rod) {
                     return Err(fail(key, format!("reward.swing_damage pays swings by their damage alone: set 0, got {value}")));
                 }
             }
@@ -3634,6 +3651,12 @@ mod tests {
         ] {
             assert!(minimal(&bad).is_err(), "{bad} should be rejected");
         }
+        // With the rod alone: the hit terms may stay on for the doors before it.
+        let both = "swing_damage: 0.0625, burn_in_reach: 1, swing_damage_with_rod: true, orbiter_hit: 0.5";
+        let both = minimal(&format!("reward: {{{both}}}")).unwrap();
+        assert!(both.reward.swing_damage_with_rod && both.reward.beam_kill_reward > 0.0);
+        assert!(json["reward"].get("swing_damage_with_rod").is_none());
+        assert!(minimal("reward: {swing_damage_with_rod: true}").is_err());
     }
 
     #[test]

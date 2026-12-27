@@ -7,6 +7,8 @@ values.  The uniform draw it replaced gave most doors layouts no game shows ther
 import json
 from pathlib import Path
 
+import pytest
+
 from triforce import _native, emu, start_audit
 from triforce.specialist import load_specialist
 
@@ -100,18 +102,19 @@ def test_the_start_audit_reads_a_seed_state_against_the_rule():
     assert cave['cave'] and not cave['problems']
 
 
-def test_every_walked_door_is_planned_at_the_value_the_walk_brought():
+@pytest.mark.parametrize('route, least', [('d3first', 200), ('hundred', 300)])
+def test_every_walked_door_is_planned_at_the_value_the_walk_brought(route, least):
     """Stage78 (Dec 5, M25): the table was not rebuilt after Dungeon 9's walk, so 13 re-walked doors served the old
     walk's layouts (and their tracks were explored in them). Every seed state the walk made by real play is its door's
     `planned` value at the door's first visit, in its set at a later one (`start_audit`'s ``PLANNED``)."""
     require_rom()
-    rule = start_audit.load_rule('d3first')
+    rule = start_audit.load_rule(route)
     game = _native.Game(states_dir=str(REPO_STATES_DIR))
-    walked = json.loads((REPO_STATES_DIR / 'd3first_walk.json').read_text())['doors']
+    walked = json.loads((REPO_STATES_DIR / f'{route}_walk.json').read_text())['doors']
     rows = [start_audit.audit_state(game, str(REPO_STATES_DIR / name), rule) for name in sorted(walked)]
     start_audit.check_walked(rows, walked)
-    assert [r['state'] for r in rows if 'PLANNED' in r['problems']] == []
-    assert sum('planned' in r and walked[r['state']]['how'] in start_audit.WALKED_HOW for r in rows) > 200
+    assert [(r['state'], r['problems']) for r in rows if r['problems']] == []
+    assert sum('planned' in r and walked[r['state']]['how'] in start_audit.WALKED_HOW for r in rows) > least
 
 
 def test_the_audit_flags_a_walked_door_the_rule_plans_elsewhere():

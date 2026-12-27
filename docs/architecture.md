@@ -237,7 +237,7 @@ no side hit is the plain miss. A predicted beam hit counts for the side the beam
 `penalty-exposed-attack` read the beam's way (`beams::shot_direction`: the action's direction, the opposite when
 the turn never landed by frame 12). `history` sets `duration_1` beside `kind_SWORD`/`kind_BEAMS` for a split.
 
-**Swings by their damage** (docs/wand-swing-study.md 5; off everywhere so far): `reward: {swing_damage: 0.0625,
+**Swings by their damage** (docs/wand-swing-study.md 5; off in every `d3first` task): `reward: {swing_damage: 0.0625,
 burn_in_reach: 1}` pays SWORD, BEAMS and the wand's swings by the health they take, a full hit 0.25 with any sword, four
 times that where a boss can be hurt (Patra once her children are gone), never decayed there or with a worm
 (`env::swing_pay`: `reward-swing-damage`, outside the clamp, not halved by a hit), in place of `reward-hit` and the
@@ -248,7 +248,10 @@ swing's shot and fire keep an account in the ledger (`Prediction::swing`), whate
 both are over (`reward-swing-settled`, `penalty-swing-settled`), scaled up by the discount since. `burn_in_reach` is
 what a burn on a monster within the blade's reach from where Link fired costs, in blade hits; it has no default. A task
 that leaves it out, or that also pays `beam_kill_reward`, `beam_timed_reward`, `beam_unfired_penalty`, `orbiter_hit` or
-`clump_spot.kill`, is refused. `Session::swing_wand` plays the wand by itself or with the sword outside the mask's rules:
+`clump_spot.kill`, is refused. With `swing_damage_with_rod: true` (the 100% tasks) all of this, and `decay_beyond_health`
+with it, holds only in an episode, or a chain's room, that starts with the magic rod held
+(`SpecialistConfig::pays_by_damage`); elsewhere the task pays as if it named neither, by those terms, which it may then
+name. `Session::swing_wand` plays the wand by itself or with the sword outside the mask's rules:
 the studies' control.
 
 **The magic wand in the swing** (100% alone; docs/wand-action.md): `items: {wand: true}` (default false and not written
@@ -377,6 +380,8 @@ route step wants it) and in the objective (targets, outcomes).
   to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger; no
   CLIP N below `DOCK_CLIP_WEST_BOUND`), no give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`,
   `crates/zelda/tests/dock_warp.rs`.
+  `whirlwind_spots: true` (Dec 26, `hundred` alone): where the border band drops Link's B press the whirlwind step's
+  target is the nearest place where the recorder plays (`objectives::playable_spot`), not his own tile.
   `ganon_opening: true` (GanonScout, 2.0.4.0, d3first): at control in 9:0x42 (`objectives::ganon_opening`: his fight
   fresh, on the route's spawn `$50,$5D`, unhit, Link on the opening's column below its row, an uncursed sword the task
   leaves on) the mask is SWORD W alone and `Executor::walk_ganon_opening` walks the line, then stabs: the hit lands

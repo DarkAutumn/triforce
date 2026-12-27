@@ -129,11 +129,11 @@ def check_route_tables(config, states_dir=None, start_state: Optional[str] = Non
     ``state_routes``, or draws seed states of the namespace, or the run is pinned to one: ``start_state``) trains only
     once that namespace has a fitted arrival table (``triforce/chain_hp.<ns>.json``), whatever shares the task draws
     from it and whether or not the route's states are installed yet. Every launcher asks it: ``triforce.train``
-    (``check_task``, and by itself for a pinned start) and the lab (``lab.collect.parse_families``). A route no whole
-    game has played (the 100% route's ``hundred``) has none, and its tasks turn the table's draws off so that they load
-    and play; this keeps a training of one from starting on the ``hp`` draw, fallback hearts, by accident. Raises
-    ``MissingInput`` naming the table. The bare names' table and ``d3first``'s exist, so no task of theirs is stopped
-    here (``check_arrival_table`` judges what those hold)."""
+    (``check_task``, and by itself for a pinned start) and the lab (``lab.collect.parse_families``). It keeps a training
+    on a route nobody has played from starting on the ``hp`` draw, fallback hearts, by accident; and, with the reset
+    rule (``triforce/entry_rule.<ns>.json``) asked for too, from drawing monster layouts no game shows at its doors
+    (the 100% route's was missing on Dec 26, and only ``start_audit`` said so). Raises ``MissingInput`` naming the
+    file; ``check_arrival_table`` judges what the arrival table holds."""
     from .chain_hp import table_path                   # pylint: disable=import-outside-toplevel
     named = {_native.route_namespace(route) for route in config.to_dict().get('state_routes') or []}
     starts = config.resolve_start_states(states_dir) if start_state is None else [start_state]
@@ -145,6 +145,12 @@ def check_route_tables(config, states_dir=None, start_state: Optional[str] = Non
                 f"{config.name} draws start states of the namespace {namespace!r} and {path} is not there: no arrival "
                 f"table, no training (its resets would draw fallback hearts). Fit it from whole games of the route, a "
                 f"queue job, with `python -m triforce.chain_hp --model NAME ...` and commit {path.name}")
+        rule = path.with_name(f'entry_rule.{namespace}.json')
+        if not rule.is_file():
+            raise MissingInput(
+                f"{config.name} draws start states of the namespace {namespace!r} and {rule} is not there: no reset "
+                "rule, no training (its resets would draw monster layouts no game shows at those doors). Build it with "
+                f"`scripts/experiments/r43_seeds.py` (`reach`, then `rule` or `harvested`) and commit {rule.name}")
 
 
 def check_arrival_table(config, states_dir=None) -> dict[str, str]:

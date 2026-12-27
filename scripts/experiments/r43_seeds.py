@@ -15,6 +15,7 @@ Subcommands (each writes JSON under --out, default target/r43-seeds/):
   scrolls REPLAY...     door-leaving states per (dungeon, direction), the start of `door_map`
   reach SCAN...         every dungeon door's reachable `$524` set (the game's maps searched over every play)
   rule SCAN...          the reset rule's table, `triforce/entry_rule.<ns>.json` (`zelda::room_entry::EntryRule`)
+  harvested DIR         the same table for a route whose games are a relay's, from its harvest and `reach --harvest`
   walk                  the table brought onto the route's current walk record (`rule`'s last step) without the scans
   overworld SCAN...     the route's overworld doors, real against the uniform draw
 
@@ -29,6 +30,7 @@ import bz2
 import json
 import multiprocessing as mp
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -630,9 +632,13 @@ def cmd_reach(args):
         clears[int(index)] = flip
     # A dungeon's entrance (a step coming in from another level) at the runs' commonest value there, the k-th entry of
     # a door for the route's k-th (Dungeon 1 is entered twice by its S door).
+    # A harvest's arrivals say their route step themselves.
     by_occurrence = {}
-    runs = {}
-    for run, e in real_entries(args.scans, args.route, args.min_version):
+    runs, harvested = {}, harvest_entries(args.harvest, args.jobs) if args.harvest else []
+    at_step = {}
+    for e in harvested:
+        at_step.setdefault(e['step'], []).append(e['spawn_cycle'])
+    for run, e in () if args.harvest else real_entries(args.scans, args.route, args.min_version):
         runs.setdefault(run['path'], []).append(e)
     for entries in runs.values():
         count = {}
@@ -648,11 +654,16 @@ def cmd_reach(args):
         k = count.get(door, 0)
         count[door] = k + 1
         before = steps.get(s['from'])
-        seen = by_occurrence.get((door, k), [])
+        seen = at_step.get(index, []) if args.harvest else by_occurrence.get((door, k), [])
         if door[0] and seen and (before is None or before['door'][0] != door[0]):
             anchors[index] = max(set(seen), key=seen.count)
     planned = plan_cycles(steps, clears, anchors=anchors)
-    real = real_by_side(args.scans, args.route, args.min_version)
+    if args.harvest:
+        real = {}
+        for e in harvested:
+            real.setdefault((e['door'][0], e['door'][1], e['side']), []).append(e['spawn_cycle'])
+    else:
+        real = real_by_side(args.scans, args.route, args.min_version)
     game = _native.Game()
     table = []
     for level in range(1, 10):
@@ -829,9 +840,6 @@ def cmd_rule(args):
     seen = {}
     for _, e in real_entries(args.scans, args.route, args.min_version):
         seen.setdefault((e['level'], e['room'], e['link'][2], enters_inside(*e['link'])), []).append(e)
-    level_cells = {}
-    for key, entries in seen.items():
-        level_cells.setdefault(key[0], set()).update(e['edge_cell'] for e in entries)
     doors, conflicts = {}, []
     for row in reach:
         key = (row['level'], row['room'], row['facing'], row['inside'])
@@ -870,7 +878,18 @@ def cmd_rule(args):
         planned = max(set(values), key=values.count)
         doors[key] = {'planned': planned, 'others': sorted(set(values) - {planned}), 'proof': 'measured',
                       'steps': [index]}
-    apply_walk(doors, args.route)
+    write_rule(doors, seen, args.route, args.output,
+               f'scripts/experiments/r43_seeds.py reach + rule over the archive power-on runs from {args.min_version} on')
+    print(f"planned conflicts between visits: {conflicts}")
+
+
+def write_rule(doors: dict, seen: dict, route: str, output: str, source: str) -> None:
+    """The reset rule's table of ``doors`` (key: level, room, facing, inside) brought onto the route's walk, with the
+    `$525` cells and the chase's bytes of the real entries ``seen`` at each (a door without any: its level's cells)."""
+    level_cells = {}
+    for key, entries in seen.items():
+        level_cells.setdefault(key[0], set()).update(e['edge_cell'] for e in entries)
+    apply_walk(doors, route)
     out = []
     for key, door in sorted(doors.items()):
         entries = seen.get(key, [])
@@ -880,16 +899,57 @@ def cmd_rule(args):
                     'chase_targets': sorted({tuple(e['chase_target']) for e in entries if e['chase_flag']}),
                     'chase_timers': sorted({e['chase_timer'] for e in entries}),
                     'runs': len(entries)})
-    table = {'route': args.route, 'planned_share': 0.5,
+    table = {'route': route, 'planned_share': 0.5,
              'planned_share_why': "the owner, Nov 25: \"I don't want you to train on the planned layout exclusively "
                                   "at all [...] I want all valid starting positions something we train on\"; the "
                                   "route's own layout weighted more strongly, one half (the lead)",
-             'source': 'scripts/experiments/r43_seeds.py reach + rule over the archive power-on runs from '
-                       f'{args.min_version} on', 'doors': out}
-    Path(args.output).write_text(json.dumps(table, indent=0, separators=(',', ':')) + '\n')
-    print(f"{len(out)} doors ({sum(d['proof'] == 'maps' for d in out)} by the maps, "
-          f"{sum(d['proof'] == 'measured' for d in out)} measured); planned conflicts between visits: {conflicts}")
+             'source': source, 'doors': out}
+    Path(output).write_text(json.dumps(table, indent=0, separators=(',', ':')) + '\n')
+    print(f"{len(out)} doors ({', '.join(f'{n} {proof}' for proof, n in Counter(d['proof'] for d in out).items())})")
 
+
+def _harvested_entry(path: str):
+    """What the rule reads of a harvested arrival (`entry_facts`): its door, the name's side; None in a cave or a cellar."""
+    game = _native.Game()
+    game.load(path, randomize_rng=False, controllable=True)
+    ram = game.ram()
+    door = start_audit.door_of(ram)
+    if door is None:
+        return None
+    facts, name = entry_facts(ram), _native.state_name(Path(path).stem)
+    return {'door': door, 'name': name, 'side': 'C' if name[3] == 'cave' else name[3],
+            **{k: facts[k] for k in ('spawn_cycle', 'edge_cell', 'chase_flag', 'chase_target', 'chase_timer')}}
+
+
+def harvest_entries(harvest: str, jobs: int) -> list:
+    """Every room entry of a harvest of games from power on (`triforce.relay`), with its route step (`step`)."""
+    root = Path(harvest)
+    steps = {(s['level'], s['room'], s['in_cave'], s['entry'], s['visit']): s['index']
+             for s in _native.route_steps(json.loads((root / 'harvest.json').read_text())['route'])}
+    paths = sorted(str(p) for p in root.glob('*/*.state') if p.parent.name != 'invalid')
+    with mp.get_context('spawn').Pool(jobs) as pool:
+        found = [e for e in pool.imap_unordered(_harvested_entry, paths, chunksize=256) if e is not None]
+    return [{**e, 'step': steps[tuple(e.pop('name'))]} for e in found]
+
+
+def cmd_harvested(args):
+    """`triforce/entry_rule.<ns>.json` from a harvest whose arrivals are games from power on (`triforce.relay`): a door
+    holds every `$524` some game brought there and, in a dungeon, every other the game's maps bring there (`--reach`,
+    `reach --harvest`), planned at the walk's; one no game entered holds those of the maps and the walk alone."""
+    seen, doors = {}, {}
+    for e in harvest_entries(args.harvest, args.jobs):
+        seen.setdefault(e['door'], []).append(e)
+    for key, entries in seen.items():
+        (planned, _), *others = Counter(e['spawn_cycle'] for e in entries).most_common()
+        doors[key] = {'planned': planned, 'others': sorted(v for v, _ in others), 'proof': 'measured', 'steps': []}
+    for row in map(json.loads, Path(args.reach).read_text().splitlines()):
+        key = (row['level'], row['room'], row['facing'], row['inside'])
+        door = doors.setdefault(key, {'planned': row['planned'], 'others': [], 'proof': row['proof'], 'steps': []})
+        door['others'] = sorted({*door['others'], *row['reachable']} - {door['planned']})
+        door['proof'] = row['proof']
+        door['steps'].append(row['step'])
+    write_rule(doors, seen, args.route, args.output or str(ROOT / 'triforce' / f'entry_rule.{args.route}.json'),
+               f'scripts/experiments/r43_seeds.py reach + harvested over the arrivals of {Path(args.harvest).name}')
 
 def cmd_overworld(args):
     """The route's overworld doors: what real play brings ($524 for a room with spawn spots, the first edge cell a
@@ -988,6 +1048,13 @@ def main(argv=None):
     p = sub.add_parser('scrolls')
     p.add_argument('replays', nargs='+')
     p.set_defaults(func=cmd_scrolls)
+    p = sub.add_parser('harvested')
+    p.add_argument('harvest')
+    p.add_argument('--route', required=True)
+    p.add_argument('--reach', required=True, help="`reach --harvest`'s file")
+    p.add_argument('--output', help="default: triforce/entry_rule.<route>.json")
+    p.add_argument('--jobs', type=int, default=6)
+    p.set_defaults(func=cmd_harvested)
     p = sub.add_parser('walk')
     p.add_argument('--route', default='d3first')
     p.add_argument('--table', help="default: triforce/entry_rule.<route>.json, rewritten in place")
@@ -1004,6 +1071,8 @@ def main(argv=None):
     p.add_argument('--route', default='d3first')
     p.add_argument('--min-version', default='2.0.0.7')
     p.add_argument('--scrolls', default=str(OUT / 'scroll'))
+    p.add_argument('--harvest', help="a relay's harvest in place of the scans: its arrivals are the real entries")
+    p.add_argument('--jobs', type=int, default=6)
     # Steps whose clear to take against the route's (step -> fought to the end).  None by default: routes.yaml says
     # `clear` at every step (States44, round 44); before it, the runs' own clears (`plan` against 445 runs) were
     # '{"68": true, "77": false, "37": false, "128": true, "268": true}'.
