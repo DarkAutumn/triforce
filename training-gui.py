@@ -74,6 +74,8 @@ imported from the checkout it sits in: it needs no project virtualenv.
 """
 
 import argparse
+import functools
+import glob
 import html
 import json
 import math
@@ -508,9 +510,14 @@ class JsonlTail:
 EVAL_KINDS = ('chain', 'eval', 'report')
 
 
+# What a script's run is called on the screen, for one named after the round it was written in.
+RUN_NAMES = {'r36-merge-record': 'recording the teachers'}
+
+
 def entry_name(entry: dict, index: int) -> str:
-    """A plan entry's display name: a batch entry's ``name``, else its specialist."""
-    return entry.get('name') or entry.get('specialist') or f'run {index}'
+    """A plan entry's display name: a batch entry's ``name`` (``RUN_NAMES``' for a script's), else its specialist."""
+    name = entry.get('name') or entry.get('specialist') or f'run {index}'
+    return RUN_NAMES.get(name, name)
 
 
 class Run:
@@ -1394,10 +1401,30 @@ def job_key(job: dict) -> str:
 
 
 def job_folder(job: dict) -> Path | None:
-    """A job's log folder when it holds its plan (``jobs.record_plan`` put it in the job's row), else None: the job
-    is drawn from its row alone."""
-    folder = job.get('log_dir')
-    return Path(folder) if folder and (Path(folder) / PLAN_FILE).is_file() else None
+    """A job's log folder when it holds its plan (``jobs.record_plan`` put its first one in the job's row), else None:
+    the job is drawn from its row alone.  A job that runs one tool after another writes a folder for each, all named
+    for the job: once a plan has ended, the newest folder begun after it, so the card shows the part that runs."""
+    folder = Path(job['log_dir']) if job.get('log_dir') else None
+    if folder is None or not (folder / PLAN_FILE).is_file():
+        return None
+    ended = parse_time((read_plan(folder) or {}).get('finished'))
+    if ended is None:
+        return folder
+    for later in later_folders(folder, folder.parent.stat().st_mtime_ns):
+        begun = parse_time((read_plan(later) or {}).get('created'))
+        if begun is not None and ended <= begun <= (job.get('finished_ts') or math.inf):
+            return later
+    return folder
+
+
+@functools.lru_cache(maxsize=1024)
+def later_folders(folder: Path, _changed: int) -> tuple:
+    """The log folders beside ``folder`` that are newer and named for the same job, newest first (looked for again
+    only when their root changed: ``_changed``, its mtime)."""
+    name = folder.name.split('_', 2)[-1]
+    return tuple(sorted((path for path in folder.parent.glob(f'*_{glob.escape(name)}')
+                         if path.name.split('_', 2)[-1] == name and log_dir_key(path) > log_dir_key(folder)),
+                        key=log_dir_key, reverse=True))
 
 
 def job_color(job: dict, now: float) -> QColor:
@@ -4167,10 +4194,10 @@ class FolderView(QWidget):
 
     def set_job(self, job: dict, place: int | None) -> bool:
         """The job's row as of the queue's last read; once it has a log folder its card becomes the one box (the
-        header drawing ``job_box``) over the folder's rows (True when it just got it)."""
+        header drawing ``job_box``) over the folder's rows (True when it just got it, or its next part's)."""
         self.job, self.place = job, place
         folder = job_folder(job)
-        attached = self.model is None and folder is not None
+        attached = folder is not None and folder != self.dir
         if attached:
             self.model = Training(folder)
             self.header.setVisible(True)
