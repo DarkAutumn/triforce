@@ -2958,8 +2958,9 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   (`chain_bombs` of the resets; else the family's uniform draw; the room's `room_bombs` or `room_bomb_counts` where
   listed: `start_states::arrival_bag`), less the bombs the track laid before the point (`start_states::track_bag`; the
   entry facts move with it). A track's own 7 or 8 bombs, where a dropped pack is never worth a detour, is no
-  arrival's. A track's first point draws as a seed start, its bag the same way. A phase start keeps its own bag, and so
-  does every track of a task that draws no bombs.
+  arrival's. A track's first point draws as a seed start, its bag the same way. A phase start keeps its own bag, so
+  does every track of a task that draws no bombs, and so do the tracks a task names in `curriculum.keep_bag` (globs, with
+  the reason): 7x1b's, whose bag decides between its fight and its crossing.
 - A forced bomb drop (round 25; boss-manhandla): `ram_randomization: {drop_bombs: P}` arms the game's help drop as
   bombs (`HelpDropCount` $0A, `IsHelpDropBomb` 1, asm:Drop_SetUpItem) in a share P of resets, at the reset and again
   after every step while a monster is in the room (harm to Link clears both), so the room's next drop (Manhandla's

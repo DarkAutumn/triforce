@@ -13,9 +13,11 @@
 # ow-zora's dock starts (784 phase tracks, kind `dock`: 392 at each dock, scripts/dock_starts.py on harvested
 # 261219-gen7h), which its launch needs (`inputs.dock_gaps`).
 # Dropped when the store's current trajectories snapshot is this one or a later one with the same layout.
-# 2.1.0.0 (Lessons, Dec 26), all from 2.0.6.1's games on the training seeds: 261226-gen16 is gen15d with the tracks explored
-# again from the walk on the second timing (189 of 219; the others found no win or lost more hearts and kept the old way),
-# the rules' and fighters' tracks as they were, the dock, flush and 6x39 starts from the new arrivals, and the `wrap` (0x31)
-# and `push` (9x10) starts of scripts/taught_ways.py. The harvest and the demonstrations are named at the launch
-# (specialists/d3first/_generation.yaml's data line): a pin would hand d3first's arrivals to the bare tasks too.
-trajectories: 261226-gen16
+# 2.1.0.0 (Lessons, Dec 26), from 2.0.6.1's games on the training seeds. 261226-gen17 (tracks) is gen15d with 163 of its 219
+# stale plain tracks replaced by the search nearest the way the games go (hearts, decisions, points off their way), the rules' and
+# fighters' tracks as they were, the clear, dock, flush and 6x39 starts made again, and the `wrap` (0x31) and `push` (9x10) starts
+# of scripts/taught_ways.py. 261226-gen17 (demonstrations): specialists/d3first/_generation.yaml; pinned because the store's
+# current ones have the same file names, so a launch without `--data demos=` would train on them without a word. The harvest is
+# named at the launch: a pin would hand d3first's arrivals to the bare tasks too, and a launch without it is refused.
+trajectories: 261226-gen17
+demos: 261226-gen17

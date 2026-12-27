@@ -17,7 +17,7 @@
 //! `aimless` (the episode's calm stretches, `zelda::aimless`: `aimless_frames` and its companions summed over the
 //! rooms it played), `reward_total` and per-term episode totals `episode_rewards`).
 
-use crate::config::{GameData, SpecialistConfig};
+use crate::config::{GameData, SpecialistConfig, fnmatch};
 use crate::critic::{BossTransitions, Critique, GameplayCritic};
 use crate::curriculum::{CurriculumInfo, CurriculumTag, SharedCurriculum};
 use crate::end_conditions::{
@@ -1132,7 +1132,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             let tracked = self.curriculum_tag.is_some();
             let mut values =
                 ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals.filter(|_| !tracked));
-            let bag = if tracked && !phase {
+            let keeps = self.curriculum_tag.as_ref().is_some_and(|(track, _)| {
+                self.config.curriculum.keep_bag.iter().any(|g| fnmatch(g.as_bytes(), track.as_bytes()))
+            });
+            let bag = if tracked && !phase && !keeps {
                 let (at, entry) = (state.full_location(), state_entry(seed_name));
                 crate::start_states::arrival_bag(spec, at, entry, arrivals, &values, &mut self.rng)
             } else {

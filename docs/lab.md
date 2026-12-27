@@ -1264,16 +1264,20 @@ schema 14 (`docs/bomb-proximity.md` §9: base `261219-mined14`, then `demo_rewri
 visit's choices kept; `--data demos=261219-gen14`.
 
 **2.1.0.0's data** (Dec 26), all of it from 2.0.6.1's official games on seeds 40000-42999 (43000-44999 are held out,
-`scripts/training_set.py`). None of the snapshots is the store's current one: the tracks are pinned in
-`triforce/data_pins.yaml`, a launch names the other two (`--data harvested=261226-gen8h2 --data demos=261226-gen16`):
+`scripts/training_set.py`). None of the snapshots is the store's current one: demonstrations and tracks are pinned in
+`triforce/data_pins.yaml`, a launch names the harvest (`--data harvested=261226-gen8h2`; without it it is refused).
 
 - `harvested/261226-gen8h2`: 79,772 arrivals at 266 doors. They were played on the console's first timing and checked
   against the walk of the second.
-- `demos/261226-gen16`: 150 qualifying visits a route step, rewritten, with 0x31's wrap and 9x10's push by script.
-- `trajectories/261226-gen16`: `261219-gen15d` with 159 of its 219 stale plain tracks explored again from the new walk. A
-  track found again replaces the old one only if it loses at most half a heart more and is at most half as long
-  again (or saves a whole heart): a search that wins by wandering would teach the wandering
-  ([P6](training-preflight.md)'s M31). The rules' and fighters' tracks stay.
+- `demos/261226-gen17`: 150 qualifying visits a route step, their bags and hearts as arrivals bring them (the fastest alone
+  held one empty bag in 150 at 7x2a, arrivals one in two), at most half of a step's rewritten, with 0x31's wrap and 9x10's
+  push by script. Not to be had from these games: hurt visits with a drop where a hit nearly always follows (7x1c, 5x24,
+  8x5e: the sample marks them `short`), and empty bags at 7x19 and 7x1a, where the route grants the bomb.
+- `trajectories/261226-gen17`: `261219-gen15d` with 163 of its 219 stale plain tracks replaced. Of the old track and every
+  search from the new walk (up to seven seeds) the best by 20 decisions a heart lost, its own decisions, and 60 for a whole way off the
+  games' (the share of its points more than 24 px from every point of the door's demonstrations): on average 1.5 hearts lost
+  instead of 2.1, 56 decisions instead of 70, 13% of the way off the games' instead of 24%. 9x04's now goes W along row `$6D` to X
+  `$90` as every game does ([M31](training-mistakes.md)). The rules' and fighters' tracks stay.
 - `triforce/chain_hp.d3first.json`: hearts and bombs from the same games.
 
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)

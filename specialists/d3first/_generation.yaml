@@ -149,10 +149,11 @@ clips: {enabled: true, off_share: 0}
 # the paired measurement, `scripts/training_set.py`). The harvest is 261226-gen8h2 (at most 300 a door: 79,772 arrivals at
 # 266 doors; 26 with the red candle before 7x4a's cellar set aside), played on the console's first timing and checked
 # against the walk of the second: a real state of the route is as good a start on either. The demonstrations are 150
-# qualifying visits a route step by strata (a dropped pack of bombs one of them), rewritten (wrong swings, missed and
-# spoiled bombs), with 0x31's screen wrap and 9x10's push from the corridor by script (`scripts/taught_ways.py`). The
-# tracks' snapshot is pinned in `triforce/data_pins.yaml`; these two are named at the launch:
-# `--data harvested=261226-gen8h2 --data demos=261226-gen16`.
+# qualifying visits a route step, by strata and by the bag and hearts arrivals bring (`triforce.visit_index` `sample`), at
+# most half of a step's rewritten (wrong swings, missed and spoiled bombs), with 0x31's screen wrap and 9x10's push from the
+# corridor by script (`scripts/taught_ways.py`). They and the tracks are pinned in `triforce/data_pins.yaml`; the harvest is
+# named at the launch:
+# `--data harvested=261226-gen8h2 --data demos=261226-gen17`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the

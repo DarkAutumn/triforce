@@ -774,6 +774,7 @@ impl Default for CurriculumConfig {
             fraction: 0.5,
             threshold: 0.6,
             untracked: Vec::new(),
+            keep_bag: Vec::new(),
             stuck: None,
             phase_starts: 0.0,
             phase_kinds: Vec::new(),

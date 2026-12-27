@@ -532,8 +532,8 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
 
 
 # The generation's demonstrations: the demos snapshot `_generation.yaml`'s data line names (`--data demos=NAME`;
-# installed in the store, not its current one). 2.1.0.0: mined from 2.0.6.1's games.
-GENERATION_DEMOS = '261226-gen16'
+# pinned, and not the store's current one). 2.1.0.0: mined from 2.0.6.1's games.
+GENERATION_DEMOS = '261226-gen17'
 
 
 def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
@@ -546,6 +546,8 @@ def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
     require_rom()
     text = (ROOT / 'specialists' / 'd3first' / '_generation.yaml').read_text(encoding='utf-8')
     assert re.findall(r'--data demos=([\w-]+)', text)[-1] == GENERATION_DEMOS
+    # A launch that names none gets it too: the store's current ones have the same file names (the review of Dec 26).
+    assert paths.pins()['demos'] == GENERATION_DEMOS
     folder = Path.home() / 'triforce-shared' / 'data' / 'demos' / GENERATION_DEMOS      # the machine's store, read-only
     if not folder.is_dir():
         pytest.skip(f"needs the demos snapshot {GENERATION_DEMOS} ({folder.parent})")
