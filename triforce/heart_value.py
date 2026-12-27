@@ -56,6 +56,13 @@ triforce before the first change (those rows a refit reproduces); from there to 
 the new route's chains before a family that prices hearts trains there (``docs/training-preflight.md`` P2;
 ``triforce.inputs.check_pending_refit`` refuses such a training until then, the native loader ignoring the marker).
 
+    python -m triforce.heart_value --flat --why TEXT [--route ROUTE] [--out FILE]
+
+A route no network of its own has played yet has no games to fit (the 100% route, Dec 26: another network's survival
+would misprice its rooms). ``--flat`` writes a table on which every heart is worth the same at every step: the
+potential pays nothing for a hit Link lives through, so ``min_per_heart`` is its whole price, and V at no hearts is
+``FLAT_LAST`` lower, so the killing blow costs the cap at ``potential`` 20, as a fitted table's does.
+
     python -m triforce.heart_value --unfit-from STEP --why TEXT [--route ROUTE] [--out FILE]
 
 Rows no chain of the route as it stands can fit yet are taken out instead (``--unfit-from``; no chain, no job): every
@@ -332,6 +339,19 @@ def realign_table(table: dict, old: List[dict], new: List[dict], revision: str) 
     return out
 
 
+# What the last heart is worth on a flat table, and the containers its curves go up to (the game's most).
+FLAT_LAST, FLAT_HEARTS = 0.05, 16
+
+
+def flat_table(steps: List[dict], route: str, why: str) -> dict:
+    """A table of ``route`` that prices every heart alike (the module doc); ``why``: kept in the table."""
+    curve = {'max_hearts': FLAT_HEARTS, 'visits': 0, 'values': [1 - FLAT_LAST] + [1.0] * (2 * FLAT_HEARTS)}
+    return {'route': route, 'flat': why, 'sources': [], 'steps': [
+        {'step': k, 'room': room_key(s), 'entry': s['entry'], 'exit': s['exit'], 'visit': s['visit'], 'way': s['way'],
+         'specialist': s['specialist'], **{way: dict(curve) if _on_way(s, way) else None for way in WAYS}}
+        for k, s in enumerate(steps)]}
+
+
 def unfit_table(table: dict, from_step: int, why: str) -> dict:
     """``table`` with every row from ``from_step`` on left without curves: the module doc's ``--unfit-from``."""
     if not 0 <= from_step < len(table['steps']):
@@ -409,21 +429,28 @@ def main(argv=None):
     parser.add_argument('--unfit-from', metavar='STEP', type=int,
                         help="no fit: the table at --out without curves from STEP on (no chains, no job; --why "
                              "says why; the module doc)")
-    parser.add_argument('--why', default=None, help="--unfit-from: why the rows have no fit (kept in the table)")
+    parser.add_argument('--flat', action='store_true',
+                        help="no fit: every heart alike at every step (no chains, no job; --why says why; the module doc)")
+    parser.add_argument('--why', default=None, help="--unfit-from, --flat: why there is no fit (kept in the table)")
     parser.add_argument('--from-step', metavar='STEP', type=int,
                         help="with chains: fit the rows from STEP on (STEP follows a triforce) and keep the table's "
                              "rows before it (the table at --out; the module doc)")
     args = parser.parse_args(argv)
-    if sum(map(bool, (args.chains, args.realign, args.unfit_from is not None))) != 1:
-        parser.error("chain files to fit from, --realign REV or --unfit-from STEP (one of them)")
-    if args.unfit_from is not None and not args.why:
-        parser.error("--unfit-from needs --why")
+    if sum(map(bool, (args.chains, args.realign, args.unfit_from is not None, args.flat))) != 1:
+        parser.error("chain files to fit from, --realign REV, --unfit-from STEP or --flat (one of them)")
+    if (args.unfit_from is not None or args.flat) and not args.why:
+        parser.error("--unfit-from and --flat need --why")
     if args.from_step is not None and not args.chains:
         parser.error("--from-step needs chain files")
-    if args.realign or args.unfit_from is not None:
+    if args.realign or args.unfit_from is not None or args.flat:
         from . import _native
         namespace = _native.route_namespace(args.route)
         path = args.out or table_path(namespace)
+        if args.flat:
+            table = flat_table(_native.route_steps(args.route), args.route, args.why)
+            write_json_atomic(path, table, indent=1)
+            print(f"{path}: {len(table['steps'])} steps, every heart alike")
+            return 0
         with open(path, encoding='utf-8') as file:
             table = json.load(file)
         if args.realign:

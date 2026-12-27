@@ -19,7 +19,8 @@ teachers:
   hundred-overworld:
     members: [ow-zora@hundred, ow-tektite@hundred, ow-leever@hundred, ow-peahat@hundred, ow-moblin@hundred]
     shares: {ow-moblin@hundred: 2.0}
-  # Dungeon 8's Darknuts (8x1f, 8x3e both ways, 8x5e, 8x7c, 8x3f), with the magic sword and the rod.
+  # Dungeon 8's Darknuts (8x3e both ways, 8x5e, 8x7c, 8x3f), with the magic sword and the rod; 8x1f and 8x7c are crossings by the
+  # block clip. Judged first at 8x1f from W: 206 of 544 of the relay's games were lost there, in with 4.8 hearts, 2.4 of them spent.
   hundred-darknut:
     members: [darknut@hundred]
   # The rod's room 6x09, 6x29, 6x3a and Dungeon 9's 9x17, 9x07, 9x05.

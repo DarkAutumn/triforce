@@ -22,7 +22,8 @@ every family its steps name, and this writes them all, each:
   base task's, drawn from the route's own table and harvest. The doors of the plain way, which no clip game enters, are
   declared by the table (``provenance.mapping.unfitted``). ``inputs.check_route_tables`` refuses a training of a task
   whose route has no arrival table;
-- the heart price (``reward.heart_value``) off: its table waits for whole games of the route's own network.
+- the heart price is the base task's, from the route's own table (``triforce/heart_value.<namespace>.json``: flat, 0.6 a
+  heart everywhere, until the route's own network has games to fit it from).
 
 Run it after any change to the route's steps or own rooms; ``--check`` writes nothing and exits 1 if a file would
 change (``tests/test_inputs.py`` holds the folder to it). It reads the loaded data, and the loader refuses a new room
@@ -160,8 +161,6 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
               "# This route buys the two bigger bomb bags: the even share draws up to the bag he has at the door (8, 12, 16).",
               "ram_randomization: {bombs_to_bag: true}",
               "reward:",
-              f"  # The heart price reads triforce/heart_value.{namespace}.json, which waits for games of the route's own network: off.",
-              "  heart_value: {exit: false, potential: 0, min_per_heart: 0}",
               "  # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),",
               "  # and nothing else pays its hit; at the doors before it, d3first's own terms pay."]
     lines += [f"  {key}: {str(value).lower() if isinstance(value, bool) else format(value, 'g')}" for key, value in SWING_PAY.items()]

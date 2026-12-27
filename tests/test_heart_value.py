@@ -400,3 +400,18 @@ def test_from_step_needs_chain_files():
                                                                                  '--from-step', '2']):
         with pytest.raises(SystemExit):
             heart_value.main(argv)
+
+
+def test_the_hundred_routes_table_is_flat_until_it_has_games():
+    """`--flat` (the lead, Dec 26): no 100% game to fit from, so every heart is worth the same at every step, a hit Link
+    lives through costs the floor alone and the killing blow the cap; the table says why."""
+    from triforce import _native
+    root = Path(__file__).resolve().parent.parent
+    table = json.loads((root / 'triforce' / 'heart_value.hundred.json').read_text())
+    steps = _native.route_steps('hundred')
+    assert table == heart_value.flat_table(steps, 'hundred', table['flat']) and 'no 100% games' in table['flat']
+    for row, step in zip(table['steps'], steps):
+        way = step['way'] or 'clips'
+        values = row[way]['values']
+        assert len(values) == 2 * 16 + 1 and set(values[1:]) == {1.0}, row
+        assert 20 * (values[1] - values[0]) == pytest.approx(1)      # potential 20, cap 1

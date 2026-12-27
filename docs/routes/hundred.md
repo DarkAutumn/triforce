@@ -633,8 +633,9 @@ The route's start states are `hundred_*` files in the one states folder, and onl
   folder to it). Each extends `d3first`'s task of the family, so a change to a family reaches both routes and a
   chain of the route reads the switches `d3first`'s teachers trained with; names `state_routes: [hundred]`; lists
   the rooms the route's map tags with the family, its own among them with their start-state globs; draws the hearts,
-  bombs and harvested arrivals of the relay (`arrivals_from: relay-2.0.6.1`, in `d3first`'s shares); and leaves the heart
-  price off, whose table waits for games of the route's own network.
+  bombs and harvested arrivals of the relay (`arrivals_from: relay-2.0.6.1`, in `d3first`'s shares); and prices
+  hearts as any%'s, from `triforce/heart_value.hundred.json`: flat, 0.6 a heart in every room, until the route's own
+  network has whole games to fit it from (the lead, Dec 26: another network's survival would misprice its rooms).
 - **No arrival table, no training**: `inputs.check_route_tables`, one of the checks every training makes before it
   starts, refuses a task that draws a namespace without `triforce/chain_hp.<namespace>.json`, whatever shares the
   task draws. The table comes from the relay (`triforce/relay.py`; Dec 26): 2.0.6.1's any% network, repaired, played the
