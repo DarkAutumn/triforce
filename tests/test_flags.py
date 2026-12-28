@@ -55,8 +55,8 @@ def test_the_gui_draws_a_red_badge_with_its_sentence():
     spec = importlib.util.spec_from_file_location('training_gui_flags', ROOT / 'training-gui.py')
     gui = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gui)
-    view = gui.job_view({'status': 'running', 'flags': [{'level': 'red', 'code': 'module-stale', 'text': 'stale'},
-                                                         {'level': 'note', 'code': 'behind-main', 'text': '3'}]}, 0.0)
+    view = gui.job_view({'id': 1, 'status': 'running', 'flags': [{'level': 'red', 'code': 'module-stale', 'text': 'stale'},
+                                                                  {'level': 'note', 'code': 'behind-main', 'text': '3'}]}, 0.0)
     assert [(f['code'], f['color']) for f in view['flags']] == [('module-stale', gui.C.bad),
                                                                 ('behind-main', gui.C.warn)]
     assert gui.flag_lines(view['flags'][0]) == ['⚑ RED FLAG module-stale', 'stale']
