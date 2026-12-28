@@ -150,3 +150,10 @@ def test_versions_sort_by_number_and_a_name_after_them():
     """Dec 4: the index's sort failed on the replays filed under `unknown` (an int compared with a str)."""
     assert sorted(['unknown', '2.0.0.10', '2.0.0.9', '1.3.1.0'], key=backup_models.version_key) == \
         ['1.3.1.0', '2.0.0.9', '2.0.0.10', 'unknown']
+
+
+def test_a_worktrees_leftovers_stay_out_of_the_checkout(tmp_path):
+    """Dec 28: tidying three worktrees had put 12,791 of their games into the checkout's replays/."""
+    repo, backup = tmp_path / 'replays', tmp_path / 'backup'
+    assert archive_replays.main([str(GOLDEN), '--backup-only', '--repo', str(repo), '--backup', str(backup)]) == 0
+    assert not repo.exists() and len(list(backup.rglob('*.tfreplay.bz2'))) == 1
