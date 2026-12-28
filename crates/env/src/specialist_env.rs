@@ -1523,6 +1523,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             self.session.set_count_by_damage(self.critic.pays_by_damage());
         }
         self.critic.clear();
+        self.critic.began_under_clock = state.holds_clock();
         self.end_conditions.clear();
         self.start_health = state.health();
         self.hearts.reset(&HeartView::of(state));

@@ -11,12 +11,12 @@
 use crate::critic::{REWARD_PROFILES, SPLIT_BOTH, SPLIT_ONE_SIDE};
 use crate::curriculum::StuckRule;
 use crate::end_conditions::{
-    DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
-    WHIRLWIND_MISSED, validate_success_kind,
+    CLOCK_OUT, DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS,
+    SUCCESS_KINDS, WHIRLWIND_MISSED, validate_success_kind,
 };
 use crate::heart_value::HeartValues;
 use crate::left_packs::NarrowDrops;
-use crate::rewards::{HARD_FAILURE, OUTCOMES, SOFT_FAILURE};
+use crate::rewards::{HARD_FAILURE, OUTCOMES, SOFT_FAILURE, SUCCESS};
 use crate::start_states::MIN_CHAIN_SAMPLES;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -2017,6 +2017,12 @@ impl SpecialistConfig {
                     ),
                 ));
             }
+            if ending == CLOCK_OUT && outcome != SUCCESS {
+                return Err(fail(
+                    "endings",
+                    format!("ending {ending:?} is switched on by naming it, as a success, got {outcome:?}"),
+                ));
+            }
             if [DROPS_LEFT, WHIRLWIND_MISSED].contains(&ending.as_str())
                 && ![HARD_FAILURE, SOFT_FAILURE].contains(&outcome.as_str())
             {
@@ -3543,6 +3549,7 @@ mod tests {
             // Switched on by naming them, as failures only.
             "endings: {drops-left: neutral}",
             "endings: {whirlwind-missed: neutral}",
+            "endings: {clock-out: neutral}",
             "endings: {whirlwind-missed: success}",
         ] {
             assert!(minimal(extra).is_err(), "{extra} should be rejected");
@@ -3554,6 +3561,7 @@ mod tests {
             "endings: {max-steps: hard-failure, no-damage: hard-failure, no-room-progress: soft-failure}",
             "endings: {drops-left: soft-failure, whirlwind-missed: soft-failure}",
             "endings: {whirlwind-missed: hard-failure}",
+            "endings: {clock-out: success}",
             "reward: {sword_blocked_penalty: 0}",
             "reward: {aimless_penalty: 0.001}",
             "reward: {chase_penalty: 0.002, bomb_catch_min: 2}",

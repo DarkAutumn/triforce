@@ -1300,7 +1300,7 @@ asked for both as task switches, each measured against its absence before it is 
   by itself only at it702, and 7x0d turned right after) and pols-voice's 8x4c cave in gen3-others/s1b (flagged at
   it128, moved at it448). 200 starts flag eight (gen3-others/s1's 7x0d and 8x4c too), 800 only the 1x45 and 8x4c ones.
 - **`phase_starts: SHARE`**: that share of the resets starts from one of the task's *phase tracks*: a one-point
-  track (`<door>~phase-<kind><k>/0000.state`, its `trajectory.json` with `phase`, the kind: `clear`, `flush` or `dock`,
+  track (`<door>~phase-<kind><k>/0000.state`, its `trajectory.json` with `phase`, the kind: `clear`, `flush`, `dock` ...,
   `env::curriculum::PHASE_KINDS`) whose state is a moment inside the room, drawn a kind alike, then a door of it
   alike, then one of that door's tracks (7x0d's ~300 `flush` starts do not drown its one `clear`). It starts as a
   track point inside the room does (its bag, kill counters and drop cycle kept, the hearts drawn, its door's route
@@ -1371,6 +1371,23 @@ mask: the hole is a play the game allows, and the network is to choose for itsel
 
 **2.0.6.1 needs none of it** (Dec 26): with no weapon bombs in the Blue Lagoons, none of its 5,000 official games left 8x3e by
 the hole (4,639 visits; the 8 games that ended there are deaths, no bomb laid in any). The switch stays off for 2.1.0.0.
+
+### 7x0d: starts under the clock (2.1.0.0's second student)
+
+A clock taken while Wallmasters are still in the wall freezes them there: the room is never clear (docs/architecture.md
+"The way out of a stranded fight"). The objective is then out by the W door and in again, which no network has learnt:
+2.1.0.0's stayed till its steps were over in 12 of 54 such visits.
+
+- **The starts.** `scripts/clock_starts.py REPLAYS_DIR ... --harvest SET --out DIR` (a queue job) takes, from recorded
+  runs of 7x0d from whole games' arrivals, the first decision with that objective, and plays the run's decisions through the
+  Wallmaster task's env up to it, the RAM checked before each. Runs and arrivals are of training seeds alone. The tracks
+  (`wallmaster/d3first_7_0dw_0~phase-clock<seed>`, kind `clock`) belong in the generation's trajectories snapshot.
+- **The switch.** `specialists/d3first/_clock_starts.yaml` (`wallmaster.yaml` extends it) draws them at 15% of the task's
+  resets. 7x0d's own slot (`experiments/r44/wallmaster-7x0d.yaml`) names its kinds, `flush`, `clear` and `clock`, at
+  0.45: 15% each, the first two as often as before. The tracks are in `trajectories/261228-gen18` (410 of them, from 74
+  training games' arrivals; everything else as in `261226-gen17`).
+- **What the way out pays.** `endings: {clock-out: success}`: leaving W ends the episode as a success where it began
+  under the clock. A Link who takes the clock himself and leaves ends in a neutral `retreat`, so taking it never pays.
 
 ### Two ways taught by script: 0x31's wrap and 9x10's push (Dec 26, for 2.1.0.0)
 

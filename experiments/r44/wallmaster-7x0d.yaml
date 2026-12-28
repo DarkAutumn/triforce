@@ -15,6 +15,13 @@
 # and the clear starts each take half the share. 1x45 keeps its seed states and tracks as before. Read the result with
 # `triforce stats show` "Wallmaster hands" (the walls the hands came out of, the sides they came at Link from, his
 # fires by direction and toward a near hand).
+#
+# 2.1.0.0's second student (the lead, Dec 28): the starts under the clock beside them (`_clock_starts.yaml`, whose 15% this
+# keeps). A kind is drawn alike, so 0.45 over three kinds is 15% each: the flush and the clear starts as often as before,
+# and the way out by the W door ends such an episode as a success.
 extends: ../../specialists/d3first/wallmaster.yaml
 curriculum:
-  phase_starts: 0.3
+  phase_starts: 0.45
+  phase_kinds: [flush, clear, clock]
+endings:
+  clock-out: success

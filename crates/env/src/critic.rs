@@ -320,6 +320,9 @@ pub struct Critique<'a> {
 /// The default reward profile (`GameplayCritic`).
 #[derive(Clone, Debug)]
 pub struct GameplayCritic {
+    /// The episode began with the clock held ([`crate::end_conditions::CLOCK_OUT`]), set after
+    /// [`GameplayCritic::clear`].
+    pub began_under_clock: bool,
     pub pbrs: bool,
     pub block_reward: f64,
     /// `reward.block_own_decay`: blocks decay on their own count a room ([`GameplayCritic::critique_block`]).
@@ -421,6 +424,7 @@ pub struct GameplayCritic {
 impl GameplayCritic {
     pub fn new(pbrs: bool, block_reward: f64, quiet_enemy_penalty: f64) -> GameplayCritic {
         GameplayCritic {
+            began_under_clock: false,
             pbrs,
             block_reward,
             quiet_enemy_penalty,
@@ -541,6 +545,7 @@ impl GameplayCritic {
 
     /// Called at every episode start.
     pub fn clear(&mut self) {
+        self.began_under_clock = false;
         self.correct_locations.clear();
         self.correct_loops.clear();
         self.room_combat_counts.clear();

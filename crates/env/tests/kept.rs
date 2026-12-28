@@ -225,6 +225,7 @@ fn a_legs_starts_are_their_seeds() {
         steps: 1000,
         frames: 9000,
         retreats: 1,
+        clock_retreats: 0,
         wrong_exits: 2,
         rooms: Vec::new(),
         completion: completion.memory(),

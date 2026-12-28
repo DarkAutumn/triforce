@@ -216,6 +216,18 @@ memory is written (decisions 2026-11-14 "Three item kinds and the model conversi
   (`tiles::build_grid`, `game::clock_fence_tiles`) and the objective's path search goes round them (round 26's
   `clock_is_a_trap`, now the fence's tiles). A shove still carries him in ("The bubble shove is fine"). After the last
   Wallmaster the clock is an ordinary drop.
+- **The way out of a stranded fight** (2.1.0.0; `GameView::clock_strands`, `GameCompletion::clock_retreat`). The clock
+  held all the same (it falls onto him, or a swing begun before it lay there takes it) while the fight needs a monster
+  it froze out of the sword's reach: a Wallmaster waiting in the wall (it comes out one step and stops inside the
+  wall), or any frozen monster no swing hits from a place he can walk to (`game::swing_hits`). The objective is then
+  the door he came in by, else every open door he can walk to into a room a specialist plays (no wall bombed, no lock
+  opened), a retreat. Leaving ends the clock and banks the kills (asm:Mode6Leave_Init), the next room leads straight
+  back, its treasure unwanted, and the same step is played again with the monsters left. It takes no play away: bombs
+  and the candle, which reach some of what the sword can't, stay offered as in the fight, and a room cleared so ends
+  the retreat. With every door shut the fight goes on. A chain counts these retreats apart from the route's own, to
+  the same limit (`RunResult::clock_retreats`). Where it can fire on both routes: 7:0x0d; the fights in a room with
+  the closed diamond of blocks, for a monster in it (7:0x1a's Goriya, 9:0x20, 9:0x03; the 100% route's 9:0x07, 8:0x1f,
+  8:0x7c); 4:0x31, for a Keese in one of three spots at the room's edge. 1:0x45's Wallmasters are crossed.
 - **CANDLE** `<N|S|W|E>`: a fire in slot `$10`/`$11` ahead of Link that moves on 16 px and stands (about 94
   frames). Offered with a candle held, a free fire slot and, blue, no fire yet in this room (`HasUsedCandle` `$513`).
 

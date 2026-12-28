@@ -356,6 +356,45 @@ fn fenced_room(nes: ZCore) -> Env {
     env
 }
 
+/// The clock taken all the same with hands in the wall (`GameView::clock_strands`): the way out W is the objective, and
+/// a training episode that takes it ends as a retreat, no wrong exit. In a task that names `clock-out` it is a success
+/// for an episode that began under the clock, and for that one alone.
+#[test]
+fn leaving_with_the_clock_while_hands_wait_is_a_retreat() {
+    let Some(nes) = open_core() else { return };
+    let mut env = fenced_room(nes);
+    place_link(&mut env, (0x30, 0x8D), Direction::W);
+    poke(&mut env, &[(INV_CLOCK, 1)]);
+    let clocked = env.session().snapshot();
+    assert_eq!(walk_out_w(&mut env), ("retreat".to_owned(), "neutral"), "the task names no clock-out");
+
+    let named = |c: &mut SpecialistConfig| {
+        c.endings.insert("clock-out".into(), "success".into());
+    };
+    let mut env = make_env(release(env), "wallmaster", "7_0dw_0", false, named);
+    env.reset(Some(1), None).unwrap();
+    env.restore(&clocked, "7_0dw_0").unwrap();
+    assert_eq!(walk_out_w(&mut env), ("clock-out".to_owned(), "success"), "began under the clock");
+    env.restore(&clocked, "7_0dw_0").unwrap();
+    poke(&mut env, &[(INV_CLOCK, 0)]);
+    let free = env.session().snapshot();
+    env.restore(&free, "7_0dw_0").unwrap();
+    poke(&mut env, &[(INV_CLOCK, 1)]);
+    step(&mut env, "WAIT 4");
+    assert_eq!(walk_out_w(&mut env), ("retreat".to_owned(), "neutral"), "the clock taken in the episode");
+}
+
+/// MOVE W until the episode ends: its ending and outcome.
+fn walk_out_w(env: &mut Env) -> (String, &'static str) {
+    for _ in 0..60 {
+        let r = env.step(Action::parse("MOVE W 4").unwrap()).unwrap();
+        if r.terminated || r.truncated {
+            return (r.info.ending().unwrap().to_owned(), r.info.outcome().unwrap());
+        }
+    }
+    panic!("still inside");
+}
+
 /// Link's corner at `link` facing `facing`, as play leaves him there: his grid offset (`$394`) the pixels past the grid
 /// point along that axis (X a multiple of 8, Y `$3D` + a multiple of 8). Written as 0 off the grid, the game takes him
 /// for on it and the next frame snaps his X or Y back to the grid point (measured: X 116 facing W swung from 112).

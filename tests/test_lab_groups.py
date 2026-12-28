@@ -84,7 +84,11 @@ def test_a_room_members_group_trains_its_room_alone_and_fills_its_room_slot(monk
     assert args.families == [f'wallmaster@d3first[7x0d]={arm}'] and args.state_route == 'd3first'
     assert group.record()['tasks'] == {'wallmaster@d3first[7x0d]': arm}
     seven, = parse_families(args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR, curriculum=False)
-    assert seven.key == 'wallmaster@d3first[7x0d]' and seven.config.to_dict()['curriculum']['phase_starts'] == 0.3
+    # 2.1.0.0's second student: the starts under the clock beside the flush and clear ones, 15% each, their way out paid.
+    fields = seven.config.to_dict()
+    assert seven.key == 'wallmaster@d3first[7x0d]' and fields['curriculum']['phase_starts'] == 0.45
+    assert fields['curriculum']['phase_kinds'] == ['flush', 'clear', 'clock']
+    assert fields['endings']['clock-out'] == 'success'
     assert all('7_0d' in Path(p).stem for p in seven.config.resolve_start_states(REPO_STATES_DIR))
     args = train.parse_args(['--name', 'x', '--group', 'wallmaster-1x45'])
     train.expand_group(args)

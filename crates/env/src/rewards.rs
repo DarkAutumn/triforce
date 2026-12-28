@@ -3,7 +3,7 @@
 use crate::config::{ClumpSpotConfig, SpecialistConfig};
 use crate::critic::{Critique, GameplayCritic, Price};
 use crate::end_conditions::{
-    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, RETREAT,
+    CLOCK_OUT, DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, RETREAT,
     StepView, WHIRLWIND_MISSED, classify_ending,
 };
 use crate::error::EnvError;
@@ -472,6 +472,14 @@ pub fn score_step(
         && zelda::whirlwind::whirlwind(&c.change.previous).is_some()
     {
         ending = Some(WHIRLWIND_MISSED.to_owned());
+    }
+    // 2.1.0.0 (`endings: {clock-out: success}`): the way out of a stranded fight, for a Link who began under the clock.
+    if ending.as_deref() == Some(RETREAT)
+        && config.endings.contains_key(CLOCK_OUT)
+        && critic.began_under_clock
+        && c.change.previous.holds_clock()
+    {
+        ending = Some(CLOCK_OUT.to_owned());
     }
     // A truncation the config's `endings` names (as a failure only: `SpecialistConfig::validated`) ends the episode
     // as that failure: terminated, with the terminal penalty and no bootstrap.

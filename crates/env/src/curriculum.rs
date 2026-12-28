@@ -237,9 +237,10 @@ struct Loaded {
 /// the water on a dock warp's spot, RECORDER offered, at a moment spread over the Zora's cycle
 /// (`scripts/dock_starts.py`); `open-wall`, 8x3e with its N bomb wall open and Link in the N half, from real games
 /// (`scripts/open_wall_starts.py`); `wrap`, 0x31's W side on the way to its screen wrap, and `push`, 9x10 after its last
-/// kill with the block unpushed (`scripts/taught_ways.py`). A misspelt kind would take a stratum of its own, so any
+/// kill with the block unpushed (`scripts/taught_ways.py`); `clock`, 7x0d under the clock with Wallmasters left
+/// (`scripts/clock_starts.py`). A misspelt kind would take a stratum of its own, so any
 /// other is refused.
-pub const PHASE_KINDS: [&str; 6] = ["clear", "flush", "dock", "open-wall", "wrap", "push"];
+pub const PHASE_KINDS: [&str; 7] = ["clear", "flush", "dock", "open-wall", "wrap", "push", "clock"];
 
 /// A phase track's file beside its `0000.state`: the room's entry its path started from.
 pub const PHASE_ENTRY_FILE: &str = "entry.state";
