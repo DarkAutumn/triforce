@@ -113,6 +113,8 @@ def main(argv=None) -> int:
     parser.add_argument('--keep-names', action='store_true',
                         help="name each replay by its own file name, not its META (the owner's takes)")
     parser.add_argument('--repo', default=str(ROOT / 'replays'), help="where golden and single runs are checked in")
+    parser.add_argument('--backup-only', action='store_true',
+                        help="check nothing in: keep golden and single runs in the backup alone (a worktree's leftovers)")
     parser.add_argument('--backup', default='/backup/triforce/replays', help="where every replay is kept")
     parser.add_argument('--version', default=None,
                         help="name the replays as this version's, not their META's (a landing names its version)")
@@ -169,7 +171,7 @@ def main(argv=None) -> int:
             entry['path'] = f'{folder}/{name}.tfreplay.bz2'
             (backup / folder).mkdir(parents=True, exist_ok=True)
             (backup / entry['path']).write_bytes(bz2.compress(data, 9))
-            if not args.kind:
+            if not args.kind and not args.backup_only:
                 repo.mkdir(parents=True, exist_ok=True)
                 (repo / f'{name}.tfreplay').write_bytes(data)
         else:

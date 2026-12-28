@@ -1,7 +1,7 @@
 #!/bin/bash
 # Removes finished worktrees of the main checkout (branches stay in git), after keeping what they hold that git does
-# not: every replay (scripts/archive_replays.py: golden and single runs into replays/, all into
-# /backup/triforce/replays/<version>/), every model run dir (scripts/backup_models.py store: each once under
+# not: every replay (scripts/archive_replays.py: into /backup/triforce/replays/<version>/, none into the checkout's
+# replays/), every model run dir (scripts/backup_models.py store: each once under
 # /backup/triforce/models/runs/, the rest of models/ under models/sources/<date>_<branch>/) and the experiment data
 # (target/, runs/, logs/: chains, benches, datasets; /backup/triforce/worktree-data/<date>_<branch>/, without build
 # output); <date> is the day of the branch's last commit. INDEX.md is rewritten at the end; the layout:
@@ -41,7 +41,7 @@ for name in "$@"; do
     keep=()
     for sub in target runs; do [ -d "$dir/$sub" ] && keep+=("$dir/$sub"); done
     if [ ${#keep[@]} -gt 0 ]; then
-        out=$(.venv/bin/python scripts/archive_replays.py --backup "$backup/replays" "${keep[@]}") \
+        out=$(.venv/bin/python scripts/archive_replays.py --backup-only --backup "$backup/replays" "${keep[@]}") \
             || { echo "skip $name: archiving its replays failed"; continue; }
         echo "$out" | tail -n 1
     fi
