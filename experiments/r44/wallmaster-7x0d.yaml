@@ -19,9 +19,7 @@
 # 2.1.0.0's second student (the lead, Dec 28): the starts under the clock beside them (`_clock_starts.yaml`, whose 15% this
 # keeps). A kind is drawn alike, so 0.45 over three kinds is 15% each: the flush and the clear starts as often as before,
 # and the way out by the W door ends such an episode as a success.
-extends: ../../specialists/d3first/wallmaster.yaml
+extends: [../../specialists/d3first/wallmaster.yaml, ../../specialists/d3first/_clock_starts.yaml]
 curriculum:
   phase_starts: 0.45
   phase_kinds: [flush, clear, clock]
-endings:
-  clock-out: success

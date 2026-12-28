@@ -1382,10 +1382,10 @@ A clock taken while Wallmasters are still in the wall freezes them there: the ro
   runs of 7x0d from whole games' arrivals, the first decision with that objective, and plays the run's decisions through the
   Wallmaster task's env up to it, the RAM checked before each. Runs and arrivals are of training seeds alone. The tracks
   (`wallmaster/d3first_7_0dw_0~phase-clock<seed>`, kind `clock`) belong in the generation's trajectories snapshot.
-- **The switch.** `specialists/d3first/_clock_starts.yaml` (`wallmaster.yaml` extends it) draws them at 15% of the task's
-  resets. 7x0d's own slot (`experiments/r44/wallmaster-7x0d.yaml`) names its kinds, `flush`, `clear` and `clock`, at
-  0.45: 15% each, the first two as often as before. The tracks are in `trajectories/261228-gen18` (410 of them, from 74
-  training games' arrivals; everything else as in `261226-gen17`).
+- **The switch.** `specialists/d3first/_clock_starts.yaml`, on in 7x0d's own task alone (`experiments/r44/wallmaster-7x0d.yaml`
+  extends it): the kinds `flush`, `clear` and `clock` at 0.45, 15% each, the first two as often as before. `wallmaster.yaml` stays
+  free of it: 1x45, the 100% route and the recorder build on that file. The tracks are in `trajectories/261228-gen18` (410 of
+  them, from 74 training games' arrivals; everything else as in `261226-gen17`).
 - **What the way out pays.** `endings: {clock-out: success}`: leaving W ends the episode as a success where it began
   under the clock. A Link who takes the clock himself and leaves ends in a neutral `retreat`, so taking it never pays.
 

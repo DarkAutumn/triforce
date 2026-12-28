@@ -31,7 +31,8 @@ def test_the_7x0d_slot_arms_differ_by_one_switch_each():
     phase = ARMS / 'wallmaster-7x0d.yaml'                       # W-P
     stuck = ARMS / 'stuck' / 'wallmaster.yaml'                  # W-S
     curricula = {p.name: load_specialist(str(p)).to_dict()['curriculum'] for p in (both, phase, stuck)}
-    assert curricula[both.name]['stuck'] == STUCK and curricula[both.name]['phase_starts'] == 0.3
-    assert curricula[phase.name].get('stuck') is None and curricula[phase.name]['phase_starts'] == 0.3
+    # 0.3 over flush and clear until 2.1.0.0's second student; 0.45 with the starts under the clock beside them.
+    assert curricula[both.name]['stuck'] == STUCK and curricula[both.name]['phase_starts'] == 0.45
+    assert curricula[phase.name].get('stuck') is None and curricula[phase.name]['phase_starts'] == 0.45
     assert curricula[stuck.name]['stuck'] == STUCK and not curricula[stuck.name].get('phase_starts')
     assert _without_stuck(both) == _without_stuck(phase)

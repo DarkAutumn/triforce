@@ -1,4 +1,6 @@
-# 7x0d's starts under the clock (2.1.0.0's second student: on, wallmaster.yaml extends this file). Not a task. The
+# 7x0d's starts under the clock (2.1.0.0's second student). Not a task. On in 7x0d's own task alone
+# (experiments/r44/wallmaster-7x0d.yaml extends this file), not in wallmaster.yaml: that task is also 1x45's, the 100% route's
+# base and the recorder's, which have no such starts, and it would be refused beside every snapshot without them. The
 # trajectories snapshot must hold the `clock` phase tracks (scripts/clock_starts.py; docs/lab.md "7x0d: starts under
 # the clock"; 261228-gen18 has 410).
 #
