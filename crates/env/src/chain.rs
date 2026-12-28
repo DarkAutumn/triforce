@@ -676,8 +676,8 @@ pub struct RunResult {
     /// Rooms left through a route step's `retreat` exit (0x0a S before the white sword); the
     /// `MAX_RETREATS + 1`-th ends the run (`retreat-limit`).
     pub retreats: u32,
-    /// Fights left to end the clock (`zelda::objectives::GameCompletion::clock_retreat`), counted apart from the
-    /// route's own retreats, to the same limit.
+    /// Retreats taken with the clock held: fights left to end it (`zelda::objectives::GameCompletion::clock_retreat`;
+    /// any other retreat under a clock counts here too). Apart from the rest, to the same limit.
     pub clock_retreats: u32,
     /// Wrong exits into tagged rooms (`exit-wrong` and the run goes on); the `MAX_WRONG_EXITS`-th ends the run.
     pub wrong_exits: u32,
