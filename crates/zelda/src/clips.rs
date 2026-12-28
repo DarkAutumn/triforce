@@ -746,9 +746,9 @@ fn sign(direction: Direction) -> i32 {
 ///   second ladder at L - `$18`, and its distance-0 point L - `$20` must look onto land. Link ends at L - `$30`, the
 ///   second ladder put away (room `$21`: Y `$55`, 8 pixels past the top bound).
 /// - Left, right, down: L is G' (the ladder lies one square ahead), T = L -+ `$10`, the square beyond it water too.
-///   At the relay L -+ `$20` the square ahead is land (two squares: Link walks on to L -+ `$30`, inside the room
-///   bounds) or water (three squares: a second ladder, whose distance-0 point L -+ `$30` must look onto land; Link
-///   ends at L -+ `$40`).
+///   At the relay L -+ `$20` the square ahead is land (two squares) or water (three squares: a second ladder, whose
+///   distance-0 point L -+ `$30` must look onto land). From there Link walks on two cells, or one onto a bank one
+///   square wide (0x5f's heart platform from X `$E8`), to an end inside the bounds.
 ///
 /// Overworld (round 24, W and E only; mechanics.md "Overworld: room `$5F`"): the screen bounds instead of the
 /// dungeon's, no border band (its mask leaves the perpendicular press alone, asm:Link_MaskInputInBorder), and L may
@@ -801,18 +801,30 @@ fn ladder_reach(room: &Room, across: i32, lay: i32, direction: Direction) -> Opt
             return None;
         }
         let relay = lay + 32 * s;
-        if land(relay) {
-            // Two squares: walking on after the relay, inside the room bounds.
-            let end = lay + 48 * s;
-            if !land(lay + 40 * s) || !(lo..=hi).contains(&end) {
-                return None;
-            }
-            (t, end, 1)
-        } else if water(relay) && land(lay + 48 * s) && land(lay + 56 * s) {
-            (t, lay + 64 * s, 2)
+        // The land's first point, and the ladders put away on the way there: one after two squares, two after three.
+        let (shore, stashes) = if land(relay) {
+            (relay, 1)
+        } else if water(relay) && land(lay + 48 * s) {
+            (lay + 48 * s, 2)
         } else {
             return None;
+        };
+        // Link walks two cells on, or one where a second is no land (a bank one square wide). A tile beyond the screen
+        // reads as open, so the point he ends on is held to the bounds: past the overworld's E bound he would stand on
+        // the water at the edge.
+        let stands = |a: i32| {
+            let (x, y) = if horizontal { (a, across) } else { (across, a) };
+            let row = (y - 53).div_euclid(8);
+            (lo..=hi).contains(&a)
+                && room.is_tile_walkable(x.div_euclid(8), row)
+                && room.is_tile_walkable(x.div_euclid(8) + 1, row)
+        };
+        let (one, two) = (shore + 8 * s, shore + 16 * s);
+        let end = if land(one) && stands(two) { two } else { one };
+        if !stands(end) {
+            return None;
         }
+        (t, end, stashes)
     };
     // The press is not dropped: the trick position (5 short of T) outside the dungeon's outer border band on the
     // heading's axis (asm:Link_MaskInputInBorder).

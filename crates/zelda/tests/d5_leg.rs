@@ -449,6 +449,42 @@ fn round_the_world_into_0x5f_and_the_ladder_clip_take_the_heart_container() {
     press_until(&mut s, direction_buttons(Direction::N), |s| s.state().full_location() == ow(0x4f));
 }
 
+/// The strip of water at 0x5f's E edge (Dec 27: a Zora's shove put him back to X `$C8` on the platform, CLIP E was
+/// offered there and ended at X `$F8`, and 41 of 2,000 games died in the strip): no ladder clip ends beyond the screen's
+/// bound, so E none is offered from the platform; and a Link in the strip, his ladder laid E at `$F8` as that clip left
+/// it, walks W and has CLIP W back onto the platform, one square wide, with the heart container's on it.
+#[test]
+fn no_clip_ends_in_the_strip_at_0x5f_s_edge_and_one_leads_out_of_it() {
+    let Some(mut s) = start("4_03s_0") else { return };
+    into_0x54(&mut s);
+    into_0x60_at(&mut s, 0x85);
+    act(&mut s, "CLIP E");
+    act(&mut s, "CLIP W");
+    for (x, y) in [(0xC0, 0x85), (0xC8, 0x85), (0xC0, 0x8D), (0xC8, 0x8D)] {
+        s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0)]);
+        assert!(!skip_available(s.state(), Direction::E), "({x:#04x}, {y:#04x}): {}", describe(&s));
+    }
+    // The clip by hand from X $C8: the ladder at $D8, Up on $D3, E until he stands on the second ladder.
+    s.apply_ram(&[(Var::LinkX, 0xC8), (Var::LinkY, 0x85)]);
+    let e = direction_buttons(Direction::E);
+    press_until(&mut s, e, |s| link(s) == (0xD3, 0x85, 3));
+    s.press(direction_buttons(Direction::N), 1);
+    press_until(&mut s, e, |s| link(s).0 == 0xF8);
+    assert!(s.state().var(Var::LadderSlot) != 0, "{}", describe(&s));
+    for _ in 0..6 {
+        if skip_available(s.state(), Direction::W) {
+            break;
+        }
+        act(&mut s, "MOVE W 8");
+    }
+    let target = skip_target(s.state(), Direction::W).unwrap_or_else(|| panic!("no way out: {}", describe(&s)));
+    assert_eq!((target.kind, target.t, target.end), (SkipKind::Ladder, 0xD8, -24));
+    assert!(s.mask().is_allowed(&Action::parse("CLIP W").unwrap()) && stranded(s.state()));
+    let c = act(&mut s, "CLIP W");
+    assert!(c.clip.is_some_and(|c| c.completed()), "{}", describe(&s));
+    assert!(link(&s).0 == 0xC0 && !stranded(s.state()), "{}", describe(&s));
+}
+
 /// The plain way's 0x5f (from S, out of 0x6f; SETUP from 0x54's top edge): E along Y `$8D` over the two single
 /// squares of water by the plain ladder (MOVE alone, no CLIP offered), the heart container (8 -> 9), back W to land.
 /// The room model crosses them with the ladder and not without it.
