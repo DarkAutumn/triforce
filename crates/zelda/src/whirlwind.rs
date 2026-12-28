@@ -27,6 +27,11 @@ const SPEED: i32 = 2;
 const TOUCH: i32 = 8;
 /// The most frames the block clip into the water beside a dock takes from its zone (with its back-off).
 const CLIP_FRAMES: i32 = 30;
+const FRAME_COUNTER: u16 = 0x15;
+/// `ObjShoveDistance` of Link: pixels a hit still pushes him.
+const SHOVE_DISTANCE: u16 = 0xD3;
+const OBJ_TIMER: u16 = 0x28;
+const OBJ_METASTATE: u16 = 0x405;
 /// Object type of the whirlwind (asm:Whirlwind_SetUp).
 pub const OBJ_WHIRLWIND: u8 = 0x2E;
 const OBJ_TYPE: u16 = 0x34F;
@@ -87,11 +92,14 @@ pub fn plays(index: u8, triforce: u8, summoned: bool, level: u8) -> Option<(u32,
     None
 }
 
+/// The object slot of `state`'s room's whirlwind, if one is out.
+fn whirlwind_slot(state: &GameView) -> Option<u16> {
+    (1..=11u16).find(|&slot| state.peek(OBJ_TYPE + slot) == OBJ_WHIRLWIND)
+}
+
 /// Where the whirlwind of `state`'s room is (its position), if one is out.
 pub fn whirlwind(state: &GameView) -> Option<(i32, i32)> {
-    (1..=11u16)
-        .find(|&slot| state.peek(OBJ_TYPE + slot) == OBJ_WHIRLWIND)
-        .map(|slot| (state.peek(0x70 + slot) as i32, state.peek(0x84 + slot) as i32))
+    whirlwind_slot(state).map(|slot| (state.peek(0x70 + slot) as i32, state.peek(0x84 + slot) as i32))
 }
 
 /// What the whirlwind wants of Link in `state` for it to set him down in the landing room of `level`.
@@ -147,38 +155,63 @@ pub fn plan(state: &GameView, level: u8) -> Plan {
 /// 1,900 games).
 pub fn dock_plan(state: &GameView, level: u8) -> Plan {
     let plan = plan(state, level);
-    match whirlwind(state) {
-        Some((x, _)) if matches!(plan, Plan::Play { .. } | Plan::Wait { .. }) && !over_the_dock(state, x) => {
+    match whirlwind_slot(state) {
+        Some(slot) if matches!(plan, Plan::Play { .. } | Plan::Wait { .. }) && !over_the_dock(state, slot) => {
             Plan::Missed
         }
         _ => plan,
     }
 }
 
-/// The whirlwind at X `x` can pick Link up in the water on the dock's row, W of the dock's trigger, where the raft's
-/// ride turns him up into the landing room: he stays there if he is there, else he goes back to it (the walk to the
-/// land below the water spot, the block clip) and is in place before the first touch. The whirlwind moves 2 pixels a
-/// frame (asm:Whirlwind_Update_Full) and its touch reaches less than 9 pixels; the touch test reports nothing while
-/// Link is invincible, two frames a count of `$4F0`. A hit's 24 counts last until X `$60`, 0x3f's dock itself: a hit
-/// once the whirlwind moves loses the warp there; at 0x55 (dock X `$80`) he can come back.
-fn over_the_dock(state: &GameView, x: i32) -> bool {
+/// The whirlwind out in slot `slot` can pick Link up in the water on the dock's row, W of the dock's trigger, where the
+/// raft's ride turns him up into the landing room: he stays there if he is there, else he goes back to it (the walk to
+/// the clip's zone, the block clip) and is in place by the first touch. The whirlwind stands in its spawn cloud
+/// ([`cloud_frames`]), then moves 2 pixels a frame (asm:Whirlwind_Update_Full), and its touch reaches less than 9
+/// pixels; the touch test reports nothing while Link is invincible. A hit's 24 counts last until X `$60`, 0x3f's dock
+/// itself: a hit once the whirlwind moves loses the warp there; at 0x55 (dock X `$80`) he can come back.
+fn over_the_dock(state: &GameView, slot: u16) -> bool {
     use crate::clips;
     let (Some((dock_x, row)), Some((spot_x, _))) = (state.room().dock(), clips::dock_spot(state.room())) else {
         return false;
     };
-    let (link_x, link_y) = (state.link.position.x, state.link.position.y);
-    let shoved = state.var(crate::Var::LinkShoveDir) != 0;
-    let (at, delay) = if clips::on_dock_spot(state) && !shoved {
+    let (link_x, mut link_y) = (state.link.position.x, state.link.position.y);
+    // A shove goes on 4 pixels a frame: S out of the water, E onto the dock; N and W the water holds him.
+    let shove = state.var(crate::Var::LinkShoveDir) as u8 & 0x0F;
+    let mut shoved = 0;
+    if shove == Direction::S.value() {
+        shoved = i32::from(state.peek(SHOVE_DISTANCE)) / 4;
+        link_y += 4 * shoved;
+    }
+    let held = [0, Direction::N.value(), Direction::W.value()].contains(&shove);
+    let (at, delay) = if clips::on_dock_spot(state) && held {
         (link_x, 0)
     } else if clips::dock_clip_target(state).is_some() {
         (link_x, CLIP_FRAMES)
     } else {
-        let walk = (link_x - spot_x).abs() + (link_y - row - 16).abs();
-        (spot_x, CLIP_FRAMES + walk * 2 / 3 + 2)
+        // Three pixels in two frames to the zone, which reaches 24 below the dock's row.
+        let walk = (link_x - spot_x).abs() + (link_y - row - 24).max(0);
+        (spot_x, shoved + CLIP_FRAMES + (walk * 2 + 2) / 3)
     };
-    let invincible = 2 * i32::from(state.peek(INVINCIBILITY));
-    let touch = invincible.max((at - TOUCH - x + 1) / SPEED).max(1);
-    touch >= delay && x + SPEED * touch <= (dock_x - SPEED).min(at + TOUCH)
+    let (x, cloud) = (i32::from(state.peek(0x70 + slot)), cloud_frames(state, slot));
+    let near = cloud + (at - TOUCH - x + 1).max(0) / SPEED;
+    let touch = invincible_frames(state).max(near).max(1);
+    touch >= delay && x + SPEED * (touch - cloud).max(0) <= (dock_x - SPEED).min(at + TOUCH)
+}
+
+/// The frame from now on which Link can be touched again: `$4F0` goes down on the frames whose `FrameCounter` is even
+/// (asm:Obj_DecInvincibilityTimer), before the whirlwind's update of the same frame.
+fn invincible_frames(state: &GameView) -> i32 {
+    let count = i32::from(state.peek(INVINCIBILITY));
+    if count == 0 { 0 } else { 2 * count - i32::from(state.peek(FRAME_COUNTER) & 1) }
+}
+
+/// The frames the object in `slot` still stands in its spawn cloud (asm:Obj_AnimateMetastate: `ObjMetastate` 1 to 3,
+/// the step's `ObjTimer`, 6 frames for each step after it).
+fn cloud_frames(state: &GameView, slot: u16) -> i32 {
+    match state.peek(OBJ_METASTATE + slot) {
+        step @ 1..=3 => i32::from(state.peek(OBJ_TIMER + slot)) + 6 * (3 - i32::from(step)),
+        _ => 0,
+    }
 }
 
 /// The dock warp's whirlwind is lost ([`dock_plan`]) and has not yet passed the dock: Link on the dock would still be

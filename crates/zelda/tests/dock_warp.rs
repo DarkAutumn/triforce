@@ -504,10 +504,12 @@ fn a_missed_dock_warp_at_0x55_leads_back_and_skips_nothing() {
 }
 
 /// Both docks, to the water spot with the whirlwind called by hand as the engine calls it (each play facing N for a
-/// step up, W for a step down) and moving for `frames` more: the session, the route's completion at the dock warp's
-/// step, the warp's level and its landing.
-fn whirlwind_coming(name: &str, frames: u32) -> Option<(S, GameCompletion, u8, u8)> {
-    let (pieces, level, landing) = if name.contains("3f") { (0x5F, 7, 0x31) } else { (0x1F, 4, 0x34) };
+/// step up, W for a step down) and `frames` more played: the session, the route's completion at the dock warp's step,
+/// the warp's level and its landing. A monster slot in use before (the ones [`tidy`] emptied) gives the whirlwind no
+/// spawn cloud; a fresh one, as in the games that lost the warp, does: SETUP with `cloud`, `ObjMetastate` 1 for as many
+/// frames as the slot's number.
+fn whirlwind_coming(name: &str, frames: u32, cloud: bool) -> Option<(S, GameCompletion, u8, u8)> {
+    let (pieces, level, landing) = if name.contains("_3fn") { (0x5F, 7, 0x31) } else { (0x1F, 4, 0x34) };
     let mut s = off_the_raft(name, pieces, 3)?;
     let map = Arc::new(GameMap::builtin()).route_map("d3first");
     let here = s.state().full_location();
@@ -525,19 +527,29 @@ fn whirlwind_coming(name: &str, frames: u32) -> Option<(S, GameCompletion, u8, u
     // SETUP: the recorder on B (`SelectedItemSlot`).
     zelda::Nes::poke(s.nes_mut(), 0x656, zelda::submenu::slot(zelda::ActionKind::Recorder).unwrap());
     s.apply_ram(&[]);
+    let mut clouded = false;
     for _ in 0..3 {
         let Plan::Play { facings, .. } = dock_plan(s.state(), level) else { break };
         let face = if facings & Direction::N.value() != 0 { Direction::N } else { Direction::W };
         if s.state().link.direction != face {
             s.press(zelda::executor::direction_buttons(face), 1);
         }
-        let index = s.state().peek(LEVEL_INDEX);
+        // As `Executor::play_recorder`: B held a second frame if the first went unread, then the freeze (`FluteTimer`).
         s.press(zelda::executor::buttons::B, 1);
-        for _ in 0..400 {
-            tidy(&mut s);
-            if s.state().peek(LEVEL_INDEX) != index && zelda::actions::recorder_playable(s.state()) {
-                break;
+        if s.state().peek(0x3C) == 0 {
+            s.press(zelda::executor::buttons::B, 1);
+        }
+        assert_ne!(s.state().peek(0x3C), 0, "{name}: the recorder plays");
+        if cloud && !clouded {
+            let slot = (1..=11u16).find(|i| s.state().peek(OBJ_TYPE + i) == zelda::whirlwind::OBJ_WHIRLWIND).unwrap();
+            for (address, value) in [(0x405 + slot, 1), (0x28 + slot, slot as u8), (0x70 + slot, 0)] {
+                zelda::Nes::poke(s.nes_mut(), address, value);
             }
+            s.apply_ram(&[]);
+            clouded = true;
+        }
+        while s.state().peek(0x3C) != 0 {
+            tidy(&mut s);
             s.press(0, 1);
         }
     }
@@ -550,142 +562,233 @@ fn whirlwind_coming(name: &str, frames: u32) -> Option<(S, GameCompletion, u8, u
 }
 
 /// Whether the whirlwind that is out can still land Link right (`whirlwind::dock_plan`), against the game, at both
-/// docks: Link stands in the water with `ObjInvincibilityTimer` as a hit leaves it (SETUP) and presses nothing. `Wait`
-/// lands him right; `Missed` leaves him behind or takes him to the level's own door. The timer's count of two frames
-/// may have one gone already, which the rule doesn't read: then it gives up 2 pixels early.
+/// docks, from its spawn cloud on: Link stands in the water with `ObjInvincibilityTimer` as a hit leaves it (SETUP) and
+/// presses nothing. `Wait` where he lands right, `Missed` where it leaves him behind or takes him to the level's own
+/// door, to the frame.
 #[test]
 fn a_dock_warp_is_lost_exactly_when_the_whirlwind_comes_too_soon_after_a_hit() {
-    let (mut right, mut lost) = (0, 0);
     for name in ["d3first_0_3fn_0", "d3first_0_55n_v2_0"] {
-        for frames in [0, 8, 16, 24, 32] {
-            let Some((mut s, _, level, landing)) = whirlwind_coming(name, frames) else { return };
-            let base = s.snapshot();
-            for hurt in 0..=24u8 {
+        for cloud in [true, false] {
+            let Some((mut s, _, level, landing)) = whirlwind_coming(name, 0, cloud) else { return };
+            let dock = s.state().full_location();
+            // Hits of 24 counts he recovers from, and those he doesn't.
+            let (mut recovered, mut lost, mut wrong) = (0, 0, Vec::new());
+            for frames in 0..36 {
+                let base = s.snapshot();
+                for hurt in [0u8, 1, 2, 7, 12, 18, 21, 23, 24] {
+                    s.restore(&base);
+                    zelda::Nes::poke(s.nes_mut(), 0x4F0, hurt);
+                    s.apply_ram(&[]);
+                    let x = whirlwind(s.state()).unwrap().0;
+                    let plan = dock_plan(s.state(), level);
+                    for _ in 0..900 {
+                        let st = s.state();
+                        let gone = whirlwind(st).is_none() && st.peek(TELEPORTING) == 0;
+                        if gone && st.mode() == 5 && (st.full_location() != dock || st.peek(SUMMONED) != 0) {
+                            break;
+                        }
+                        tidy(&mut s);
+                        s.press(0, 1);
+                    }
+                    let landed = s.state().full_location() == ow(landing);
+                    assert!(matches!(plan, Plan::Wait { .. } | Plan::Missed), "{plan:?}");
+                    if landed != (plan != Plan::Missed) {
+                        wrong.push(format!("frame {frames} x {x} hurt {hurt}: {plan:?} landed {landed}"));
+                    }
+                    if hurt == 24 {
+                        *(if landed { &mut recovered } else { &mut lost }) += 1;
+                    }
+                }
                 s.restore(&base);
-                zelda::Nes::poke(s.nes_mut(), 0x4F0, hurt);
-                s.apply_ram(&[]);
-                let dock = s.state().full_location();
-                let x = whirlwind(s.state()).unwrap().0;
-                let plan = dock_plan(s.state(), level);
-                for _ in 0..900 {
-                    let st = s.state();
-                    let gone = whirlwind(st).is_none() && st.peek(TELEPORTING) == 0;
-                    if gone && st.mode() == 5 && (st.full_location() != dock || st.peek(SUMMONED) != 0) {
-                        break;
-                    }
-                    tidy(&mut s);
-                    s.press(0, 1);
-                }
-                let landed = s.state().full_location() == ow(landing);
-                let what = format!("{name} whirlwind {x} hurt {hurt}: {plan:?}, {:?}", at(&s));
-                match plan {
-                    Plan::Wait { .. } => assert!(landed, "{what}"),
-                    Plan::Missed => {
-                        let dock_x = s_dock(name);
-                        assert!(!landed || x + 4 * i32::from(hurt) - 2 <= dock_x - 2, "{what}");
-                    }
-                    _ => panic!("{what}"),
-                }
-                *(if landed { &mut right } else { &mut lost }) += 1;
+                tidy(&mut s);
+                s.press(0, 1);
             }
+            assert!(wrong.is_empty(), "{name}: {} wrong: {:#?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+            // A hit in the water: at 0x3f he lands right only while the whirlwind is in its cloud, at 0x55 also after.
+            println!("{name} cloud {cloud}: a hit's 24 counts: {recovered} of 36 frames land right, {lost} don't");
+            let can = cloud || name.contains("_55n");
+            assert!(lost >= 4 && (recovered >= 4) == can, "{name} {cloud}: {recovered} {lost}");
         }
     }
-    assert!(right >= 40 && lost >= 40, "{right} landed right, {lost} not");
 }
 
-/// The dock's X in the room of the state `name`.
-fn s_dock(name: &str) -> i32 {
-    if name.contains("3f") { 0x60 } else { 0x80 }
-}
-
-/// The block clip into the water from every rest of its zone, either sub-pixel fraction and either column beside the
-/// docks: the frames `whirlwind::dock_plan` allows for it are never exceeded.
+/// The way back into the water from the land below: the block clip from its zone at both docks, on every column W of
+/// the dock it is offered on, after a MOVE of every length from where a shot's shove S leaves Link (32 pixels below the
+/// row): never longer than `whirlwind::dock_plan` allows for it, 30 frames from the zone and three pixels in two frames
+/// to it.
 #[test]
 fn the_dock_clip_takes_thirty_frames_at_most() {
     let mut longest = 0;
     for name in ["d3first_0_3fn_0", "d3first_0_55n_v2_0"] {
-        let Some((mut s, ..)) = whirlwind_coming(name, 0) else { return };
+        let Some((mut s, ..)) = whirlwind_coming(name, 0, false) else { return };
         let (spot_x, row) = dock_spot(s.state().room()).unwrap();
         let base = s.snapshot();
-        for (x, y, fraction) in (0..=16).flat_map(|y| [(spot_x, y, 0), (spot_x, y, 0x80), (spot_x - 8, y, 0)]) {
+        for (x, below, fraction, walk) in (0x20..=spot_x)
+            .step_by(8)
+            .flat_map(|x| [16, 24, 32].map(|below| (x, below)))
+            .flat_map(|(x, below)| [0u8, 0x80].map(|fraction| (x, below, fraction)))
+            .flat_map(|(x, below, fraction)| (0..=16).map(move |walk| (x, below, fraction, walk)))
+        {
             s.restore(&base);
-            s.apply_ram(&[(Var::LinkX, x as u8), (Var::LinkY, (row + 16 + y) as u8), (Var::LinkGridOffset, 0)]);
+            s.apply_ram(&[(Var::LinkX, x as u8), (Var::LinkY, (row + below) as u8), (Var::LinkGridOffset, 0)]);
             s.apply_ram(&[(Var::LinkPosFrac, fraction), (Var::LinkDirection, Direction::N.value())]);
-            if (row + 16 + y - 0x3D) % 8 != 0 || zelda::clips::dock_clip_target(s.state()).is_none() {
+            // SETUP: no whirlwind, whose touch would end the clip.
+            for slot in 1..=11u16 {
+                if s.state().peek(OBJ_TYPE + slot) == zelda::whirlwind::OBJ_WHIRLWIND {
+                    zelda::Nes::poke(s.nes_mut(), OBJ_TYPE + slot, 0);
+                }
+            }
+            tidy(&mut s);
+            s.press(zelda::executor::direction_buttons(Direction::N), walk);
+            if zelda::clips::dock_clip_target(s.state()).is_none() {
                 continue;
             }
             let from = s.frame();
             act(&mut s, "CLIP N");
-            assert_eq!(s.state().link.position.y, row, "{name} from Y +{y}, {fraction:#x}: {:?}", at(&s));
+            assert_eq!(s.state().link.position.y, row, "{name} {x} +{below} {fraction:#x} {walk}: {:?}", at(&s));
             longest = longest.max(s.frame() - from);
         }
     }
-    println!("longest {longest}");
     assert!((14..=30).contains(&longest), "{longest}");
+}
+
+/// A hit as a shot leaves it (SETUP): the shove of 32 pixels toward `shove` and the timer.
+fn hit(s: &mut S, shove: Direction) {
+    for (address, value) in [(0xC0, 0x80 | shove.value()), (0xD3, 0x20), (0x4F0, 0x18)] {
+        zelda::Nes::poke(s.nes_mut(), address, value);
+    }
+    s.apply_ram(&[]);
+}
+
+/// Plays the dock warp's objective from `s` until Link plays in another room, CLIP N taken after `dawdle` WAITs where
+/// it is offered: the room. A warp given up is never taken up again in the visit, offers no CLIP and no RECORDER and
+/// keeps its landing the exit while the whirlwind is still to pass.
+fn by_the_objective(s: &mut S, gc: &mut GameCompletion, level: u8, landing: u8, mut dawdle: u32, what: &str) -> u8 {
+    let dock = s.state().full_location();
+    let mut prev = s.state().clone();
+    let mut gave_up = false;
+    for step in 0..400 {
+        let state = s.state().clone();
+        let away = state.full_location() != dock;
+        if away && state.mode() == 5 && state.peek(TELEPORTING) == 0 {
+            gc.objectives(Some(&prev), &state);
+            return state.full_location().value;
+        }
+        if away || state.mode() != 5 || state.peek(TELEPORTING) != 0 {
+            act(s, "WAIT 4");
+            continue;
+        }
+        let objective = gc.objectives(Some(&prev), &state);
+        let plan = dock_plan(&state, level);
+        let what = format!("{what} step {step}, {:?}, whirlwind {:?}, {plan:?}", at(s), whirlwind(&state));
+        if plan == Plan::Missed {
+            let out = zelda::whirlwind::dock_unsafe(&state);
+            assert_eq!(objective.next_rooms, if out { [ow(landing)].into() } else { BTreeSet::new() }, "{what}");
+            assert!(!objective.retreats.is_empty(), "{what}: {objective:?}");
+            assert!(!allowed(s, "CLIP N") && !allowed(s, "RECORDER"), "{what}: {}", s.mask());
+            gave_up = true;
+        } else {
+            assert!(!gave_up, "{what}: given up, then not");
+        }
+        let targets: Vec<_> = objective.targets.iter().copied().collect();
+        let ways = state.room().wavefront(&targets, &[], &[], false);
+        let here = state.link.tile();
+        let best = [("N", 0, -1), ("S", 0, 1), ("W", -1, 0), ("E", 1, 0)]
+            .into_iter()
+            .filter(|(d, ..)| allowed(s, &format!("MOVE {d} 4")))
+            .filter_map(|(d, x, y)| ways.get((here.0 + x, here.1 + y)).map(|w| (w, d)))
+            .min();
+        let edge = objective.labels.iter().any(|(_, role)| format!("{role:?}").starts_with("Exit"));
+        let action = match (ways.get(here), best) {
+            _ if allowed(s, "CLIP N") && dawdle > 0 => {
+                dawdle -= 1;
+                "WAIT 4".to_owned()
+            }
+            _ if allowed(s, "CLIP N") => "CLIP N".to_owned(),
+            _ if allowed(s, "RECORDER") => "RECORDER".to_owned(),
+            _ if zelda::clips::on_dock_spot(&state) && plan != Plan::Missed => "WAIT 4".to_owned(),
+            (Some(0), _) if edge => "MOVE N 4".to_owned(),
+            // Walker aid: onto the clip's column.
+            (Some(0), _) if state.link.position.x % 8 != 0 => "MOVE W 4".to_owned(),
+            (Some(0), _) => "WAIT 4".to_owned(),
+            (_, Some((_, d))) => format!("MOVE {d} 4"),
+            _ => "MOVE S 4".to_owned(),
+        };
+        prev = state;
+        act(s, &action);
+    }
+    panic!("{what}: still at {:?}", at(s));
 }
 
 /// Dec 28 (7 of 1,900 games of 2.1.0.0's network at 0x3f): hit in the water while the whirlwind comes, Link is knocked
 /// onto the land and invincible for 48 frames. The objective sent him onto its row, up the dock, where it took him to
-/// Level 7's door, off the route. Now it keeps him on the land below the water: at 0x55 the clip is offered while he
-/// can still be in the water before the whirlwind touches him, and lands him right; at 0x3f the warp is lost from the
-/// hit on, no CLIP and no RECORDER is offered, and once it is by the room's edges lead out and back. Walked by the
-/// objective he is never set down wrong. SETUP: the hit, as a shot from N leaves him (the shove S of 32 pixels, the
-/// timer).
+/// Level 7's door, off the route. Now it keeps him on the land below the water: the clip is offered while he can still
+/// be in the water before the whirlwind touches him, and lands him right however long he lets it be offered; else the
+/// warp is lost, and once the whirlwind is by, the raft leads out. Never a wrong landing.
 #[test]
 fn a_hit_while_the_whirlwind_comes_never_leads_to_a_wrong_landing() {
     let mut landed = 0;
     for name in ["d3first_0_3fn_0", "d3first_0_55n_v2_0"] {
-        for frames in [0, 4, 8, 14, 22, 30] {
-            let Some((mut s, mut gc, level, landing)) = whirlwind_coming(name, frames) else { return };
-            for (address, value) in [(0xC0, 0x84), (0xD3, 0x20), (0x4F0, 0x18)] {
-                zelda::Nes::poke(s.nes_mut(), address, value);
-            }
-            s.apply_ram(&[]);
-            let dock = s.state().full_location();
-            let mut prev = s.state().clone();
-            for i in 0..300 {
-                let state = s.state().clone();
-                let there = state.full_location() != dock && state.mode() == 5 && state.peek(TELEPORTING) == 0;
-                if there {
-                    let right = state.full_location() == ow(landing);
-                    let raft = state.full_location() == ow(dock.value - 16);
-                    assert!(right || raft, "{name} {frames}: {:?}", at(&s));
-                    landed += i32::from(right);
-                    break;
-                }
-                assert!(i < 299, "{name} {frames}: still at {:?}", at(&s));
-                if state.full_location() != dock || state.mode() != 5 || state.peek(TELEPORTING) != 0 {
-                    act(&mut s, "WAIT 4");
-                    continue;
-                }
-                let objective = gc.objectives(Some(&prev), &state);
-                let plan = dock_plan(&state, level);
-                if plan == Plan::Missed {
-                    assert!(objective.next_rooms.is_empty() && !objective.retreats.is_empty(), "{objective:?}");
-                    assert!(!allowed(&s, "CLIP N") && !allowed(&s, "RECORDER"), "{}", s.mask());
-                }
-                let targets: Vec<_> = objective.targets.iter().copied().collect();
-                let ways = state.room().wavefront(&targets, &[], &[], false);
-                let here = state.link.tile();
-                let steps = [("N", 0, -1), ("S", 0, 1), ("W", -1, 0), ("E", 1, 0)];
-                let best = steps
-                    .iter()
-                    .filter(|(d, ..)| allowed(&s, &format!("MOVE {d} 4")))
-                    .filter_map(|&(d, x, y)| ways.get((here.0 + x, here.1 + y)).map(|w| (w, d)))
-                    .min();
-                let raft = objective.labels.iter().any(|(_, role)| format!("{role:?}").starts_with("Exit"));
-                let action = match (ways.get(here), best) {
-                    _ if allowed(&s, "CLIP N") => "CLIP N".to_owned(),
-                    (Some(0), _) if raft => "MOVE N 4".to_owned(),
-                    (Some(0), _) => "WAIT 4".to_owned(),
-                    (_, Some((_, d))) => format!("MOVE {d} 4"),
-                    _ => "MOVE S 4".to_owned(),
-                };
-                prev = state;
-                act(&mut s, &action);
+        for (frames, cloud) in (0..36).step_by(3).flat_map(|f| [(f, true), (f, false)]) {
+            let Some((mut s, gc, level, landing)) = whirlwind_coming(name, frames, cloud) else { return };
+            let raft = s.state().full_location().value - 16;
+            hit(&mut s, Direction::S);
+            let base = s.snapshot();
+            for dawdle in [0, 1, 2, 4] {
+                s.restore(&base);
+                let what = format!("{name} {frames} cloud {cloud} dawdle {dawdle}");
+                let room = by_the_objective(&mut s, &mut gc.clone(), level, landing, dawdle, &what);
+                assert!(room == landing || room == raft, "{what}: set down in {room:#x}");
+                landed += u32::from(room == landing);
             }
         }
     }
-    println!("landed {landed}");
-    assert!(landed >= 1, "back in the water in time at 0x55");
+    assert!(landed >= 4, "back in the water in time: {landed}");
+}
+
+/// A hit from S or E holds Link in the water (the shove runs into it): he is led out of it exactly when the whirlwind
+/// can't land him right any more.
+#[test]
+fn a_hit_that_leaves_him_in_the_water_leads_him_out_of_it_only_when_the_warp_is_lost() {
+    for name in ["d3first_0_3fn_0", "d3first_0_55n_v2_0"] {
+        for shove in [Direction::N, Direction::W] {
+            let mut right = [0, 0];
+            for frames in (0..30).step_by(2) {
+                let Some((mut s, mut gc, level, landing)) = whirlwind_coming(name, frames, true) else { return };
+                let raft = s.state().full_location().value - 16;
+                hit(&mut s, shove);
+                let plan = dock_plan(s.state(), level);
+                let what = format!("{name} {shove:?} {frames}, {plan:?}");
+                let room = by_the_objective(&mut s, &mut gc, level, landing, 0, &what);
+                assert_eq!(room, if plan == Plan::Missed { raft } else { landing }, "{what}: {room:#x}");
+                right[usize::from(room == landing)] += 1;
+            }
+            assert!(right.iter().all(|&n| n >= 2), "{name} {shove:?}: {right:?}");
+        }
+    }
+}
+
+/// After a warp lost to a hit at 0x3f, the way out by the raft and back: the same step again, the index already on
+/// Level 7 (two plays, away and back), and the engine's plays land him right.
+#[test]
+fn the_second_visit_after_a_lost_dock_warp_lands_right() {
+    let Some((mut s, mut gc, level, landing)) = whirlwind_coming("d3first_0_3fn_0", 12, true) else { return };
+    let step = gc.step();
+    hit(&mut s, Direction::S);
+    assert_eq!(by_the_objective(&mut s, &mut gc, level, landing, 0, "first visit"), 0x2f, "out by the raft");
+    s.set_warp(None);
+    let (prev, state) = until_room_changes(&mut s, "MOVE S 8", 60);
+    assert_eq!(state.full_location(), ow(0x3f));
+    gc.objectives(Some(&prev), &state);
+    assert_eq!(gc.step(), step, "the whirlwind step again");
+    s.set_warp(Some(Warp::Dock { level, unaided: true }));
+    for _ in 0..60 {
+        let st = s.state();
+        if st.mode() == 5 && st.link.status == 0 && st.link.position.y > 0x7D {
+            break;
+        }
+        act(&mut s, "WAIT 4");
+    }
+    assert!(matches!(dock_plan(s.state(), level), Plan::Play { plays: 2, .. }), "{:?}", dock_plan(s.state(), level));
+    assert_eq!(by_the_objective(&mut s, &mut gc, level, landing, 0, "second visit"), landing);
 }

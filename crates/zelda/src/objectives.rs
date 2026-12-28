@@ -2155,6 +2155,8 @@ impl GameCompletion {
                     objective.targets = [at].into();
                     objective.pbrs_targets.clear();
                     objective.labels = vec![(at, Role::DockWarp(tile(x, row + 16)))];
+                    // Should it land him right after all, that is the route's exit.
+                    objective.next_rooms.insert(landing);
                 }
             }
             Plan::Wait { row } if !dock || crate::clips::on_dock_spot(state) => {
