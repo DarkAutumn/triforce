@@ -37,7 +37,10 @@ tile: no step or no distance became the step back off it); the actions, the RAM 
 1:0x44 crossed without its fight (NoPickup, Dec 13, the owner: the boomerang is never taken; `treasure: refuse,
 clear: false` on every route): goriya's `1_44w_0`, `1_44w_1`, `1_44w_2` moved, in `objective` and `target` alone on
 every step (the fight's objective became the walk to the E door: 51, 7 and 51 steps, 327 and 389 values), against the
-same build with the old routes.yaml step by step; the actions, the RAM, the mask and every other key were equal.
+same build with the old routes.yaml step by step; the actions, the RAM, the mask and every other key were equal, and
+no ladder clip off the screen (Dec 27: CLIP E from 0x5F's platform ended in the water at its E edge): ow-zora's
+`0_5fe_0` and `0_5fe_1` moved, first in CLIP E's bits of the mask and `link`'s `clip_usable_E` alone (steps 3 and 20); the
+actions and the RAM were equal until a draw from the smaller mask fell out otherwise (steps 17 and 22).
 Each change's comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change
 hashes over the first record; the fixture now holds the current hashes alone.
 Never re-record (`--write`) to make this test pass: re-record only after such a comparison, and say what moved.

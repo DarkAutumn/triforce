@@ -748,7 +748,10 @@ Link's state 0, no knockback, and
 - **overworld ladder clip** (round 24; W, E): in the game's ladder rooms (asm:Ladder_RoomIdsOW, `Room::ladder`), the
   dungeon ladder clip's reach with the screen bounds, no border band and a lay point allowed on water: 0x5f from
   the arrival at X `$F0` (L), T `$E0`, the relay at `$D0` onto the heart's platform, Link ends at `$C0`; 38 frames,
-  the heart container taken at `$C8` on the way (`crates/zelda/tests/d5_leg.rs`). The plain overworld ladder works
+  the heart container taken at `$C8` on the way (`crates/zelda/tests/d5_leg.rs`). None ends beyond a screen bound: the
+  water at 0x5f's E edge (X `$D8`-`$F8`) is offered as an end to nobody (until Dec 27 it was, from the platform's X `$C8`
+  by CLIP E, and he never came out), and from it, where L is X `$E8`, CLIP W leads back onto the platform. The plain
+  overworld ladder works
   as in a dungeon there (overworld water `$8D`-`$98` but `$8D`/`$91`: `Room::is_water`, crossings,
   `GameView::lays_ladder`). Room 0x1f's wall gap (X `$80`, Y < `$56`, asm:Tile_GetAtObjOffset@SetTile) is in the room
   model and the mask. The run-time switch off waits while `objectives::stranded` (no exit walkable, one with the
@@ -811,8 +814,8 @@ Link's state 0, no knockback, and
   lay point; the press outside the dungeon border band. **Up**: exactly two squares of water ahead with land beyond
   (one square is the plain ladder's, three need a second press), G' 8 pixels behind the lay point L on land; Link
   ends at L - `$30` with the second ladder put away (4:`$21`: Y `$55`, 8 pixels past the top bound). **Left, right,
-  down**: two squares of water then land (he ends at L -+ `$30`, the relay walking on inside the room's bounds) or
-  three (a second ladder; L -+ `$40`). At the end, if a ladder he crossed is still out, the macro holds nothing for
+  down**: two squares of water then land (he ends at L -+ `$30`) or three (a second ladder; L -+ `$40`), 8 pixels less
+  where the land is one square wide and ends there; the end lies inside the bounds, on land. At the end, if a ladder he crossed is still out, the macro holds nothing for
   one frame, which puts it away (holding the heading would lay another over more water); a ladder freshly laid ahead
   of him on arrival is left, as after any walk toward water. A miss stops Link on T on the ladder, backs off and
   retries (3 presses at most); a hit aborts it (the damage interrupt), and the MOVE mask models a laid ladder (back
