@@ -154,10 +154,6 @@ GUARDS = tuple(
 VERSION = 3                          # the file's ``user_version``: the one line's (a file of the lanes has 0)
 
 
-class OldQueue(sqlite3.DatabaseError):
-    """The queue's file is from before the one line: ``scripts/queue_cutover.py`` changes it, once."""
-
-
 def queue_dir() -> Path:
     """``$TRIFORCE_QUEUE_DIR``, else ``$XDG_STATE_HOME/triforce``, else ``$HOME/.local/state/triforce``."""
     if os.environ.get(QUEUE_DIR_ENV):
@@ -171,7 +167,7 @@ def connect(directory: Optional[Path] = None, busy: Optional[float] = None) -> s
     schema (``setup``); a file that has its tables is never changed here: a column this code has and the file lacks is
     added by a wrapper's join alone (Dec 18: a branch's test suite reporting its progress through this connection
     changed the live ``queue.db``'s schema with the branch's code), and until then a row read from it has None for the
-    column (``read_jobs``).  ``OldQueue`` for a file of the lanes.  ``busy``: the seconds a statement waits for another
+    column (``read_jobs``).  ``busy``: the seconds a statement waits for another
     connection's write lock (default ``BUSY_SECONDS``).  A commit is not synced to the disk by itself
     (``synchronous=NORMAL``, WAL's own: a power cut may lose the last commits, never the file; the checkpoints sync),
     so it doesn't wait on a stalled disk with the write lock held: on Nov 30 a commit waiting on its sync under the
@@ -185,9 +181,6 @@ def connect(directory: Optional[Path] = None, busy: Optional[float] = None) -> s
     if version(con) < VERSION:
         with transaction(con):          # another process may be making the same new file
             if version(con) < VERSION:
-                if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'").fetchone():
-                    raise OldQueue(f"{directory / DB_NAME} is from before the one line with a priority: the lead "
-                                   f"changes it once, with scripts/queue_cutover.py (docs/job-queue.md)")
                 setup(con)
     return con
 
@@ -199,7 +192,7 @@ def version(con: sqlite3.Connection) -> int:
 def setup(con: sqlite3.Connection):
     """The schema: the tables, indexes and guards, and a column this code has and the file lacks added in place.  A
     wrapper's join, inside its transaction (a locked file is waited out with the wrapper's patience), a new file's first
-    connection and the cutover alone: nothing that reads the queue or reports into it."""
+    connection alone: nothing that reads the queue or reports into it."""
     for statement in TABLES:
         con.execute(statement)
     have = {row['name'] for row in con.execute('PRAGMA table_info(jobs)')}
