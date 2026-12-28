@@ -194,6 +194,12 @@ def hit_label(joint: torch.Tensor, batch: dict) -> tuple[torch.Tensor, torch.Ten
     return refuse_label(joint, out & (batch['visit_won'] & batch['hit_edits']).unsqueeze(1), least=0.0)
 
 
+def start_name(info: dict) -> str:
+    """The start an episode's terminal ``info`` names: its state's name, or its track's where it began on one (a track's
+    states are files ``NNNN.state``)."""
+    return str((info.get('curriculum') or {}).get('track') or info.get('start_state', '?'))
+
+
 def settled(shards):
     """``rollout_shards``' pairs under the hit aid, each held back until every visit in it has ended, with
     ``visit_won`` ``[n]`` (the visit ended in success) and ``visit_start`` (a list: its start state) in the batch. A
@@ -207,7 +213,7 @@ def settled(shards):
         return batch, episodes
 
     for batch, episodes in shards:
-        ended.update({e['job']: (e['info']['start_state'], e['info']['outcome'] == 'success') for e in episodes})
+        ended.update({e['job']: (start_name(e['info']), e['info']['outcome'] == 'success') for e in episodes})
         waiting.append((batch, episodes))
         while waiting and all(job in ended for job in waiting[0][0]['job'].unique().tolist()):
             yield done(*waiting.popleft())

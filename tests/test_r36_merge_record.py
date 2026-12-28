@@ -2,12 +2,16 @@
 route's namespace (round 38: the start-state pool drew ``d2first``'s bare-named harvest at ``harvested_fraction``
 until it kept to its namespaces; the record's manifest, ``start_states_used``, found it)."""
 
+import functools
 import sys
+import types
 from pathlib import Path
 
 import pytest
 
 from triforce import _native, paths, registry
+from triforce.lab import record
+from triforce.lab.teacher.records import door_of
 
 from .conftest import REPO_STATES_DIR
 
@@ -50,3 +54,38 @@ def test_a_route_part_with_both_routes_harvest_records_only_its_own(tmp_path):
     used = meta['start_states_used']
     assert used and any('_h' in s for s in used), used
     assert script().foreign_starts(used, ROUTE) == []
+
+
+def _starts(monkeypatch, tmp_path, keys):
+    """``phase_starts`` of each of ``keys`` for the kind ``clock``, on the pinned tracks: key -> (task, track names)."""
+    module = script()
+    if not (paths.data_dir('trajectories') / 'wallmaster').is_dir():
+        pytest.skip('needs the pinned trajectories snapshot')
+    monkeypatch.setattr(module, 'parse_families', functools.partial(module.parse_families, states_dir=REPO_STATES_DIR,
+                                                                    tracks_dir=tmp_path))
+    monkeypatch.setattr(module, 'seed_phase_tracks', functools.partial(module.seed_phase_tracks, states_dir=REPO_STATES_DIR))
+    args = types.SimpleNamespace(parallel=1, state_route=ROUTE)
+    return {key: module.phase_starts(key, module.teacher_task(key), ['clock'], keys, args, {}) for key in keys}
+
+
+def test_the_starts_source_is_the_teachers_own_task_from_its_phase_tracks_alone(monkeypatch, tmp_path):
+    """7x0d's starts under the clock (2.1.0.0's second student): recorded on the task its teacher trains on, whose way out
+    is a success, and from no other start; 1x45, whose teacher draws none, has none."""
+    slot, other = 'wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]'
+    found = _starts(monkeypatch, tmp_path, [slot, other])
+    task, tracks = found[slot]
+    assert len(tracks) >= 100 and all(name.startswith('d3first_7_0dw_0~phase-clock') for name in tracks)
+    assert task.to_dict()['endings']['clock-out'] == 'success' and task.rooms == [(7, 0x0d, False)]
+    assert found[other] == (None, [])
+    # An episode's info names the track's file (``0000``) and the track: the start is the track, its door the seed state's.
+    started = record.start_name({'start_state': '0000', 'curriculum': {'track': tracks[0], 'phase': 'clock'}})
+    assert started == tracks[0] and door_of(started) == ('7_0dw', None)
+    assert record.start_name({'start_state': 'd3first_7_0dw_h41_169'}) == 'd3first_7_0dw_h41_169'
+    assert script().foreign_starts([started], ROUTE) == []
+
+
+def test_the_starts_source_and_its_kinds_are_named_together(capsys):
+    for argv in (['--sources', 'starts'], ['--sources', 'resets', '--start-kinds', 'clock']):
+        with pytest.raises(SystemExit):
+            script().main(['--out', 'x', '--keys', 'wallmaster@d3first[7x0d]', *argv])
+        assert 'go together' in capsys.readouterr().err

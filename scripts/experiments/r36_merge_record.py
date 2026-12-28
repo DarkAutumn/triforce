@@ -50,11 +50,17 @@ K other candidates on a share P of the decisions (the hit labels of ``--aux hit=
   route step (``_native.step_policy``: ``family@d3first`` before the magic sword; a state of a room whose room slot's
   key is recorded goes to that key), or with named teachers, when that
   key is not recorded, to the recorded key of its family (a group teacher plays its family's whole route);
+- ``starts`` (``--start-kinds KIND...``; 2.1.0.0's second student): the phase starts of those kinds alone (moments inside a
+  room, ``env::curriculum`` "Phase starts": 7x0d's ``clock``), for every key whose teacher draws them; a key without any records
+  none. The task is the one its teacher trains on (``teacher_task``: ``triforce/groups.yaml``'s, so the way out by the W door
+  under the clock ends the visit as a success), the tracks ``--data trajectories=NAME``'s or the pinned snapshot's, each
+  start drawn as in the training: with its memory and its room's entry facts, the luck and the hearts drawn;
 - ``rooms`` (``--harvest DIR``): the same from an every-room harvest (``eval-chain --harvest DIR
   --harvest-every-room``, ``DIR/<family>/``), less both bench tiers' states. With ``--student`` and the student's own
   harvest it is a correction round on the rooms the student brings itself to, at the hearts it brings.
 
-Seeds ``--seed`` + 1000 · the key's index (+ 500 for entries, + 700 for rooms): disjoint from the bench's
+Seeds ``--seed`` + 1000 · the key's index (+ 300 for starts, + 500 for entries,
++ 700 for rooms): disjoint from the bench's
 (360000 + i). The index is the key's place in the team's keys (round 38's), or in the requested keys (``--group``'s
 members first, then ``--keys``) when there are any.
 
@@ -91,7 +97,7 @@ import numpy as np
 
 from triforce import _native, manifest, paths, registry, store
 from triforce.events import progress_job
-from triforce.inputs import MissingInput
+from triforce.inputs import PHASE_KINDS, MissingInput, seed_phase_tracks
 from triforce.jobs import require_job, work
 from triforce.lab import groups
 from triforce.lab.bench import HARVESTED, ROOMS_MANIFEST, ROUTE, load_manifest, team_keys
@@ -99,7 +105,7 @@ from triforce.lab.collect import (Family, MultiCollector, Teachers, check_room_s
                                   room_task, task_yaml)
 from triforce.lab.health import Unhealthy, check_allowed, check_teachers
 from triforce.lab.recipe import SWITCH_KEYS, network_reads
-from triforce.lab.record import hit_aid_arguments, hit_options, rollout_shards, settled, shard_arrays
+from triforce.lab.record import hit_aid_arguments, hit_options, rollout_shards, settled, shard_arrays, start_name
 from triforce.lab.teacher.records import door_of
 from triforce.lab.train import parse_try_others
 from triforce.specialist import load_specialist
@@ -194,6 +200,30 @@ def requested_keys(items: list[str], group_names: list[str]) -> tuple[list[str],
     return keys, yamls, chosen
 
 
+def teacher_task(key: str) -> str:
+    """The task file ``key``'s teacher trains on: its group's (``triforce/groups.yaml`` ``tasks``), else the key's own."""
+    for group in groups.load().values():
+        if key in group.tasks:
+            return str(groups.ROOT / group.tasks[key])
+    return task_yaml(key)
+
+
+def phase_starts(key: str, yaml: str, kinds: list, keys: list, args, data: dict):
+    """The ``starts`` source of ``key``: its task with the route's tracks, and the names of its phase tracks of ``kinds``
+    (none: the key has no such start)."""
+    task = load_specialist(yaml)
+    drawn = task.to_dict()['curriculum']
+    named = drawn.get('phase_kinds') or PHASE_KINDS
+    if not drawn.get('phase_starts') or not set(kinds) <= set(named):
+        return None, []
+    config = parse_families([f'{key}={yaml}'], args.parallel, state_route=args.state_route, others=keys, data=data)[0].config
+    curriculum = config.to_dict()['curriculum']
+    if not curriculum.get('phase_starts'):              # they are all of another key's rooms (`room_task`)
+        return None, []
+    config = config.replace(curriculum={**curriculum, 'phase_kinds': list(kinds)})
+    return config, sorted(seed_phase_tracks(config, curriculum['trajectories']))
+
+
 def named_teachers(keys: list[str], teacher: list[str], teacher_group: list[str], team=None) -> dict:
     """key -> what names its teacher (``--teacher KEY=NET``: KEY a requested key or a family, every requested key of
     it; ``--teacher-group GROUP=NET``: every requested member of the group; ``--teacher-team TEAM``: every key neither
@@ -264,14 +294,18 @@ def switches_off(network, config) -> list[str]:
 
 
 def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, teachers: Teachers, envs: int,
-           student=None, tried=None, spoil_aid: bool = False, hit_aid: dict | None = None) -> dict:
+           student=None, tried=None, spoil_aid: bool = False, hit_aid: dict | None = None, phases=None) -> dict:
     # pylint: disable=too-many-locals
     out.mkdir(parents=True, exist_ok=True)
     began = time.time()
+    curricula = None
+    if phases:              # the 'starts' source: every reset from the task's phase tracks of these kinds
+        curricula = {key: _native.CurriculumSpec(config.to_dict()['curriculum']['trajectories'], str(out / 'curriculum.json'),
+                                                 fraction=0.0, phase_fraction=1.0, phase_kinds=list(phases))}
     collector = MultiCollector([Family(key, config, envs)], out / 'run', STEPS_PER_ENV,
                                0.99, 0.95, seed=seed, states_dir=states_dir, teachers=teachers,
                                actor='teacher' if student is None else 'student', tried=tried, spoil_aid=spoil_aid,
-                               hit_aid=hit_aid)
+                               hit_aid=hit_aid, curricula=curricula)
     rows = episodes = 0
     used: dict = {}
     # The spoil aid's count (a teacher aid, docs/spoil-aid.md): rows judged, rows edited, draws replaced, the
@@ -285,7 +319,7 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
         shards = rollout_shards(collector, network, teachers.device, rollouts)
         for shard, (batch, events) in enumerate(settled(shards) if hit_aid else shards):
             for event in events:
-                name = str(event['info'].get('start_state', '?'))
+                name = start_name(event['info'])
                 used[name] = used.get(name, 0) + 1
                 endings = visits.setdefault(door_of(name)[0], {})
                 endings[event['info']['ending']] = endings.get(event['info']['ending'], 0) + 1
@@ -355,6 +389,8 @@ def main(argv=None):
                         help="every key no --teacher or --teacher-group names: the run of TEAM's slot of that key "
                              "(a store team or spec, as genN-teachers)")
     parser.add_argument('--sources', nargs='*', default=['resets', 'entries'])
+    parser.add_argument('--start-kinds', nargs='+', default=[], choices=PHASE_KINDS, metavar='KIND',
+                        help=f"the 'starts' source's kinds of phase start ({', '.join(PHASE_KINDS)})")
     parser.add_argument('--part-yaml', default=None,
                         help="dir of <key>.yaml (round 36's old runs' tasks: <family>@d3first.yaml; a bare key's "
                              "own task, <family>.yaml, when the dir has one); default: the key's task "
@@ -404,6 +440,8 @@ def main(argv=None):
     named = named_teachers(keys, args.teacher, args.teacher_group, args.teacher_team)
     if 'rooms' in args.sources and not args.harvest:
         parser.error("the 'rooms' source needs --harvest DIR")
+    if ('starts' in args.sources) != bool(args.start_kinds):
+        parser.error("the 'starts' source and --start-kinds KIND go together")
     tried = parse_try_others(args.try_others)
     data = data_options(args.data)
     harvested = entry_harvest(data, states_dir)
@@ -422,7 +460,7 @@ def main(argv=None):
                                         args.allow_unhealthy_teacher, 'r36_merge_record', refuse_unjudged=True)
     except Unhealthy as error:
         raise SystemExit(str(error)) from None
-    plan = []
+    plan, started = [], {}          # started: a key -> its phase tracks of --start-kinds
     for i, key in enumerate(every):
         if key not in keys:
             continue
@@ -438,12 +476,20 @@ def main(argv=None):
             base = parse_families([f'{key}={yaml}'], args.parallel, state_route=args.state_route,
                                   curriculum=False, others=keys, data=data)[0].config
             plan.append((key, 'resets', base, yaml, None, args.seed + 1000 * i))
+        if 'starts' in args.sources:
+            own = yamls.get(key) or teacher_task(key)
+            config, tracks = phase_starts(key, own, args.start_kinds, keys, args, data)
+            if tracks:
+                plan.append((key, 'starts', config, own, None, args.seed + 1000 * i + 300))
+                started[key] = tracks
         for source, found, folder, offset in (('entries', entries, harvested, 500),
                                               ('rooms', rooms, Path(args.harvest or '.'), 700)):
             if source in args.sources and found.get(key):
                 config = task.replace(start_states=found[key], ram_randomization={}, harvested_fraction=0.0)
                 config = room_task(config, key, keys, folder / family)
                 plan.append((key, source, config, yaml, str(folder / family), args.seed + 1000 * i + offset))
+    if 'starts' in args.sources and not started:
+        raise SystemExit(f"--start-kinds {' '.join(args.start_kinds)}: no recorded key draws such a start")
     loaded: dict = {}
 
     def network_at(path: Path):
@@ -467,7 +513,8 @@ def main(argv=None):
                          "offered):\n  " + '\n  '.join(refused))
     for key, source, config, yaml, _, _ in plan:
         obs = config.to_dict()['obs']
-        print(f"[plan] {key} {source}: {len(config.start_states)} start states, task {yaml}, teacher "
+        count = len(started[key]) if source == 'starts' else len(config.start_states)
+        print(f"[plan] {key} {source}: {count} start states, task {yaml}, teacher "
               f"{named.get(key, '(team)')} = {teacher_files[key]} ({teacher_health[key]['state']}"
               f"{', allowed' if teacher_health[key]['allowed'] else ''}), obs "
               f"{','.join(k for k, v in sorted(obs.items()) if v) or 'none'}", flush=True)
@@ -493,19 +540,21 @@ def main(argv=None):
             if not (target / 'meta.json').is_file():
                 teachers = Teachers([key], args.device, root, {key: str(teacher_files[key])})
                 meta = record(key, config, sdir, target, rollouts, seed, teachers, args.parallel, student, tried,
-                              args.spoil_aid, hit_aid)
+                              args.spoil_aid, hit_aid, args.start_kinds if source == 'starts' else None)
                 foreign = foreign_starts(meta['start_states_used'], args.state_route) if args.state_route else []
                 if foreign:
                     raise SystemExit(f"{key} {source}: {len(foreign)} start states outside {args.state_route}'s "
                                      f"namespace (no meta.json written): {foreign[:5]}")
-                meta.update(source=source, states=len(config.start_states), data_snapshots=data,
+                meta.update(source=source, states=len(started[key]) if source == 'starts' else len(config.start_states),
+                            start_kinds=args.start_kinds if source == 'starts' else None, data_snapshots=data,
                             teacher=named.get(key, str(teacher_files[key])),
                             teacher_network=manifest.network(teacher_files[key]),
                             teacher_health=teacher_health[key],
                             student=args.student, student_network=student_network,
                             try_others=args.try_others, state_route=args.state_route,
                             obs=config.to_dict()['obs'], task=manifest.task(config, yaml),
-                            data=manifest.data(config, sdir), code=code, rom=rom)
+                            data=manifest.data(config, sdir, config.to_dict()['curriculum']['trajectories']
+                                               if source == 'starts' else None), code=code, rom=rom)
                 (target / 'meta.json').write_text(json.dumps(meta, indent=2, default=str), encoding='utf-8')
                 print(f"[record] {key} {source}: {meta['rows']} rows in {meta['seconds']}s", flush=True)
                 del teachers

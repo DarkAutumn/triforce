@@ -1685,7 +1685,8 @@ or by room (`docs/training-preflight.md` P11).
    slot" above). A room slot's key is recorded by its own `--keys 'family@route[ROOM]'` and named by its own
    `--teacher 'family@route[ROOM]=NET'` (a family's `--teacher` names every key of it but a room slot's); each
    `entries` state of that room goes to the room's key.
-   `--sources rooms --harvest DIR` adds an every-room harvest (`eval-chain --harvest DIR --harvest-every-room`):
+   `--sources starts --start-kinds clock` adds the phase starts of a kind for the keys whose teacher draws them (7x0d under the
+   clock), on the teacher's own task; `--sources rooms --harvest DIR` adds an every-room harvest (`eval-chain --harvest DIR --harvest-every-room`):
    the room entries a chain makes from a room of the same family, which the handoff harvest never saves.
 2. **Cache** (`scripts/experiments/r36_merge_distill.py cache --data DATA [DATA2...] --cache CACHE`): every shard
    into one array a field (`CACHE/<field>.npy`), each row's key, source, data dir and whether it is held out (the

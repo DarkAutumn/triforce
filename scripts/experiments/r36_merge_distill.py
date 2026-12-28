@@ -75,7 +75,7 @@ from triforce.ppo import joint_kl
 from triforce.train import interrupt_on_sigterm, interrupts_held, resolve_warm_start
 
 STEPS_PER_ENV = 512
-SOURCES = ('resets', 'entries', 'dagger', 'rooms')
+SOURCES = ('resets', 'entries', 'dagger', 'rooms', 'starts')      # a cache stores the index: new ones at the end
 DTYPES = {'obs/room_id': np.int16, 'obs/entity_types': np.uint8, 'obs/grid': np.uint8,
           'teacher_joint': np.float16, 'action': np.int8, 'tried_actions': np.int8, 'tried_lost': np.int8,
           'tried_blocked': np.int8, 'hits': np.int16, 'beam_lined': np.uint8}

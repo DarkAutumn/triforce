@@ -50,8 +50,8 @@ class ReadError(Exception):
 
 def door_of(state: str) -> tuple[str, Optional[tuple]]:
     """(door, (game seed, visit index) of a harvested arrival or None for a walked start state) of a start state's
-    name; a name that is neither is its own door."""
-    found = STATE.match(state)
+    name (a curriculum track's, ``<seed state>~...``, is its seed state's); a name that is neither is its own door."""
+    found = STATE.match(state.partition('~')[0])
     if found is None:
         return state, None
     game = None if found.group('seed') is None else (int(found.group('seed')), int(found.group('index')))
