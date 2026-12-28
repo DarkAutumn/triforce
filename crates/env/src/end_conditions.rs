@@ -6,6 +6,7 @@
 //! | `exit-wrong`, `max-steps`, `no-room-progress`, `no-damage` | soft failure |
 //! | `carrier-left`; `drops-left`, `whirlwind-missed` (each only in a task whose `endings` names it) | soft failure |
 //! | `death`, `wallmastered`, `stuck`, `no-progress` | hard failure |
+//! | `clock-out` (only in a task whose `endings` names it) | neutral |
 //! | `retreat` (the route step's `retreat` exit: 0x0a S before the white sword) | neutral |
 //!
 //! Any ending that is neither a listed success nor in the specialist's/central table is an
@@ -55,10 +56,16 @@ pub const DROPS_LEFT: &str = "drops-left";
 /// chain goes on (the retreat out and the way back).
 pub const WHIRLWIND_MISSED: &str = "whirlwind-missed";
 
+/// 2.1.0.0: a [`RETREAT`] out of a fight the clock has stranded (`zelda::objectives::GameCompletion::clock_retreat`) in
+/// an episode that began under the clock (the `clock` phase starts, `scripts/clock_starts.py`). Only a task whose
+/// `endings` names it ends so (as a success: the room is played from the door again, `rewards::score_step`). In an
+/// episode where Link took the clock himself the same way out stays a neutral `retreat`: taking it must never pay.
+pub const CLOCK_OUT: &str = "clock-out";
+
 pub const SUCCESS_KINDS: [&str; 4] = [EXIT_CORRECT, TRIFORCE_COLLECTED, BOSS_DEAD_AND_HEART, GAME_COMPLETED];
 
 /// Central table of the other endings; successes come only from each specialist's `success` list.
-pub const DEFAULT_ENDINGS: [(&str, &str); 12] = [
+pub const DEFAULT_ENDINGS: [(&str, &str); 13] = [
     (EXIT_WRONG, SOFT_FAILURE),
     (CARRIER_LEFT, SOFT_FAILURE),
     (DROPS_LEFT, SOFT_FAILURE),
@@ -71,6 +78,7 @@ pub const DEFAULT_ENDINGS: [(&str, &str); 12] = [
     (STUCK, HARD_FAILURE),
     (NO_PROGRESS, HARD_FAILURE),
     (RETREAT, NEUTRAL),
+    (CLOCK_OUT, NEUTRAL),
 ];
 
 /// An episode ended for a reason the specialist doesn't classify.

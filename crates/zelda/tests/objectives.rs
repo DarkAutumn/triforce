@@ -1244,7 +1244,8 @@ fn d4_a_keese_beyond_0x31s_water_is_a_long_walk() {
 }
 
 /// Keese the clock froze in 4:0x31 ([`GameView::clock_strands`]): one over the water of its SW corner no swing reaches
-/// from any floor, one in the NW corner is within reach, one across the water from Link is a long walk away, no more; and none strands without the clock.
+/// from any floor, one in the NW corner is within reach, one across the water from Link is a long walk away, no more;
+/// and none strands without the clock.
 #[test]
 fn d4_a_keese_frozen_out_of_every_swings_reach_strands_the_fight() {
     let Some(images) = images(&["4_31w_0"]) else { return };
@@ -1312,7 +1313,8 @@ fn a_swing_hits_a_frozen_hand_where_the_rule_says() {
 fn d7_a_clock_with_hands_in_the_wall_leads_out_w_and_in_again() {
     let map = Arc::new(GameMap::builtin());
     for route in ["d3first", "hundred"] {
-        let Some((mut s, mut gc)) = route_room(&map, &format!("{route}_7_0dw_0"), 7, 0x0d, "W", Some(route)) else { return };
+        let door = format!("{route}_7_0dw_0");
+        let Some((mut s, mut gc)) = route_room(&map, &door, 7, 0x0d, "W", Some(route)) else { return };
         let hands = |state: &GameView| state.enemies.iter().filter(|e| e.id == zelda::enums::enemy::WALLMASTER).count();
         for _ in 0..8 {
             act(&mut s, "WAIT 4");
