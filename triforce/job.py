@@ -1838,7 +1838,7 @@ def main(argv=None) -> int:
         return {'setup': cmd_setup, 'list': cmd_list, 'progress': cmd_progress, 'history': cmd_history,
                 'wait': cmd_wait, 'doctor': cmd_doctor, 'priority': cmd_priority,
                 'speed': cmd_speed}[args.verb](args)
-    except (JobError, q.OldQueue) as error:
+    except JobError as error:
         print(f"triforce job: error: {error}", file=sys.stderr)
         return 2
 
