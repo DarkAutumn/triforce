@@ -22,19 +22,19 @@ Contents (generated; `L` = line in this file):
 - L367 Screen edges and room transitions
 - L423 Screen wrap (overworld)
 - L522 Grid-point skip: block clip, ladder clip and their run-up
-- L816 Doorways, doors, keys, shutters and bomb walls
-- L873 Push blocks and room secrets
-- L908 Stairs, cellars and caves
-- L951 Lost Woods and Lost Hills (mazes)
-- L966 Special-cased rooms
-- L1007 Ladder and raft
-- L1031 Monster spawning, edge spawns and respawn (room history)
-- L1097 Who chases what
-- L1151 Combat: collision boxes, damage, invincibility, knockback, stun
-- L1228 Hearts, rings and death
-- L1265 Room flags and saved state
-- L1294 Level data formats
-- L1307 Second quest differences
+- L817 Doorways, doors, keys, shutters and bomb walls
+- L874 Push blocks and room secrets
+- L909 Stairs, cellars and caves
+- L952 Lost Woods and Lost Hills (mazes)
+- L967 Special-cased rooms
+- L1008 Ladder and raft
+- L1032 Monster spawning, edge spawns and respawn (room history)
+- L1098 Who chases what
+- L1152 Combat: collision boxes, damage, invincibility, knockback, stun
+- L1229 Hearts, rings and death
+- L1266 Room flags and saved state
+- L1295 Level data formats
+- L1308 Second quest differences
 <!-- /toc -->
 
 # Game modes and the frame loop
@@ -695,7 +695,7 @@ The table holds in all four directions (trace: room `$22` east block from all fo
 - The ladder works in every dungeon room and in overworld rooms `$17`, `$18`, `$19`, `$27`, `$4F`, `$5F` only. [`Ladder_RoomIdsOW`](../asm/bank7/link-animate-ladder.asm#L76)
 
 *Overworld: room `$5F` and its heart container, entered from room `$60`*
-- The strip at the right edge (rows Y `$85`/`$8D`): from X `$C8` on the heart platform a ladder clip right ends at X `$F8`, on the second ladder, past the bound `$F0` (trace, seven recorded games). He stays between X `$D8` and `$F8`: at both ends he stands on a ladder's distance-0 point with water ahead, and while a ladder is out the edge test at `$F0` is not made. Three ways lead out (a search over every input from there, the monsters away): the ladder clip left past T = `$D8` onto the platform at `$C0`; the ladder put away at X `$F0` with no direction held, then Right, into room `$60`'s wall; and a clip right past `$F8` to X `$00` of the same room. [`Ladder_CheckAndDraw@HandleInput`](../asm/bank5/ladder.asm#L125) `Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) · [c](../c/bank7/walker-collision-screen-edge.c#L33)]
+- The strip at the right edge (rows Y `$85`/`$8D`): from X `$C8` on the heart platform a ladder clip right ends at X `$F8`, on the second ladder, past the bound `$F0` (trace, seven recorded games). He stays between X `$D8` and `$F8`: at both ends he stands on a ladder's distance-0 point with water ahead, and while a ladder is out the edge test at `$F0` is not made. Three ways lead out (a search over every input from there, the monsters away): the ladder clip left past T = `$D8` onto the platform at `$C0`; the ladder put away between grid points more than `$10` pixels from it (from the one at `$F8`: X `$E7`, the direction released), then Right to `$F0`, into room `$60`'s wall; and a clip right past `$F8` to X `$00` of the same room. [`Ladder_CheckAndDraw@HandleInput`](../asm/bank5/ladder.asm#L125) `Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) · [c](../c/bank7/walker-collision-screen-edge.c#L33)]
 - Room `$5F` (row 5, column 15) can be entered standing on water from room `$60` (row 6, column 0) by a right wrap: `$60` has its right edge open on tile rows 8-`$0D` (aligned Y `$75`-`$9D`; trace: the wrap works on all six, and only rows Y `$85`/`$8D` lead to the heart container's platform and on to land) and columns 0-3 solid on every row. [`Tile_GetAtObjOffset@AdjustX`](../asm/bank7/tile-collision.asm#L123)
 - Wrap in `$60`, row Y `$8D` (or `$85`): coming in from room `$61` at X `$F0`, walk Left 2 cells to X `$E0` (from X `$E8` the first step right would be a 2-pixel step, the wrong cadence), then Right 7, Up 1, Right: X `$00` on frame 23, inside the solid left wall, where Right, Up and Down do nothing (trace). At X `$F8` the tile under Link is read (no look-ahead at X >= `$F0`), at X `$00` column 2 (X + `$10`), solid. [`Tile_GetAtObjOffset@AdjustX`](../asm/bank7/tile-collision.asm#L123)
 - Then Left: X `$00` equals the left bound, the overworld makes the edge test with a solid tile ahead, and `RoomId` - 1 in 8 bits is `$5F`, the last room of the row above. 104 frames later Link plays in room `$5F` at (`$F0`, `$8D`) facing left, `$394` = 0, `$3A8` = `$00`, standing on water (tiles `$95` in columns `$1C`-`$1F` of his row): the arrival spot is never tested (trace). `Link_StopAtUnwalkableTile` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L167) · [c](../c/bank7/walker-collision-screen-edge.c#L127)] `Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) · [c](../c/bank5/next-room-calc.c#L38)] [`Room_EnterCommon@Method2`](../asm/bank5/enter-room.asm#L211)
