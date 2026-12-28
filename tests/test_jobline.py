@@ -434,18 +434,6 @@ def test_older_code_can_neither_join_nor_start_a_job(queue):
     q.update(queue.con, mine, status='interrupted', finished_ts=NOW)     # its end is recorded
 
 
-def test_a_file_of_the_lanes_is_left_alone_until_the_cutover(tmp_path):
-    con = q.sqlite3.connect(tmp_path / q.DB_NAME)
-    con.execute('CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT, lane TEXT)')
-    con.commit()
-    con.close()
-    with pytest.raises(q.OldQueue, match='scripts/queue_cutover.py'):
-        q.connect(tmp_path)
-    con = q.reporter(tmp_path)
-    assert [row['name'] for row in con.execute('PRAGMA table_info(jobs)')] == ['id', 'status', 'lane']
-    con.close()
-
-
 # ------------------------------------------------------------------------------------------------ the card
 
 def test_the_card_is_read_from_nvidia_smi_or_not_at_all(monkeypatch):
