@@ -1396,7 +1396,6 @@ fn d7_a_goriya_frozen_in_0x1as_diamond_strands_the_fight() {
     let free = gc.objectives(None, s.state());
     let asked = (gc.weapon_bombs_off(s.state()), gc.recorder_facings(s.state()));
     assert_eq!((free.kind, asked.0), (ObjectiveKind::Fight, false));
-    let bombs = s.mask().directions(ActionKind::Bomb);
     s.apply_ram(&[(Var::Clock, 1)]);
     let inside = |e: &zelda::game::Enemy| e.position.x == 0x80 && (0x7D..0x9D).contains(&e.position.y);
     assert!(s.state().enemies.iter().any(inside), "{:?}", s.state().enemies);
@@ -1404,7 +1403,6 @@ fn d7_a_goriya_frozen_in_0x1as_diamond_strands_the_fight() {
     let out = gc.objectives(None, s.state());
     assert_eq!((out.kind, out.retreats), (ObjectiveKind::Move, [loc(7, 0x19)].into()));
     assert_eq!((gc.weapon_bombs_off(s.state()), gc.recorder_facings(s.state())), asked, "still a fight");
-    assert_eq!(s.mask().directions(ActionKind::Bomb), bombs, "BOMB offered as before");
 
     let mut memory = fresh.memory();
     memory.entry = Some("cave".into());

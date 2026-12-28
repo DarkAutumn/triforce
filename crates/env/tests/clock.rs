@@ -384,6 +384,33 @@ fn leaving_with_the_clock_while_hands_wait_is_a_retreat() {
     assert_eq!(walk_out_w(&mut env), ("retreat".to_owned(), "neutral"), "the clock taken in the episode");
 }
 
+/// The way out takes no play away: 4:0x31 with a Keese frozen at the room's edge (SETUP: one Vire made it, `ObjType`),
+/// a task free with its bombs under the route's `fights_only` rule. BOMB is offered as in the fight, by the env's
+/// own mask.
+#[test]
+fn the_way_out_of_a_stranded_fight_keeps_the_bombs() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "vire", "d3first_4_31w_0", false, |c| c.items.bombs = env::config::BombUse::Free);
+    env.reset(Some(1), None).unwrap();
+    for _ in 0..12 {
+        step(&mut env, "WAIT 4");
+    }
+    let vire = env.session().state().enemies[0].index as u16;
+    place_link(&mut env, (0x20, 0x8D), Direction::E);
+    let mut kept = Vec::new();
+    for clock in [0, 1] {
+        poke(&mut env, &[(0x658, 8), (INV_CLOCK, clock)]);
+        poke(&mut env, &[(0x34F + vire, 0x1C), (0x70 + vire, 0x20), (0x84 + vire, 0xBD)]);
+        // A decision, then the mask of the objective it leads to.
+        step(&mut env, "WAIT 4");
+        let mask = env.session().mask();
+        assert!(!mask.directions(ActionKind::Bomb).is_empty(), "clock {clock}: {mask} {:?}", env.mask_rules());
+        kept.push(env.session().state().clock_strands());
+    }
+    assert_eq!(kept, [false, true]);
+    assert_eq!(walk_out_w(&mut env), ("retreat".to_owned(), "neutral"), "the way out was the objective");
+}
+
 /// MOVE W until the episode ends: its ending and outcome.
 fn walk_out_w(env: &mut Env) -> (String, &'static str) {
     for _ in 0..60 {
