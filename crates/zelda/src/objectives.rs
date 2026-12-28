@@ -854,6 +854,9 @@ pub struct GameCompletion {
     entry: Option<String>,
     /// The way changed: pick the step of Link's room again on the next [`GameCompletion::objectives`].
     repick: bool,
+    /// The step whose fight the clock Link holds has stranded ([`GameView::clock_strands`]): out of the room, which ends
+    /// the clock and keeps the kills, and in again ([`GameCompletion::clock_retreat`]); until the step is played again.
+    clock_left: Option<usize>,
     /// Re-planning (round 22): the switch turned off while Link was on the clip way of this stretch (its index in
     /// the route's stretches) and no plain-way step takes over where he stands: the objective leads him to the
     /// nearest room of the plain way he can walk to ([`GameCompletion::replan_next_rooms`]).
@@ -896,6 +899,8 @@ pub struct RouteMemory {
     pub way: bool,
     pub entry: Option<String>,
     pub repick: bool,
+    #[serde(default)]
+    pub clock_left: Option<usize>,
     pub replan: Option<usize>,
     pub off_pending: bool,
 }
@@ -987,6 +992,7 @@ impl GameCompletion {
             way: start.and_then(|s| s.way).is_none_or(Way::clips),
             entry: start.map(|s| s.entry.clone()),
             repick: false,
+            clock_left: None,
             replan: None,
             off_pending: false,
         })
@@ -1041,6 +1047,7 @@ impl GameCompletion {
             way,
             entry,
             repick,
+            clock_left,
             replan,
             off_pending,
         } = self;
@@ -1075,6 +1082,7 @@ impl GameCompletion {
             way: *way,
             entry: entry.clone(),
             repick: *repick,
+            clock_left: *clock_left,
             replan: *replan,
             off_pending: *off_pending,
         }
@@ -1090,6 +1098,7 @@ impl GameCompletion {
         // The waypoints still open, not those from the step on: one before it may be among them.
         gc.waypoints = route_waypoints(steps).into_iter().filter(|w| memory.waypoints.contains(&w.step)).collect();
         gc.last_step = memory.last_step;
+        gc.clock_left = memory.clock_left;
         gc.entry_bombs = memory.entry_bombs;
         gc.entry_item_taken = memory.entry_item_taken;
         gc.cheated_bombs = memory.cheated_bombs;
@@ -1887,7 +1896,7 @@ impl GameCompletion {
         // `whirlwind_objective`) is never given up for another step, earlier or later, but the one the whirlwind sets
         // him down on (entered by `recorder`). Back in its room, from any side, it is played again (round 26: a missed
         // whirlwind comes again only after the room is entered again; 0x0b's way out and back is the Lost Hills); any
-        // other room is off the route, its target the whirlwind's room (`pending_whirlwind`), so every room on the way
+        // other room is off the route, its target the whirlwind's room (`pending_room`), so every room on the way
         // leads back. `route_step_at` picks the first step of the room and side at or after the current one, else the
         // first before it:
         // - an earlier step: d3first's missed 0x3f dock warp (step 189) went N into 0x2f's step 186, its take-any cave
@@ -1896,13 +1905,17 @@ impl GameCompletion {
         // - a later step: the missed 0x55 dock warp (step 147) went W through 0x54 into 0x53 from E, step 155,
         //   passing over the meat (0x34's shop, step 149) and the arrows (0x44's, 152), and Dungeon 7 ended at the
         //   hungry Goriya (Inputs2051, Dec 18: 96 of 2.0.5.0's 130 games that missed it lost).
+        // The same for a fight left to end the clock (`clock_retreat`).
         if let Some(last) = self.last_step
             && self.step != Some(last)
             && self.entry.as_deref() != Some(RECORDER)
-            && self.map.routes[&self.route][last].exit == RECORDER
+            && self.unfinished(last)
             && self.holds(last, state)
         {
             self.step = (self.map.routes[&self.route][last].location() == state.full_location()).then_some(last);
+        }
+        if self.step.is_some() {
+            self.clock_left = None;
         }
         match self.step.map(|i| self.map.routes[&self.route][i].way) {
             // A shared step: the route takes the switch's way from here (the rejoin ends a held plain way).
@@ -2028,6 +2041,12 @@ impl GameCompletion {
         self.update_exits(state);
         self.update_opened_doors(state);
         let (mut kind, mut labels, mut next_rooms) = self.room_objective(state);
+        if kind == ObjectiveKind::Fight
+            && let Some(objective) = self.clock_retreat(state)
+        {
+            self.last_kind = objective.kind;
+            return objective;
+        }
         if kind == ObjectiveKind::None {
             kind = ObjectiveKind::Move;
         }
@@ -2186,15 +2205,64 @@ impl GameCompletion {
         Some(objective)
     }
 
-    /// Off the route after the whirlwind step (Link left its room, a whirlwind missed): that room, while he holds its
-    /// progress and is on the overworld.
-    fn pending_whirlwind(&self, state: &GameView) -> Option<MapLocation> {
-        if self.step.is_some() || state.level() != 0 || state.full_location().in_cave {
+    /// The way out of a fight the clock Link holds has stranded ([`GameView::clock_strands`]; 7:0x0d, 9 of 1,900 games of
+    /// 2.1.0.0's network): leaving the room ends the clock and banks the kills (asm:Mode6Leave_Init), so out and in
+    /// again only the monsters left are there, moving. The targets are the door Link came in by, or, where he can't
+    /// walk to it, every door he can; the rooms behind them retreats (no failure), and the neighbour leads back
+    /// ([`GameCompletion::pending_room`]). Once stranded the fight stays so for the visit, bar a kill that ends it.
+    /// None with no such door (shut in): the fight goes on.
+    fn clock_retreat(&mut self, state: &GameView) -> Option<Objective> {
+        let here = state.full_location();
+        if !state.holds_clock() || self.current_step(here).is_none() {
             return None;
         }
+        if self.clock_left.is_none() && !state.clock_strands() {
+            return None;
+        }
+        let room = self.map.get(here)?;
+        let mut ways: Vec<(&str, MapLocation, Vec<Aim>)> = Vec::new();
+        for (name, exit) in room.exits.iter().filter(|(name, _)| Direction::from_exit(name).is_some()) {
+            // No wall to bomb and no lock to spend a key on.
+            let targets = self.exit_targets(state, exit.destination, 0);
+            let open = state.room().wavefront(&tiles_of(&targets), &[], &[], false).get(state.path_tile()).is_some();
+            if !targets.is_empty() && open {
+                ways.push((name, exit.destination, targets));
+            }
+        }
+        if let Some(back) = ways.iter().position(|(name, ..)| self.entry.as_deref() == Some(*name)) {
+            ways = vec![ways.swap_remove(back)];
+        }
+        if ways.is_empty() {
+            return None;
+        }
+        let mut objective = self.no_objective(state);
+        for (_, destination, targets) in ways {
+            objective.targets.extend(targets.iter().map(|a| a.0));
+            objective.labels.extend(targets);
+            objective.retreats.insert(destination);
+        }
+        objective.pbrs_targets.extend(objective.targets.iter().copied());
+        self.clock_left = self.step;
+        Some(objective)
+    }
+
+    /// The step `i` is not played out though Link may have left its room: a whirlwind missed, or a fight left to end
+    /// the clock.
+    fn unfinished(&self, i: usize) -> bool {
+        self.map.routes[&self.route][i].exit == RECORDER || self.clock_left == Some(i)
+    }
+
+    /// Off the route after a step not played out ([`GameCompletion::unfinished`]): its room, while Link holds its
+    /// progress and is in its level, outside a cave.
+    fn pending_room(&self, state: &GameView) -> Option<MapLocation> {
         let last = self.last_step?;
-        let step = &self.map.routes[&self.route][last];
-        (step.exit == RECORDER && self.holds(last, state)).then(|| step.location())
+        let room = self.map.routes[&self.route][last].location();
+        (self.step.is_none()
+            && state.level() == room.level
+            && !state.full_location().in_cave
+            && self.unfinished(last)
+            && self.holds(last, state))
+        .then_some(room)
     }
 
     fn active_waypoint(&self, state: &GameView) -> Option<usize> {
@@ -2411,7 +2479,7 @@ impl GameCompletion {
     }
 
     fn target(&self, state: &GameView) -> Option<MapLocation> {
-        self.pending_whirlwind(state)
+        self.pending_room(state)
             .or_else(|| self.sword_target(state))
             .or_else(|| {
                 self.active_waypoint(state)
@@ -2845,7 +2913,9 @@ impl GameCompletion {
         // Round 40 (the owner's ordering): where taking the room's bombs first would overflow the bag, the wall the step
         // leaves through comes first and the bombs are no target (no treasure, no fight for them) until it is bombed.
         let rule = self.step_treasure(loc, state);
-        let wanted = !self.wall_first(state) && rule.is_none_or(|r| r.wants(self.own_bombs(state)));
+        // On the way back to a fight left to end the clock no room's treasure is wanted.
+        let back = self.clock_left.is_some() && self.pending_room(state).is_some();
+        let wanted = !back && !self.wall_first(state) && rule.is_none_or(|r| r.wants(self.own_bombs(state)));
         let clear = rule == Some(TreasureRule::Clear);
         let mut kind = ObjectiveKind::None;
         let mut tiles = Vec::new();
@@ -3009,11 +3079,11 @@ impl GameCompletion {
                     self.last_route = Some((key, shape, (Vec::new(), BTreeSet::new())));
                     return (Vec::new(), BTreeSet::new());
                 }
-                // On the way back to a pending whirlwind (`pending_whirlwind`) the route's own exits are no guide:
+                // On the way back to a step not played out (`pending_room`) the route's own exits are no guide:
                 // its steps with Link's progress here are the ones after the whirlwind, which lead away from it
                 // (Inputs2051, Dec 18: out of a missed 0x55 dock warp 0x54's step 154 and 0x53's 155 sent Link W, on
                 // past the meat and the arrows, instead of E back to 0x55).
-                let route_next = if self.pending_whirlwind(state).is_some() {
+                let route_next = if self.pending_room(state).is_some() {
                     BTreeSet::new()
                 } else {
                     self.route_next_with_progress(loc, state)

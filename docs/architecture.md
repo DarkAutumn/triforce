@@ -216,6 +216,14 @@ memory is written (decisions 2026-11-14 "Three item kinds and the model conversi
   (`tiles::build_grid`, `game::clock_fence_tiles`) and the objective's path search goes round them (round 26's
   `clock_is_a_trap`, now the fence's tiles). A shove still carries him in ("The bubble shove is fine"). After the last
   Wallmaster the clock is an ordinary drop.
+- **The way out of a stranded fight** (2.1.0.0; `GameView::clock_strands`, `GameCompletion::clock_retreat`). The clock
+  held all the same (it falls onto him, or a swing begun before it lay there takes it) while the fight needs a monster
+  it froze out of reach: a Wallmaster waiting in the wall (it comes out one step and stops inside the wall), or any
+  frozen monster no swing hits from a place he can walk to (`game::swing_hits`). The objective is then the door he came
+  in by, else every open door he can walk to (no wall bombed, no lock opened), a retreat; leaving ends the clock and
+  banks the kills (asm:Mode6Leave_Init), the next room leads straight back, its treasure unwanted, and the same step is
+  played again with the monsters left. With every door shut the fight goes on. On both routes only 7:0x0d needs its
+  Wallmasters dead; 1:0x45 is crossed.
 - **CANDLE** `<N|S|W|E>`: a fire in slot `$10`/`$11` ahead of Link that moves on 16 px and stands (about 94
   frames). Offered with a candle held, a free fire slot and, blue, no fire yet in this room (`HasUsedCandle` `$513`).
 

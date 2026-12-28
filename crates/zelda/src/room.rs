@@ -4,7 +4,7 @@
 
 use crate::enums::{Direction, MapLocation, Tile};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub const COLS: i32 = 32;
@@ -872,6 +872,22 @@ impl Room {
     /// Nov 29: in 0:0x1f MOVE W was offered at (112, $75), beside the mouth, and moved nothing).
     pub fn is_cave_entry_direction(&self, px: i32, py: i32, direction: Direction) -> bool {
         self.overworld && direction == Direction::N && self.hotspot_hits(px, py, direction, &OW_CAVE_ENTRY_TILES)
+    }
+
+    /// The tiles Link walks to from `from` ([`Room::can_move`]), itself with them. (A wavefront from him reads the
+    /// other way: it also reaches places he could only step off, his feet over the water.)
+    pub fn walked_from(&self, from: Tile) -> HashSet<Tile> {
+        let mut walked = HashSet::from([from]);
+        let mut open = vec![from];
+        while let Some((c, r)) = open.pop() {
+            for (d, x, y) in [(Direction::N, 0, -1), (Direction::S, 0, 1), (Direction::W, -1, 0), (Direction::E, 1, 0)] {
+                let next = (c + x, r + y);
+                if in_bounds(next.0, next.1) && self.can_move(c, r, d) && walked.insert(next) {
+                    open.push(next);
+                }
+            }
+        }
+        walked
     }
 
     /// Tile-space movement check used by the wavefront (Link's top-left tile at (tc, tr)).

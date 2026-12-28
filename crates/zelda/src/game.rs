@@ -784,6 +784,45 @@ impl GameView {
         (keese && self.room().has_water()) || self.monster_beyond_walk()
     }
 
+    /// Link holds the clock (asm:InvClock), until he leaves the room.
+    pub fn holds_clock(&self) -> bool {
+        self.byte(Var::Clock) != 0
+    }
+
+    /// The clock Link holds has stranded the fight: a monster it froze stands where he can't kill it, so the room is
+    /// never cleared. A Wallmaster waiting in the wall: it comes out under the clock too, and stops at its first step
+    /// inside the wall (asm:Wallmaster_Update@CheckLinkAtWall, asm:Wallmaster_State1Trip@CheckStunned). Any other
+    /// monster (a hand out of the wall, a Keese over the water) when no swing hits it from any place he can walk to
+    /// ([`swing_hits`]); not judged while his own tile is cut off from the floor (a doorway's corner).
+    pub fn clock_strands(&self) -> bool {
+        if !self.holds_clock() {
+            return false;
+        }
+        let ram = self.ram();
+        let mut frozen = self
+            .enemies
+            .iter()
+            .filter(|e| !e.is_dying() && usize::try_from(e.index).is_ok_and(|slot| crate::contact::frozen(ram, slot)))
+            .peekable();
+        if frozen.peek().is_none() {
+            return false;
+        }
+        let walked = self.room().walked_from(self.link.tile());
+        frozen.any(|e| {
+            if e.id == crate::enums::enemy::WALLMASTER && ram[0xAC + e.index as usize] == 0 {
+                return true;
+            }
+            // Link's places are the grid's: X a multiple of 8, Y `$3D` and a multiple of 8.
+            let (column, row) = e.tile();
+            let mut near = (row - 4..=row + 4).flat_map(|r| (column - 4..=column + 4).map(move |c| (c, r)));
+            let hit = |(c, r)| {
+                let hits = |d| swing_hits((c * 8, 0x3D + r * 8), (e.position.x, e.position.y), d);
+                walked.contains(&(c, r)) && SWORD_REACH.iter().any(|&(d, _)| hits(d))
+            };
+            walked.len() > 1 && !near.any(hit)
+        })
+    }
+
     /// The X and Y ranges Link keeps to here ([`LinkBounds`]): the overworld's screen or a room's walls.
     pub fn link_bounds(&self) -> LinkBounds {
         if self.level() == 0 && !self.in_cave() { OW_LINK_BOUNDS } else { UW_LINK_BOUNDS }
@@ -2034,6 +2073,19 @@ pub fn swing_takes(link: (i32, i32), item: (i32, i32), facing: Direction) -> boo
             .filter(|(d, _)| *d == facing)
             .flat_map(|(_, states)| states.iter())
             .any(|&(ox, oy)| takes((link.0 + ox, link.1 + oy), item))
+}
+
+/// A swing facing `facing` with Link's corner at `link` hits the monster with its corner at `monster`: tested in state 2
+/// alone (asm:Sword_CheckMonsterCollision), the sword's point against the monster's middle, below `$10` pixels along
+/// the swing and `$0C` across (asm:Collision_CheckStabVsMonster, asm:Collision_CheckThinWeaponVsMonster_Thresholds).
+pub fn swing_hits(link: (i32, i32), monster: (i32, i32), facing: Direction) -> bool {
+    let upright = matches!(facing, Direction::N | Direction::S);
+    let (point, near) = if upright { ((6, 8), (0x0C, 0x10)) } else { ((8, 6), (0x10, 0x0C)) };
+    SWORD_REACH.iter().filter(|(d, _)| *d == facing).any(|(_, states)| {
+        let sword = states[1];
+        (link.0 + sword.0 + point.0 - monster.0 - 8).abs() < near.0
+            && (link.1 + sword.1 + point.1 - monster.1 - 8).abs() < near.1
+    })
 }
 
 /// A boomerang or an arrow sent `way` (the boomerang's diagonals too) by Link with his corner at `link` takes the item

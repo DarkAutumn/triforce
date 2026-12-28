@@ -1243,6 +1243,142 @@ fn d4_a_keese_beyond_0x31s_water_is_a_long_walk() {
     }
 }
 
+/// Keese the clock froze in 4:0x31 ([`GameView::clock_strands`]): one over the water of its SW corner no swing reaches
+/// from any floor, one in the NW corner is within reach, one across the water from Link is a long walk away, no more; and none strands without the clock.
+#[test]
+fn d4_a_keese_frozen_out_of_every_swings_reach_strands_the_fight() {
+    let Some(images) = images(&["4_31w_0"]) else { return };
+    let map = Arc::new(GameMap::builtin());
+    for (x, y, clock, strands) in [
+        (0x20u8, 0xBDu8, 1u8, true),
+        (0x20, 0xBD, 0, false),
+        (0x20, 0x5D, 1, false),
+        (0x80, 0xB2, 1, false),
+        (0xA0, 0x85, 1, false),
+        (0xB0, 0xAD, 1, false),
+    ] {
+        let mut ram = images[0].clone();
+        clear_objects(&mut ram);
+        for (var, value) in [(Var::StepLadder, 0), (Var::LinkX, 0xA0), (Var::LinkY, 0xA5), (Var::Clock, clock)] {
+            set(&mut ram, var, value);
+        }
+        ram[tables::OBJ_ID.0 + 1] = zelda::enums::enemy::RED_KEESE;
+        (ram[tables::OBJ_POS_X.0 + 1], ram[tables::OBJ_POS_Y.0 + 1], ram[tables::OBJ_SPAWN_STATE.0 + 1]) = (x, y, 0);
+        assert_eq!(view(&map, &ram, 0).clock_strands(), strands, "Keese at ({x:02X},{y:02X}), clock {clock}");
+    }
+}
+
+/// [`zelda::game::swing_hits`] against the game: a hand held by the clock at every place along the W wall near Link, his
+/// sword to every side: hit (its HP falls or it dies) exactly where the rule says.
+#[test]
+fn a_swing_hits_a_frozen_hand_where_the_rule_says() {
+    let map = Arc::new(GameMap::builtin());
+    let Some((mut s, _)) = route_room(&map, "d3first_7_0dw_0", 7, 0x0d, "W", Some("d3first")) else { return };
+    // One heart of all: no beam.
+    let hearts = s.state().ram()[0x66F] & 0xF0;
+    zelda::Nes::poke(s.nes_mut(), 0x66F, hearts);
+    s.apply_ram(&[(Var::LinkX, 0x20), (Var::LinkY, 0x9D), (Var::Clock, 1)]);
+    let wallmaster = zelda::enums::enemy::WALLMASTER;
+    for slot in 1..=8usize {
+        zelda::Nes::poke(s.nes_mut(), (tables::OBJ_ID.0 + slot) as u16, if slot == 4 { wallmaster } else { 0 });
+    }
+    let base = s.snapshot();
+    let mut hits = 0;
+    for (facing, name) in [(Direction::N, "N"), (Direction::S, "S"), (Direction::W, "W"), (Direction::E, "E")] {
+        for (x, y) in (0..=0x40).step_by(3).flat_map(|x| (0x80..=0xD0).step_by(5).map(move |y| (x, y))) {
+            s.restore(&base);
+            for (address, value) in [(0xACu16, 1u8), (0x70, x), (0x84, y), (0x405, 0), (0x485, 0x20), (0x4F0, 0)] {
+                zelda::Nes::poke(s.nes_mut(), address + 4, value);
+            }
+            s.apply_ram(&[(Var::Clock, 1)]);
+            let link = s.state().link.position;
+            act(&mut s, &format!("SWORD {name}"));
+            let ram = s.state().ram();
+            let hit = ram[0x485 + 4] != 0x20 || ram[0x34F + 4] != wallmaster;
+            let place = (s.state().link.position.x, s.state().link.position.y);
+            assert_eq!(place, (link.x, link.y), "he swings where he stands");
+            let rule = zelda::game::swing_hits(place, (i32::from(x), i32::from(y)), facing);
+            assert_eq!(hit, rule, "{name}: hand at ({x}, {y})");
+            hits += u32::from(hit);
+        }
+    }
+    assert!(hits > 20, "{hits}");
+}
+
+/// 7:0x0d (9 of 1,900 games of 2.1.0.0's network): a clock taken with hands still in the wall freezes them there, and
+/// the room is never clear. The way out is the W door Link came in by, a retreat; out there the clock is over and the
+/// target the way back, not 0x0c's bombs; in again the same step, with the hands left, moving, and the dead ones dead.
+#[test]
+fn d7_a_clock_with_hands_in_the_wall_leads_out_w_and_in_again() {
+    let map = Arc::new(GameMap::builtin());
+    for route in ["d3first", "hundred"] {
+        let Some((mut s, mut gc)) = route_room(&map, &format!("{route}_7_0dw_0"), 7, 0x0d, "W", Some(route)) else { return };
+        let hands = |state: &GameView| state.enemies.iter().filter(|e| e.id == zelda::enums::enemy::WALLMASTER).count();
+        for _ in 0..8 {
+            act(&mut s, "WAIT 4");
+        }
+        // Two die by the game's own death (SETUP: the sparkle begun), which counts the kills.
+        let slots: Vec<u16> = (1..=11).filter(|&i| s.state().ram()[0x34F + i as usize] == 0x27).collect();
+        for slot in &slots[..2] {
+            zelda::Nes::poke(s.nes_mut(), 0x405 + slot, 0x10);
+        }
+        s.apply_ram(&[(Var::LinkX, 0x30), (Var::LinkY, 0x8D)]);
+        for _ in 0..8 {
+            act(&mut s, "WAIT 4");
+        }
+        assert_eq!((hands(s.state()), s.state().ram()[0x34F]), (3, 2), "{route}: hands left, kills");
+        let step = gc.step();
+        let free = gc.objectives(None, s.state());
+        assert_eq!((free.kind, free.retreats.len()), (ObjectiveKind::Fight, 0), "{route}: no clock, a fight");
+
+        s.apply_ram(&[(Var::Clock, 1)]);
+        let out = gc.objectives(None, s.state());
+        assert_eq!((out.kind, out.next_rooms.len()), (ObjectiveKind::Move, 0), "{route}");
+        assert_eq!(out.retreats, [loc(7, 0x0c)].into(), "{route}");
+        // Kept while he walks out, deep in the doorway too.
+        let mut prev = s.state().clone();
+        for _ in 0..60 {
+            act(&mut s, "MOVE W 4");
+            if s.state().full_location() != loc(7, 0x0d) {
+                break;
+            }
+            let now = gc.objectives(Some(&prev), s.state());
+            assert_eq!(now.retreats, out.retreats, "{route}: at {:?}", s.state().link.position);
+            prev = s.state().clone();
+        }
+        while s.state().mode() != 5 {
+            act(&mut s, "WAIT 4");
+        }
+        let there = s.state().clone();
+        assert_eq!((there.full_location(), there.holds_clock()), (loc(7, 0x0c), false), "{route}");
+        assert_eq!(there.ram()[0x560 + 0x0D], 2, "{route}: LevelKillCounts, the kills kept");
+        let back = gc.objectives(Some(&prev), &there);
+        assert_eq!((back.kind, back.next_rooms.clone()), (ObjectiveKind::Move, [loc(7, 0x0d)].into()), "{route}");
+        assert!(!back.targets.is_empty(), "{route}");
+        // A kept run goes on from here alike.
+        let mut kept = GameCompletion::remembering(map.route_map(route), route, gc.memory()).unwrap();
+        assert_eq!(kept.objectives(Some(&there), &there).next_rooms, back.next_rooms, "{route}: kept");
+
+        prev = there;
+        for _ in 0..60 {
+            act(&mut s, "MOVE E 4");
+            if s.state().full_location() != loc(7, 0x0c) {
+                break;
+            }
+            gc.objectives(Some(&prev), s.state());
+            prev = s.state().clone();
+        }
+        while s.state().mode() != 5 {
+            act(&mut s, "WAIT 4");
+        }
+        let again = s.state().clone();
+        assert_eq!((again.full_location(), again.holds_clock()), (loc(7, 0x0d), false), "{route}");
+        assert_eq!(hands(&again), 3, "{route}: the dead stay dead");
+        let fight = gc.objectives(Some(&prev), &again);
+        assert_eq!((fight.kind, fight.retreats.len(), gc.step()), (ObjectiveKind::Fight, 0, step), "{route}");
+    }
+}
+
 /// Gleeok (4:0x13, two necks): his attached heads aren't objects (slots 2-6 are type 0), so the view synthesizes one
 /// enemy per head at its neck array's head position; the neck base (slot 1) is a hazard.  The objective fights the
 /// heads.

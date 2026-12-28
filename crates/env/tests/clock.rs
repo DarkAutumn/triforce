@@ -356,6 +356,24 @@ fn fenced_room(nes: ZCore) -> Env {
     env
 }
 
+/// The clock taken all the same with hands in the wall (`GameView::clock_strands`): the way out W is the objective, and
+/// a training episode that takes it ends as a retreat, no wrong exit.
+#[test]
+fn leaving_with_the_clock_while_hands_wait_is_a_retreat() {
+    let Some(nes) = open_core() else { return };
+    let mut env = fenced_room(nes);
+    place_link(&mut env, (0x30, 0x8D), Direction::W);
+    poke(&mut env, &[(INV_CLOCK, 1)]);
+    for _ in 0..60 {
+        let r = env.step(Action::parse("MOVE W 4").unwrap()).unwrap();
+        if r.terminated || r.truncated {
+            assert_eq!(r.info.ending(), Some("retreat"));
+            return;
+        }
+    }
+    panic!("still inside");
+}
+
 /// Link's corner at `link` facing `facing`, as play leaves him there: his grid offset (`$394`) the pixels past the grid
 /// point along that axis (X a multiple of 8, Y `$3D` + a multiple of 8). Written as 0 off the grid, the game takes him
 /// for on it and the next frame snaps his X or Y back to the grid point (measured: X 116 facing W swung from 112).
