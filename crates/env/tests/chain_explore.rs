@@ -129,6 +129,7 @@ chain_runs!(
     a_room_limit_caps_every_familys_budget,
     room_exit_resets_visit_clock,
     lynel_retreat_continues_the_run,
+    a_fight_the_clock_stranded_is_left_and_played_again,
     cave_bounce_hits_the_wrong_exit_limit,
     back_and_forth_hits_the_bounce_limit,
     mid_route_triforce_is_the_correct_exit,
@@ -420,6 +421,48 @@ fn lynel_retreat_continues_the_run(nes: ZCore, data: &Arc<GameData>) -> ZCore {
     assert_eq!(r.result, "failure");
     assert!(r.reason.starts_with("retreat-limit"), "{}", r.reason);
     assert_eq!(r.to_json()["retreats"], 2);
+    c.into_parts().0.into_nes()
+}
+
+/// 7:0x0d under the clock with the hands in the wall (SETUP: `InvClock` written on every visit): out W, a `retreat`
+/// counted apart from the route's own; back in through 0x0c, a correct exit and no bounce; the clock over and the
+/// same step again. The fourth such retreat of a run ends it.
+fn a_fight_the_clock_stranded_is_left_and_played_again(nes: ZCore, data: &Arc<GameData>) -> ZCore {
+    let route = Route::load(&data.map, &data.states_dir, "d3first", None, Some("d3first_7_0dw_0")).unwrap();
+    let mut c = chain(nes, data, route);
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    let mut status = c.reset(Some(0), &mut rng).expect("reset");
+    let (mut here, mut waits, mut visits) = (0, 0, 0);
+    let r = loop {
+        let new_room = match status {
+            ChainStatus::Done(r) => break r,
+            ChainStatus::Act { new_room, .. } => new_room,
+        };
+        let state = c.session().state();
+        let room = state.full_location().value;
+        if new_room && room != here {
+            assert!(!state.holds_clock(), "a room change ends the clock");
+            (here, waits) = (room, 0);
+            visits += u32::from(room == 0x0d);
+        }
+        let action = if room == 0x0c {
+            "MOVE E 8"
+        } else if waits < 3 {
+            waits += 1;
+            if waits == 3 {
+                c.session_mut().apply_ram(&[(zelda::Var::Clock, 1)]);
+            }
+            "WAIT 4"
+        } else {
+            "MOVE W 8"
+        };
+        status = c.step(parse(action)).expect("step");
+    };
+    let rooms: Vec<_> = r.rooms.iter().map(|x| (x.room.as_str(), x.outcome.as_str(), x.step)).collect();
+    let (out, back) = (("0x0d", "retreat", rooms[0].2), ("0x0c", "exit-correct", None));
+    assert_eq!(rooms, [out, back, out, back, out, back, ("0x0d", "retreat-limit", rooms[0].2)], "{r:?}");
+    assert_eq!((r.clock_retreats, r.retreats, r.wrong_exits, visits), (4, 0, 0, 4), "{r:?}");
+    assert!(r.reason.starts_with("retreat-limit"), "{}", r.reason);
     c.into_parts().0.into_nes()
 }
 

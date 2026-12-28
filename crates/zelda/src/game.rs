@@ -789,8 +789,10 @@ impl GameView {
         self.byte(Var::Clock) != 0
     }
 
-    /// The clock Link holds has stranded the fight: a monster it froze stands where he can't kill it, so the room is
-    /// never cleared. A Wallmaster waiting in the wall: it comes out under the clock too, and stops at its first step
+    /// The clock Link holds has stranded the fight: a monster it froze stands out of his sword's reach. A bomb or his
+    /// candle's fire may still reach a hand in the wall (0 pixels in: walked), but bombs are few, his own fire hurts
+    /// him (two of 2.0.3.0's games died of it) and the mask goes on offering both: a room cleared so ends the
+    /// retreat. A Wallmaster waiting in the wall: it comes out under the clock too, and stops at its first step
     /// inside the wall (asm:Wallmaster_Update@CheckLinkAtWall, asm:Wallmaster_State1Trip@CheckStunned). Any other
     /// monster (a hand out of the wall, a Keese over the water) when no swing hits it from any place he can walk to
     /// ([`swing_hits`]); not judged while his own tile is cut off from the floor (a doorway's corner).

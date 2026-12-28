@@ -490,6 +490,7 @@ class RunResult:
     steps: int = 0
     frames: int = 0
     retreats: int = 0               # rooms left through a route step's `retreat` exit (4 end the run: retreat-limit)
+    clock_retreats: int = 0         # fights left to end the clock, counted apart to the same limit (2.1.0.0)
     wrong_exits: int = 0            # wrong exits into tagged rooms (the 20th ends the run stuck: wrong-exit-limit)
     clips: Optional[bool] = None    # the run-time clips switch the run started with (round 22; None in older files)
     rooms: List[RoomRecord] = field(default_factory=list)

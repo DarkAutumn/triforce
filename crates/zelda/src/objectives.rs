@@ -854,8 +854,9 @@ pub struct GameCompletion {
     entry: Option<String>,
     /// The way changed: pick the step of Link's room again on the next [`GameCompletion::objectives`].
     repick: bool,
-    /// The step whose fight the clock Link holds has stranded ([`GameView::clock_strands`]): out of the room, which ends
-    /// the clock and keeps the kills, and in again ([`GameCompletion::clock_retreat`]); until the step is played again.
+    /// The step whose fight the clock Link holds has stranded ([`GameView::clock_strands`]): out of the room, which
+    /// ends the clock and keeps the kills, and in again ([`GameCompletion::clock_retreat`]); until the step is played
+    /// again.
     clock_left: Option<usize>,
     /// Re-planning (round 22): the switch turned off while Link was on the clip way of this stretch (its index in
     /// the route's stretches) and no plain-way step takes over where he stands: the objective leads him to the
@@ -2044,7 +2045,8 @@ impl GameCompletion {
         if kind == ObjectiveKind::Fight
             && let Some(objective) = self.clock_retreat(state)
         {
-            self.last_kind = objective.kind;
+            // Still a fight to the rules that ask (`weapon_bombs_off`, `recorder_facings`): no play is taken away.
+            self.last_kind = kind;
             return objective;
         }
         if kind == ObjectiveKind::None {
@@ -2205,12 +2207,12 @@ impl GameCompletion {
         Some(objective)
     }
 
-    /// The way out of a fight the clock Link holds has stranded ([`GameView::clock_strands`]; 7:0x0d, 9 of 1,900 games of
-    /// 2.1.0.0's network): leaving the room ends the clock and banks the kills (asm:Mode6Leave_Init), so out and in
-    /// again only the monsters left are there, moving. The targets are the door Link came in by, or, where he can't
-    /// walk to it, every door he can; the rooms behind them retreats (no failure), and the neighbour leads back
-    /// ([`GameCompletion::pending_room`]). Once stranded the fight stays so for the visit, bar a kill that ends it.
-    /// None with no such door (shut in): the fight goes on.
+    /// The way out of a fight the clock Link holds has stranded ([`GameView::clock_strands`]; 7:0x0d, 9 of 1,900
+    /// games of 2.1.0.0's network): leaving the room ends the clock and banks the kills (asm:Mode6Leave_Init), so out
+    /// and in again only the monsters left are there, moving. The targets are the door Link came in by, or, where he
+    /// can't walk to it, every door he can whose room a specialist plays; the rooms behind them retreats (no
+    /// failure), and the neighbour leads back ([`GameCompletion::pending_room`]). Once stranded the fight stays so
+    /// for the visit, bar a kill that ends it. None with no such door (shut in): the fight goes on.
     fn clock_retreat(&mut self, state: &GameView) -> Option<Objective> {
         let here = state.full_location();
         if !state.holds_clock() || self.current_step(here).is_none() {
@@ -2222,6 +2224,9 @@ impl GameCompletion {
         let room = self.map.get(here)?;
         let mut ways: Vec<(&str, MapLocation, Vec<Aim>)> = Vec::new();
         for (name, exit) in room.exits.iter().filter(|(name, _)| Direction::from_exit(name).is_some()) {
+            if self.map.get(exit.destination).is_none_or(|next| next.specialist.is_none()) {
+                continue;
+            }
             // No wall to bomb and no lock to spend a key on.
             let targets = self.exit_targets(state, exit.destination, 0);
             let open = state.room().wavefront(&tiles_of(&targets), &[], &[], false).get(state.path_tile()).is_some();

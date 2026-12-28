@@ -1381,6 +1381,78 @@ fn d7_a_clock_with_hands_in_the_wall_leads_out_w_and_in_again() {
     }
 }
 
+/// 7:0x1a's diamond holds a Goriya that spawns inside it: frozen there by the clock it is out of every swing's reach.
+/// The way out is the W door Link came in by, or, come in otherwise, the open doors a specialist's room lies behind;
+/// and the rules that ask whether he fights (a weapon bomb, the recorder) answer as in the fight. With no such door
+/// the fight goes on.
+#[test]
+fn d7_a_goriya_frozen_in_0x1as_diamond_strands_the_fight() {
+    let map = Arc::new(GameMap::builtin());
+    let Some((mut s, mut gc)) = route_room(&map, "d3first_7_1aw_0", 7, 0x1a, "W", Some("d3first")) else { return };
+    s.apply_ram(&[(Var::Bombs, 4)]);
+    for _ in 0..12 {
+        act(&mut s, "WAIT 4");
+    }
+    let free = gc.objectives(None, s.state());
+    let asked = (gc.weapon_bombs_off(s.state()), gc.recorder_facings(s.state()));
+    assert_eq!((free.kind, asked.0), (ObjectiveKind::Fight, false));
+    let bombs = s.mask().directions(ActionKind::Bomb);
+    s.apply_ram(&[(Var::Clock, 1)]);
+    let inside = |e: &zelda::game::Enemy| e.position.x == 0x80 && (0x7D..0x9D).contains(&e.position.y);
+    assert!(s.state().enemies.iter().any(inside), "{:?}", s.state().enemies);
+    let fresh = gc.clone();
+    let out = gc.objectives(None, s.state());
+    assert_eq!((out.kind, out.retreats), (ObjectiveKind::Move, [loc(7, 0x19)].into()));
+    assert_eq!((gc.weapon_bombs_off(s.state()), gc.recorder_facings(s.state())), asked, "still a fight");
+    assert_eq!(s.mask().directions(ActionKind::Bomb), bombs, "BOMB offered as before");
+
+    let mut memory = fresh.memory();
+    memory.entry = Some("cave".into());
+    let mut bare = GameMap::builtin();
+    let other = |map: GameMap| {
+        let mut gc = GameCompletion::remembering(Arc::new(map), "d3first", memory.clone()).unwrap();
+        gc.objectives(None, s.state())
+    };
+    let any = other(GameMap::builtin());
+    assert!(!any.retreats.is_empty(), "{any:?}");
+    for room in &any.retreats {
+        assert!(bare.get(*room).unwrap().specialist.is_some(), "{room}: played by nobody");
+    }
+    for room in &any.retreats {
+        bare.get_mut(*room).unwrap().specialist = None;
+    }
+    assert_eq!((other(bare).kind, gc.step()), (ObjectiveKind::Fight, fresh.step()), "no door to a played room");
+}
+
+/// What the retreat leaves him besides the sword: a bomb laid W from the wall and a fire laid W reach a hand the
+/// clock holds in the W wall on his row (`~/zelda/2.0.3.0-clocks.md` §4), so both stay offered.
+#[test]
+fn a_bomb_and_a_fire_reach_a_hand_in_the_wall_the_sword_does_not() {
+    let map = Arc::new(GameMap::builtin());
+    let Some((mut s, _)) = route_room(&map, "d3first_7_0dw_0", 7, 0x0d, "W", Some("d3first")) else { return };
+    let wallmaster = zelda::enums::enemy::WALLMASTER;
+    s.apply_ram(&[(Var::LinkX, 0x20), (Var::LinkY, 0x9D), (Var::Clock, 1), (Var::Bombs, 4), (Var::Candle, 2)]);
+    for slot in 1..=11usize {
+        zelda::Nes::poke(s.nes_mut(), (tables::OBJ_ID.0 + slot) as u16, if slot == 4 { wallmaster } else { 0 });
+    }
+    for (address, value) in [(0xACu16, 1u8), (0x70, 0), (0x84, 0x9D), (0x405, 0), (0x485, 0x20), (0x4F0, 0)] {
+        zelda::Nes::poke(s.nes_mut(), address + 4, value);
+    }
+    let hearts = s.state().ram()[0x66F] & 0xF0;
+    zelda::Nes::poke(s.nes_mut(), 0x66F, hearts);
+    s.apply_ram(&[]);
+    let base = s.snapshot();
+    for (action, reaches) in [("SWORD W", false), ("BOMB W", true), ("CANDLE W", true)] {
+        s.restore(&base);
+        act(&mut s, action);
+        for _ in 0..30 {
+            act(&mut s, "WAIT 4");
+        }
+        let ram = s.state().ram();
+        assert_eq!(ram[0x485 + 4] != 0x20 || ram[0x34F + 4] != wallmaster, reaches, "{action}");
+    }
+}
+
 /// Gleeok (4:0x13, two necks): his attached heads aren't objects (slots 2-6 are type 0), so the view synthesizes one
 /// enemy per head at its neck array's head position; the neck base (slot 1) is a hazard.  The objective fights the
 /// heads.

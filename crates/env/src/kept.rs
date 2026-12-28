@@ -50,6 +50,8 @@ pub struct Kept {
     pub steps: u64,
     pub frames: u64,
     pub retreats: u32,
+    #[serde(default)]
+    pub clock_retreats: u32,
     pub wrong_exits: u32,
     /// Every room visited, the one just entered left out.
     pub rooms: Vec<Visited>,

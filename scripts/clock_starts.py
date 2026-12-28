@@ -64,12 +64,8 @@ def build(path: Path, seed: int, harvest: Path, out: Path) -> dict:
     from triforce import _native                            # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import task_yaml             # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist        # pylint: disable=import-outside-toplevel
-    from training_set import allowed                        # pylint: disable=import-outside-toplevel,import-error
     replay = _native.Replay(path.read_bytes())
     arrival = replay.source['name']
-    named = ARRIVAL.match(arrival)
-    if not named or not allowed(int(named.group(1))):
-        raise SystemExit(f'{path.name} starts at {arrival}: no 7x0d arrival of a training game')
     row = {'seed': seed, 'arrival': arrival, 'ending': path.stem.split('-', 1)[1]}
     frames = replay.decisions()['frame'].tolist()
     at = moment(replay.targets(), frames)
@@ -127,6 +123,14 @@ def build(path: Path, seed: int, harvest: Path, out: Path) -> dict:
     return {**row, 'written': name, **{k: source[k] for k in ('link', 'waiting', 'out', 'frame')}}
 
 
+def refuse_measured(path: Path, arrival: str):
+    """Stops the build at a run whose arrival is not of 7x0d's door and of a game training may learn from."""
+    from training_set import allowed                        # pylint: disable=import-outside-toplevel,import-error
+    named = ARRIVAL.match(arrival)
+    if not named or not allowed(int(named.group(1))):
+        raise SystemExit(f'{path.name} starts at {arrival}: no 7x0d arrival of a training game')
+
+
 def _build(args) -> dict:
     """``build`` in a worker: a failure of one run is that run's ``dropped`` row."""
     path, seed, harvest, out = args
@@ -151,7 +155,7 @@ def main(argv=None) -> int:
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--jobs', type=int, default=8)
     args = parser.parse_args(argv)
-    from triforce import jobs                               # pylint: disable=import-outside-toplevel
+    from triforce import _native, jobs                      # pylint: disable=import-outside-toplevel
     from triforce.provenance import code_commit             # pylint: disable=import-outside-toplevel
     from training_set import allowed                        # pylint: disable=import-outside-toplevel,import-error
     jobs.require_job()
@@ -162,6 +166,7 @@ def main(argv=None) -> int:
             raise SystemExit(f'{path} is of seed {seed}, a measured game')
         if seed in work:
             raise SystemExit(f'two runs of seed {seed}: a start is named by its run')
+        refuse_measured(path, _native.Replay(path.read_bytes()).source.get('name', ''))
         work[seed] = (path, seed, args.harvest, args.out / FAMILY)
     tracks = args.out / FAMILY
     tracks.mkdir(parents=True, exist_ok=True)
