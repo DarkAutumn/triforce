@@ -13,5 +13,9 @@ ram_randomization: {bombs_to_bag: true}
 # d3first's task draws none: its teachers were trained before a harvest was split by room.
 harvested_fraction: 0.5
 curriculum:
+  # d3first's phase starts are moments of its own doors and games; its teacher, which this route's goes on from,
+  # has practised them.
+  phase_starts: 0
+  phase_kinds: []
   # No track, so trained from the door alone: every door: any%'s one network got through on the relay.
   untracked: ['hundred_*']

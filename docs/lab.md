@@ -1372,7 +1372,7 @@ mask: the hole is a play the game allows, and the network is to choose for itsel
 **2.0.6.1 needs none of it** (Dec 26): with no weapon bombs in the Blue Lagoons, none of its 5,000 official games left 8x3e by
 the hole (4,639 visits; the 8 games that ended there are deaths, no bomb laid in any). The switch stays off for 2.1.0.0.
 
-### 7x0d: starts under the clock (2.1.0.0; off)
+### 7x0d: starts under the clock (2.1.0.0's second student)
 
 A clock taken while Wallmasters are still in the wall freezes them there: the room is never clear (docs/architecture.md
 "The way out of a stranded fight"). The objective is then out by the W door and in again, which no network has learnt:
@@ -1382,9 +1382,10 @@ A clock taken while Wallmasters are still in the wall freezes them there: the ro
   runs of 7x0d from whole games' arrivals, the first decision with that objective, and plays the run's decisions through the
   Wallmaster task's env up to it, the RAM checked before each. Runs and arrivals are of training seeds alone. The tracks
   (`wallmaster/d3first_7_0dw_0~phase-clock<seed>`, kind `clock`) belong in the generation's trajectories snapshot.
-- **The switch.** `specialists/d3first/_clock_starts.yaml` draws them at 15% of the task's resets; list it last in
-  `wallmaster.yaml`'s `extends:`. A task that names no `phase_kinds` draws every kind its folder holds, these too:
-  7x0d's own slot (`experiments/r44/wallmaster-7x0d.yaml`) then needs the ending as well, or its kinds named.
+- **The switch.** `specialists/d3first/_clock_starts.yaml` (`wallmaster.yaml` extends it) draws them at 15% of the task's
+  resets. 7x0d's own slot (`experiments/r44/wallmaster-7x0d.yaml`) names its kinds, `flush`, `clear` and `clock`, at
+  0.45: 15% each, the first two as often as before. The tracks are in `trajectories/261228-gen18` (410 of them, from 74
+  training games' arrivals; everything else as in `261226-gen17`).
 - **What the way out pays.** `endings: {clock-out: success}`: leaving W ends the episode as a success where it began
   under the clock. A Link who takes the clock himself and leaves ends in a neutral `retreat`, so taking it never pays.
 

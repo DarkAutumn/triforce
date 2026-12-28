@@ -440,6 +440,8 @@ BARE_EFFECTIVE = {
 #   hand, judged where they fell (`_bomb_drops.yaml`, 21 tasks); 0x31's wrap (ow-ghini), 9:0x10's push W (wizzrobe), a missed bomb 0.50
 #   (boss-manhandla), 0x1e's demonstrations back (ow-tektite). A chain with an older network plays as before: its rows'
 #   first column stands.
+# - wallmaster, Dec 28 (the lead, for 2.1.0.0's second student): 7:0x0d's starts under the clock and the way out paid
+#   (`_clock_starts.yaml`); was '5cf7c126063cf935'. Its chain's rows stand: starts and endings are the training's.
 D3FIRST_EFFECTIVE = {
     'boss-aquamentus': 'f5a1e41bf2f7cf75', 'boss-digdogger': 'd369a31b36343f31', 'boss-dodongo': 'fbdcffe1c938ec60',
     'boss-gleeok': '5eccccd1be2d634e', 'boss-gohma': '0742f74625d2967a', 'boss-manhandla': 'dd9bd5297b3a48b3',
@@ -451,7 +453,7 @@ D3FIRST_EFFECTIVE = {
     'ow-octorok': '0e1aad11b620e16d', 'ow-peahat': 'f9800a1beced7684', 'ow-start': '2b708d2dbaa8cf74',
     'ow-tektite': '4d062b8fc048db75', 'ow-zora': '454cb051fb9bae83', 'patra': '6b565bb5b4929901',
     'pols-voice': '307594f4c3343353', 'stalfos-keese-gel': '0a99003ac29e1eff', 'trap-room': 'c30b5736ff7a3f71',
-    'vire': '80e467286339083a', 'wallmaster': '5cf7c126063cf935', 'wizzrobe': '14ded37b5da1113e',
+    'vire': '80e467286339083a', 'wallmaster': '02f83cfac8f249ca', 'wizzrobe': '14ded37b5da1113e',
     'zol': '4ac991f11712fd95',
 }
 D3FIRST_CHAIN = {

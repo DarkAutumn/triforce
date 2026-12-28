@@ -1,6 +1,6 @@
-# 7x0d's starts under the clock (2.1.0.0; off: no task extends this file yet). Not a task. To switch it on, list it
-# last in wallmaster.yaml's `extends:` and name a trajectories snapshot that holds the `clock` phase tracks
-# (scripts/clock_starts.py; docs/lab.md "7x0d: starts under the clock").
+# 7x0d's starts under the clock (2.1.0.0's second student: on, wallmaster.yaml extends this file). Not a task. The
+# trajectories snapshot must hold the `clock` phase tracks (scripts/clock_starts.py; docs/lab.md "7x0d: starts under
+# the clock"; 261228-gen18 has 410).
 #
 # Why: a clock taken with Wallmasters still in the wall freezes them there and the room is never clear: 9 of 1,900
 # games of 2.1.0.0's network were lost so. The objective is then out by the W door and in again, which he never

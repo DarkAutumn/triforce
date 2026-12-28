@@ -19,5 +19,7 @@
 # of scripts/taught_ways.py. 261226-gen17 (demonstrations): specialists/d3first/_generation.yaml; pinned because the store's
 # current ones have the same file names, so a launch without `--data demos=` would train on them without a word. The harvest is
 # named at the launch: a pin would hand d3first's arrivals to the bare tasks too, and a launch without it is refused.
-trajectories: 261226-gen17
+# 261228-gen18 (Lessons, Dec 28; the second any% student): 261226-gen17 file for file, and 410 starts of 7x0d just after Link took
+# a clock with Wallmasters still in the wall (kind `clock`, scripts/clock_starts.py: runs from 74 training games' arrivals).
+trajectories: 261228-gen18
 demos: 261226-gen17
