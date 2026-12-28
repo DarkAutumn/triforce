@@ -1383,8 +1383,9 @@ A clock taken while Wallmasters are still in the wall freezes them there: the ro
   Wallmaster task's env up to it, the RAM checked before each. Runs and arrivals are of training seeds alone. The tracks
   (`wallmaster/d3first_7_0dw_0~phase-clock<seed>`, kind `clock`) belong in the generation's trajectories snapshot.
 - **The switch.** `specialists/d3first/_clock_starts.yaml` draws them at 15% of the task's resets; list it last in
-  `wallmaster.yaml`'s `extends:`. A task that names no `phase_kinds` draws every kind its folder holds, these too:
-  7x0d's own slot (`experiments/r44/wallmaster-7x0d.yaml`) then needs the ending as well, or its kinds named.
+  `wallmaster.yaml`'s `extends:`. A task that extends it with `phase_starts` of its own (7x0d's own slot,
+  `experiments/r44/wallmaster-7x0d.yaml`) names its kinds, or it draws these alone. Then `python -m triforce.route_tasks`:
+  the 100% route's task has no such starts.
 - **What the way out pays.** `endings: {clock-out: success}`: leaving W ends the episode as a success where it began
   under the clock. A Link who takes the clock himself and leaves ends in a neutral `retreat`, so taking it never pays.
 

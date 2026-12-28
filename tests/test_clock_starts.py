@@ -39,6 +39,14 @@ def test_a_measured_game_is_no_start(tmp_path, monkeypatch):
         starts.main([str(tmp_path), '--harvest', str(tmp_path), '--out', str(tmp_path / 'out')])
 
 
+def test_a_measured_arrival_stops_the_build_before_its_workers(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts'))
+    starts.refuse_measured(Path('a.tfreplay'), 'd3first_7_0dw_h42999_169')
+    for arrival in ('d3first_7_0dw_h43000_169', 'd3first_7_0cs_h40002_168', ''):
+        with pytest.raises(SystemExit, match='no 7x0d arrival of a training game'):
+            starts.refuse_measured(Path('a.tfreplay'), arrival)
+
+
 def test_the_switch_draws_a_start_and_pays_the_way_out(tmp_path):
     """The room as walked with the clock set, filed as the script files a start: the reset draws it, Link still under
     the clock, and out W the episode ends a success."""

@@ -54,7 +54,8 @@ use zelda::{Action, ActionKind, Change, Interrupt, LoadOptions, MapLocation, Nes
 pub const DEFAULT_MAX_STEPS: u64 = 50_000;
 /// A chain room gets at least this many steps before it counts as stuck.
 pub const MIN_ROOM_STEPS: u64 = 2000;
-/// Retreats (route steps' `retreat` exits) a run may take; one more ends it as `retreat-limit` (the owner, Nov 8: a chain
+/// Retreats (route steps' `retreat` exits) a run may take, and apart from them as many out of a fight the clock has
+/// stranded; one more ends it as `retreat-limit` (the owner, Nov 8: a chain
 /// must not loop on re-entering 0x0a forever).
 pub const MAX_RETREATS: u32 = 3;
 /// Wrong exits into tagged rooms a run may take; the `MAX_WRONG_EXITS`-th ends it `stuck` (`wrong-exit-limit`,
@@ -675,6 +676,9 @@ pub struct RunResult {
     /// Rooms left through a route step's `retreat` exit (0x0a S before the white sword); the
     /// `MAX_RETREATS + 1`-th ends the run (`retreat-limit`).
     pub retreats: u32,
+    /// Fights left to end the clock (`zelda::objectives::GameCompletion::clock_retreat`), counted apart from the
+    /// route's own retreats, to the same limit.
+    pub clock_retreats: u32,
     /// Wrong exits into tagged rooms (`exit-wrong` and the run goes on); the `MAX_WRONG_EXITS`-th ends the run.
     pub wrong_exits: u32,
     pub rooms: Vec<RoomRecord>,
@@ -687,8 +691,8 @@ impl RunResult {
     pub fn to_json(&self) -> Value {
         json!({
             "route": self.route, "seed": self.seed, "result": self.result, "reason": self.reason,
-            "steps": self.steps, "frames": self.frames, "retreats": self.retreats, "wrong_exits": self.wrong_exits,
-            "clips": self.clips,
+            "steps": self.steps, "frames": self.frames, "retreats": self.retreats,
+            "clock_retreats": self.clock_retreats, "wrong_exits": self.wrong_exits, "clips": self.clips,
             "rooms": self.rooms.iter().map(RoomRecord::to_json).collect::<Vec<_>>(),
         })
     }
@@ -1070,6 +1074,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             steps: result.steps,
             frames: result.frames,
             retreats: result.retreats,
+            clock_retreats: result.clock_retreats,
             wrong_exits: result.wrong_exits,
             rooms: self.before.iter().cloned().chain(result.rooms.iter().map(visited)).collect(),
             completion: gc.memory(),
@@ -1287,7 +1292,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.cheats.remember(&kept.cheats, &gc);
         let result = self.result.as_mut().expect("run started");
         (result.steps, result.frames) = (kept.steps, kept.frames);
-        (result.retreats, result.wrong_exits) = (kept.retreats, kept.wrong_exits);
+        (result.retreats, result.clock_retreats, result.wrong_exits) =
+            (kept.retreats, kept.clock_retreats, kept.wrong_exits);
         self.before = kept.rooms;
         self.clips_allowed = kept.clips_allowed;
         self.clips_flipped = kept.clips_flipped;
@@ -1315,6 +1321,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             steps: 0,
             frames: 0,
             retreats: 0,
+            clock_retreats: 0,
             wrong_exits: 0,
             clips: self.route.clips,
             rooms: Vec::new(),
@@ -1880,11 +1887,12 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                 };
                 correct = Some(ok || retreat);
                 exit_correct = ok;
-                let limit = retreat && self.result.as_ref().unwrap().retreats >= self.max_retreats;
+                let clocked = self.change.as_ref().is_some_and(|c| c.previous.holds_clock());
                 let result = self.result.as_mut().unwrap();
-                if retreat {
-                    result.retreats += 1;
-                }
+                let count = if clocked { &mut result.clock_retreats } else { &mut result.retreats };
+                let limit = retreat && *count >= self.max_retreats;
+                *count += u32::from(retreat);
+                let count = *count;
                 let record = result.rooms.last_mut().unwrap();
                 record.outcome = if ok {
                     "exit-correct"
@@ -1903,7 +1911,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     result.result = "failure".into();
                     result.reason = format!(
                         "retreat-limit: {from} retreated {} times (at most {} per run)",
-                        result.retreats, self.max_retreats
+                        count, self.max_retreats
                     );
                     return Ok(ChainStatus::Done(result.clone()));
                 }
