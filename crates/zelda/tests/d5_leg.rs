@@ -452,7 +452,7 @@ fn round_the_world_into_0x5f_and_the_ladder_clip_take_the_heart_container() {
 /// The strip of water at 0x5f's E edge (Dec 27: a Zora's shove put him back to X `$C8` on the platform, CLIP E was
 /// offered there and ended at X `$F8`, and 41 of 2,000 games died in the strip): no ladder clip ends beyond the screen's
 /// bound, so E none is offered from the platform; and a Link in the strip, his ladder laid E at `$F8` as that clip left
-/// it, walks W and has CLIP W back onto the platform, one square wide, with the heart container's on it.
+/// it, walks W and has CLIP W back onto the heart container's platform.
 #[test]
 fn no_clip_ends_in_the_strip_at_0x5f_s_edge_and_one_leads_out_of_it() {
     let Some(mut s) = start("4_03s_0") else { return };
@@ -461,7 +461,8 @@ fn no_clip_ends_in_the_strip_at_0x5f_s_edge_and_one_leads_out_of_it() {
     act(&mut s, "CLIP E");
     act(&mut s, "CLIP W");
     for (x, y) in [(0xC0, 0x85), (0xC8, 0x85), (0xC0, 0x8D), (0xC8, 0x8D)] {
-        s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0)]);
+        // CLIP W left the next ladder out, W of him; none is out after the shove.
+        s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0), (Var::LadderSlot, 0)]);
         assert!(!skip_available(s.state(), Direction::E), "({x:#04x}, {y:#04x}): {}", describe(&s));
     }
     // The clip by hand from X $C8: the ladder at $D8, Up on $D3, E until he stands on the second ladder.

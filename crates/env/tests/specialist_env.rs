@@ -1345,11 +1345,12 @@ fn the_target_takes_no_ladder_that_leads_nowhere() {
 
 /// 0x5F after the wrap from 0x60 (the 2.0.4.0 schema 5 comparison, Dec 9: `ow-zora`'s `0_5fe_*` traces): Link walks
 /// back E off the heart's platform (X `$C0`-`$CF`) onto the water of rows 9-10. Its tiles (25-26, 9-10) are ladder
-/// tiles within a ladder's reach of the platform's bank (24, r), and until Dec 27 a ladder clip E, off the
-/// screen's edge, started from them, toward nothing the objective wants. The path map left a skip's start at the search's distance, which the search no longer
-/// gives a ladder tile: the target read "no step, distance 1" there. Now a skip's start the search left unreached
-/// counts from its bank like any ladder tile, and the target's step is W, back onto the platform. (27, 10), X `$D8`,
-/// which only the clip passes, had no distance before the path map either.
+/// tiles within a ladder's reach of the platform's bank (24, r), and until Dec 27 a ladder clip E, off the screen's
+/// edge, started from them, toward nothing the objective wants. The path map left a skip's start at the search's
+/// distance, which the search no longer gives a ladder tile: the target read "no step, distance 1" there. They are
+/// plain ladder tiles now, count from their bank, and the target's step is W, back onto the platform (a skip's start
+/// left unreached: `zelda::room`'s `a_ladder_that_leads_nowhere_is_no_closer_than_its_bank`). (27, 10), X `$D8`, which
+/// only the clip passes, had no distance before the path map either.
 #[test]
 fn the_water_0x5f_lands_on_from_the_wrap_keeps_its_target() {
     let Some(nes) = open_core() else { return };

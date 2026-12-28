@@ -1450,7 +1450,7 @@ impl Wavefront {
     ///
     /// A target's own tile keeps its 0, and a tile a skip starts from keeps the distance the search gave it through
     /// the skip (4:0x21's island: onto the ladder, then the ladder clip); one the search left unreached (its skips
-    /// lead nowhere the targets are: 0x5F's ladder clip E from the heart's platform) is placed from its banks.
+    /// lead nowhere the targets are) is placed from its banks.
     fn place_ladder_stands(&mut self, room: &Room, ladder_only: &[bool; CELLS], toward: &HashMap<Tile, i32>) {
         if !ladder_only.contains(&true) {
             return;
@@ -1636,7 +1636,8 @@ mod tests {
     /// water at (19, 7) and (19, 8); before, the search stepped E off them, a step the game never lets him take, and
     /// (19, 8) came out 2 closer than the bank (the walking reward paid the step onto the ladder). Now neither is
     /// closer than the bank, the floor keeps its distances, nothing changes without the ladder, and a target on the
-    /// ladder's tile (an item over the water) is reached from its banks, down the ladder.
+    /// ladder's tile (an item over the water) is reached from its banks, down the ladder. A skip that starts on the
+    /// ladder and ends where no way leads on changes nothing either.
     #[test]
     fn a_ladder_that_leads_nowhere_is_no_closer_than_its_bank() {
         let water: Vec<Tile> = (8..ROWS).map(|r| (19, r)).collect();
@@ -1647,6 +1648,9 @@ mod tests {
         let label = format!("bank {}, on the ladder {} and {}", at((19, 6)), at((19, 7)), at((19, 8)));
         assert!(at((19, 7)) > at((19, 6)) && at((19, 8)) > at((19, 7)), "{label}");
         assert_eq!((at((20, 6)), at((20, 7)), at((19, 6))), (9, 8, 10), "the floor keeps its distances");
+        let nowhere = [Jump { from: (19, 8), to: (-1, 8), direction: Direction::W, cost: 3 }];
+        let skip = Wavefront::compute(&with, vec![(20, 15)], &[], &nowhere);
+        assert_eq!((skip.get((-1, 8)), skip.get((19, 8))), (None, down.get((19, 8))), "a skip that leads nowhere");
         let without = room(water, false).wavefront(&[Target::Tile((20, 15))], &[], &[], false);
         assert_eq!(without.get((19, 8)), Some(8), "no ladder held: as before");
         let on_it = with.wavefront(&[Target::Tile((19, 8))], &[], &[], false);

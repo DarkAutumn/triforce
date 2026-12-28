@@ -815,8 +815,9 @@ Link's state 0, no knockback, and
   (one square is the plain ladder's, three need a second press), G' 8 pixels behind the lay point L on land; Link
   ends at L - `$30` with the second ladder put away (4:`$21`: Y `$55`, 8 pixels past the top bound). **Left, right,
   down**: two squares of water then land (he ends at L -+ `$30`) or three (a second ladder; L -+ `$40`), 8 pixels less
-  where the land is one square wide and ends there; the end lies inside the bounds, on land. At the end, if a ladder he crossed is still out, the macro holds nothing for
-  one frame, which puts it away (holding the heading would lay another over more water); a ladder freshly laid ahead
+  where the last cell would be no land or past the bound; the end lies inside the bounds, on land. At the end, if a
+  ladder he crossed is still out, the macro holds nothing for one frame, which puts it away (holding the heading would
+  lay another over more water); a ladder freshly laid ahead
   of him on arrival is left, as after any walk toward water. A miss stops Link on T on the ladder, backs off and
   retries (3 presses at most); a hit aborts it (the damage interrupt), and the MOVE mask models a laid ladder (back
   always, on unless at its distance-0 point, never sideways; MOVE toward water where the game lays the ladder is

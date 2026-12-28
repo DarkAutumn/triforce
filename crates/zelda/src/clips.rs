@@ -124,7 +124,7 @@ pub struct SkipTarget {
     /// Distance still to go to T in the heading's sense when the macro is done (negative: past T). A wrap ends 16
     /// pixels past the bound (X `$F0` after a W wrap, `$00` after an E wrap; a wrap exit presses Left there and ends
     /// in the next room); a block clip 8 pixels into the square; a ladder clip on the land beyond the water with no
-    /// ladder out (`$20`-`$30` past T, [`ladder_reach`]).
+    /// ladder out (`$18`-`$30` past T, [`ladder_reach`]).
     pub end: i8,
 }
 
@@ -747,8 +747,8 @@ fn sign(direction: Direction) -> i32 {
 ///   second ladder put away (room `$21`: Y `$55`, 8 pixels past the top bound).
 /// - Left, right, down: L is G' (the ladder lies one square ahead), T = L -+ `$10`, the square beyond it water too.
 ///   At the relay L -+ `$20` the square ahead is land (two squares) or water (three squares: a second ladder, whose
-///   distance-0 point L -+ `$30` must look onto land). From there Link walks on two cells, or one onto a bank one
-///   square wide (0x5f's heart platform from X `$E8`), to an end inside the bounds.
+///   distance-0 point L -+ `$30` must look onto land). From there Link walks on two cells, or one where the second is
+///   no land or past the bound (0x5f's heart platform from X `$E8`), to an end on land inside the bounds.
 ///
 /// Overworld (round 24, W and E only; mechanics.md "Overworld: room `$5F`"): the screen bounds instead of the
 /// dungeon's, no border band (its mask leaves the perpendicular press alone, asm:Link_MaskInputInBorder), and L may
@@ -809,9 +809,10 @@ fn ladder_reach(room: &Room, across: i32, lay: i32, direction: Direction) -> Opt
         } else {
             return None;
         };
-        // Link walks two cells on, or one where a second is no land (a bank one square wide). A tile beyond the screen
-        // reads as open, so the point he ends on is held to the bounds: past the overworld's E bound he would stand on
-        // the water at the edge.
+        // Link walks two cells on; one where the second is no land or past the bound (0x5f's platform from X `$E8`, 8
+        // pixels off the squares: there one cell brings him wholly onto it). A tile beyond the screen reads as open, so
+        // the point he ends on is held to the bounds: past the overworld's E bound he would stand on the water at the
+        // edge.
         let stands = |a: i32| {
             let (x, y) = if horizontal { (a, across) } else { (across, a) };
             let row = (y - 53).div_euclid(8);
