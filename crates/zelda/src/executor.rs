@@ -751,7 +751,8 @@ impl<S> Executor<S> {
             (Some(Warp::Dock { level, .. }), Direction::W | Direction::E)
                 if is_move
                     && self.dock_clips
-                    && matches!(crate::whirlwind::plan(state, level), crate::whirlwind::Plan::Play { .. }) =>
+                    && matches!(crate::whirlwind::dock_plan(state, level),
+                        crate::whirlwind::Plan::Play { .. } | crate::whirlwind::Plan::Wait { .. }) =>
             {
                 crate::clips::dock_spot(state.room()).map(|(x, _)| x)
             }

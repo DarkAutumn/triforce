@@ -1853,6 +1853,45 @@ fn to_dock_spot(env: &mut Env) {
     panic!("no RECORDER offered: {:?} {}", state(env).link.position, env.session().mask());
 }
 
+/// A Link who leaves 0x3f with a lost whirlwind still crossing it ends `whirlwind-missed` too where the task names the
+/// ending, else `retreat`: the edges are retreats from the hit on (`zelda::whirlwind::dock_plan`), and leaving early is
+/// no way round the failure. SETUP: the invincibility a hit leaves, and Link put near the S edge.
+#[test]
+fn leaving_before_a_lost_whirlwind_is_gone_is_a_miss_too() {
+    let Some(nes) = open_core() else { return };
+    let mut nes = Some(nes);
+    for (named, ending) in [(true, "whirlwind-missed"), (false, "retreat")] {
+        let mut env = make_env(nes.take().unwrap(), "ow-zora", Some("d3first_0_3fn_0"), |c| {
+            c.curriculum.enabled = false;
+            if named {
+                c.endings.insert("whirlwind-missed".into(), "soft-failure".into());
+            }
+        });
+        env.reset(Some(0), None).unwrap();
+        to_dock_spot(&mut env);
+        env.session_mut().nes_mut().poke(0x4F0, 0x60);
+        env.session_mut().apply_ram(&[]);
+        act(&mut env, "WAIT 4");
+        // The play's wait for the pickup would run until the whirlwind has gone: a hit cuts it short in play.
+        env.session_mut().nes_mut().poke(0x508, 1);
+        env.session_mut().nes_mut().poke(0x523, 6);
+        env.session_mut().nes_mut().poke(0x34F + 1, zelda::whirlwind::OBJ_WHIRLWIND);
+        env.session_mut().nes_mut().poke(0x70 + 1, 0);
+        env.session_mut().nes_mut().poke(0x84 + 1, 0x7D);
+        env.session_mut().apply_ram(&[(Var::LinkX, 0x80), (Var::LinkY, 0xD5), (Var::LinkGridOffset, 0)]);
+        let mut last = act(&mut env, "MOVE S 4");
+        assert!(!objective(&env).retreats.is_empty() || last.terminated, "{:?}", objective(&env));
+        for _ in 0..12 {
+            if last.terminated || last.truncated {
+                break;
+            }
+            last = act(&mut env, "MOVE S 8");
+        }
+        assert_eq!((last.info.ending(), last.info.room), (Some(ending), (0, 0x4f, false)), "named {named}");
+        nes = Some(release(env));
+    }
+}
+
 /// 2.0.5.1 (the owner, Dec 18; `endings: {whirlwind-missed: soft-failure}`, ow-zora's d3first task): both dock warps,
 /// 0:0x3f from N (to 0x31) and 0:0x55 from N (to 0x34), played from the water spot in a room with no monster.
 /// Carried, the episode ends `exit-correct` in the landing room, the ending named or not. Missed, it ends
@@ -1885,7 +1924,7 @@ fn a_missed_dock_warp_ends_whirlwind_missed_where_the_task_names_it() {
             }
             let mut last = act(&mut env, "RECORDER");
             for _ in 0..80 {
-                if last.terminated || last.truncated || !objective(&env).retreats.is_empty() {
+                if last.terminated || last.truncated || zelda::whirlwind::missed(state(&env)) {
                     break;
                 }
                 clear_dock_room(&mut env);

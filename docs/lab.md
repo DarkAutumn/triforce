@@ -1443,7 +1443,8 @@ wait) against 196 of 239.
   penalty of 20 and, as ow-zora prices hearts, the quit charge of at most 1. Before, the episode went on to a
   neutral `retreat` through one of the room's edges, so a miss cost only the exit it did not reach. It is seldom the
   RECORDER's own step: the hit ends that step (the macro's `Damage` interrupt) with the whirlwind still crossing
-  (120 frames edge to edge), and the ending comes on the later decision in which it leaves. Opt-in by naming it, as
+  (120 frames edge to edge), and the ending comes on the later decision in which it leaves, or in which Link leaves the
+  room before it (since Dec 28 the room's edges are retreats from the hit on). Opt-in by naming it, as
   `drops-left` is; evaluation ends there too (a neutral `retreat` was no success before either: the success rate
   reads the same, the failure is now named); a chain goes on (the way out and back is the route's; its reward
   record's next episode starts in the missed room, a start training never has).

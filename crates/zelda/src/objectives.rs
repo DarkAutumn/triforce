@@ -2117,7 +2117,9 @@ impl GameCompletion {
     /// (play while the mask offers RECORDER, then stand still; [`GameCompletion::recorder_facings`]), or on a route with
     /// `macros: {whirlwind_spots: true}` the nearest place where the recorder can be played ([`playable_spot`]). A whirlwind that
     /// came and went comes again only once the room is entered again: then the room's edges Link can walk to are
-    /// retreats (no failure) and their exits the targets, and the neighbour leads back ([`GameCompletion::target`]).
+    /// retreats (no failure) and their exits the targets, and the neighbour leads back ([`GameCompletion::target`]). So
+    /// it is from the moment a dock warp's whirlwind can no longer land him right (`crate::whirlwind::dock_plan`), but
+    /// that he first lets it pass, on the land below the water spot.
     /// Without the level's triforce piece no whirlwind goes there: the route is `missed`.
     fn whirlwind_objective(&mut self, state: &GameView) -> Option<Objective> {
         use crate::whirlwind::Plan;
@@ -2126,7 +2128,7 @@ impl GameCompletion {
         let landing = self.map.routes[&self.route][self.step? + 1].location();
         let mut objective = self.no_objective(state);
         let tile = |x: i32, y: i32| Position::new(x, y).tile();
-        let plan = crate::whirlwind::plan(state, level);
+        let plan = if dock { crate::whirlwind::dock_plan(state, level) } else { crate::whirlwind::plan(state, level) };
         match plan {
             Plan::Never => {
                 self.missed = Some(format!("no triforce piece of level {level}: no whirlwind goes to {landing}"));
@@ -2143,14 +2145,25 @@ impl GameCompletion {
                         objective.retreats.insert(exit.destination);
                     }
                 }
+                // A dock warp's whirlwind that can no longer land him right, still on its way to the dock: he waits on
+                // the land below the water spot, off its row, until it is by; the raft's exit lies on that row.
+                if dock
+                    && crate::whirlwind::dock_unsafe(state)
+                    && let Some((x, row)) = crate::clips::dock_spot(state.room())
+                {
+                    let at = Target::Tile(tile(x, row + 16));
+                    objective.targets = [at].into();
+                    objective.pbrs_targets.clear();
+                    objective.labels = vec![(at, Role::DockWarp(tile(x, row + 16)))];
+                }
             }
-            Plan::Wait { row } => {
+            Plan::Wait { row } if !dock || crate::clips::on_dock_spot(state) => {
                 let at = tile(state.link.position.x, row);
                 objective.targets.insert(Target::Tile(at));
                 objective.labels.push((Target::Tile(at), Role::Whirlwind { row: at.1 }));
                 objective.next_rooms.insert(landing);
             }
-            Plan::Play { .. } | Plan::Carried => {
+            Plan::Play { .. } | Plan::Wait { .. } | Plan::Carried => {
                 // The dock warp (round 36): the land below the water spot beside the dock (its G, where the clip into
                 // the water starts), until Link stands in the water there (`crate::clips::dock_spot`).
                 let spot = dock.then(|| crate::clips::dock_spot(state.room())).flatten();

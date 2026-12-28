@@ -1364,8 +1364,8 @@ const OPENING: Action =
 /// plays, he is knocked off the whirlwind's row and it goes by, `Plan::Missed`, none again until the room is entered
 /// again). The clip is not held back: waiting on the land beside an Octorok gets him hit there.
 fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionMask> {
-    use crate::whirlwind::{Plan, plan};
-    if state.level() != 0 || !matches!(plan(state, level), Plan::Play { .. }) {
+    use crate::whirlwind::{Plan, dock_plan};
+    if state.level() != 0 || !matches!(dock_plan(state, level), Plan::Play { .. } | Plan::Wait { .. }) {
         return None;
     }
     let (dock_x, row) = state.room().dock()?;
@@ -1413,11 +1413,11 @@ fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionM
 /// (the whole sequence, `Executor::run_warp`); where the block clip into the water is legal (clips on) CLIP N, but
 /// not below [`clips::DOCK_CLIP_WEST_BOUND`] (too near the screen's W edge for the plays: the owner, Dec 3); on the
 /// dock below its trigger after the raft's ride down MOVE S, and no MOVE N, W or E (each puts Link on the trigger
-/// and the raft takes him back up: asm:Dock_Update). While the whirlwind is still to be called only
-/// (`crate::whirlwind::Plan::Play`); elsewhere the mask is left as it is.
+/// and the raft takes him back up: asm:Dock_Update). While the whirlwind is still to be called, or out and still to be
+/// met in the water ([`crate::whirlwind::dock_plan`]); elsewhere the mask is left as it is.
 fn unaided_dock_mask(mask: &mut ActionMask, state: &GameView, level: u8, clips_on: bool) {
-    use crate::whirlwind::{Plan, plan};
-    if state.level() != 0 || !matches!(plan(state, level), Plan::Play { .. }) {
+    use crate::whirlwind::{Plan, dock_plan};
+    if state.level() != 0 || !matches!(dock_plan(state, level), Plan::Play { .. } | Plan::Wait { .. }) {
         return;
     }
     let Some((dock_x, row)) = state.room().dock() else { return };

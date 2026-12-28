@@ -20,6 +20,13 @@ pub const SUMMONED: u16 = 0x508;
 pub const TELEPORTING: u16 = 0x522;
 /// `InvTriforce`: bit `level - 1` per piece.
 const INV_TRIFORCE: u16 = 0x671;
+/// `ObjInvincibilityTimer` of Link: counts of two frames he can't be touched for after a hit.
+const INVINCIBILITY: u16 = 0x4F0;
+/// Pixels the whirlwind moves right a frame, and the farthest its touch reaches (less than 9 on either axis).
+const SPEED: i32 = 2;
+const TOUCH: i32 = 8;
+/// The most frames the block clip into the water beside a dock takes from its zone (with its back-off).
+const CLIP_FRAMES: i32 = 30;
 /// Object type of the whirlwind (asm:Whirlwind_SetUp).
 pub const OBJ_WHIRLWIND: u8 = 0x2E;
 const OBJ_TYPE: u16 = 0x34F;
@@ -133,6 +140,54 @@ pub fn plan(state: &GameView, level: u8) -> Plan {
     }
 }
 
+/// The [`Plan`] of a dock warp ([`Warp::Dock`]) in `state`, a dock room: [`plan`]'s, but [`Plan::Missed`] as soon as
+/// the whirlwind that is out can no longer carry Link over the dock's trigger ([`over_the_dock`]). Picked up anywhere
+/// else it sets him down at the level's own door, off the route: until 2.1.0.0 a Link whom a Zora's shot had knocked
+/// out of the water was sent back onto the whirlwind's row by [`Plan::Wait`], up the dock, and carried to 0x42 (7 of
+/// 1,900 games).
+pub fn dock_plan(state: &GameView, level: u8) -> Plan {
+    let plan = plan(state, level);
+    match whirlwind(state) {
+        Some((x, _)) if matches!(plan, Plan::Play { .. } | Plan::Wait { .. }) && !over_the_dock(state, x) => {
+            Plan::Missed
+        }
+        _ => plan,
+    }
+}
+
+/// The whirlwind at X `x` can pick Link up in the water on the dock's row, W of the dock's trigger, where the raft's
+/// ride turns him up into the landing room: he stays there if he is there, else he goes back to it (the walk to the
+/// land below the water spot, the block clip) and is in place before the first touch. The whirlwind moves 2 pixels a
+/// frame (asm:Whirlwind_Update_Full) and its touch reaches less than 9 pixels; the touch test reports nothing while
+/// Link is invincible, two frames a count of `$4F0`. A hit's 24 counts last until X `$60`, 0x3f's dock itself: a hit
+/// once the whirlwind moves loses the warp there; at 0x55 (dock X `$80`) he can come back.
+fn over_the_dock(state: &GameView, x: i32) -> bool {
+    use crate::clips;
+    let (Some((dock_x, row)), Some((spot_x, _))) = (state.room().dock(), clips::dock_spot(state.room())) else {
+        return false;
+    };
+    let (link_x, link_y) = (state.link.position.x, state.link.position.y);
+    let shoved = state.var(crate::Var::LinkShoveDir) != 0;
+    let (at, delay) = if clips::on_dock_spot(state) && !shoved {
+        (link_x, 0)
+    } else if clips::dock_clip_target(state).is_some() {
+        (link_x, CLIP_FRAMES)
+    } else {
+        let walk = (link_x - spot_x).abs() + (link_y - row - 16).abs();
+        (spot_x, CLIP_FRAMES + walk * 2 / 3 + 2)
+    };
+    let invincible = 2 * i32::from(state.peek(INVINCIBILITY));
+    let touch = invincible.max((at - TOUCH - x + 1) / SPEED).max(1);
+    touch >= delay && x + SPEED * touch <= (dock_x - SPEED).min(at + TOUCH)
+}
+
+/// The dock warp's whirlwind is lost ([`dock_plan`]) and has not yet passed the dock: Link on the dock would still be
+/// picked up by it.
+pub fn dock_unsafe(state: &GameView) -> bool {
+    let Some((dock_x, _)) = state.room().dock() else { return false };
+    whirlwind(state).is_some_and(|(x, _)| x <= dock_x + TOUCH)
+}
+
 /// What the engine plays of the route's whirlwind step in Link's room (`crate::Session::set_warp`, the step's level
 /// from `crate::objectives::GameCompletion::warp`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,8 +227,8 @@ pub fn macro_facing(state: &GameView, level: u8) -> Option<Direction> {
         .map(|(_, d)| d)
 }
 
-/// Whether the whirlwind's plays, the first of them facing one of `facings`, start for Link as `link` has him (his place
-/// and facing, never what holds him for the moment), as [`macro_facing`] judges it for where he stands.
+/// Whether the whirlwind's plays, the first of them facing one of `facings`, start for Link as `link` has him (his
+/// place and facing, never what holds him for the moment), as [`macro_facing`] judges it for where he stands.
 pub fn starts_at(state: &GameView, link: crate::attack::Link, facings: u8) -> bool {
     let link = crate::attack::Link { paralyzed: false, shoved: false, state: 0, ..link };
     let plays = |d| crate::attack::plan_at(state, crate::ActionKind::Recorder, d, link).is_some();
@@ -189,7 +244,7 @@ pub fn starts_at(state: &GameView, link: crate::attack::Link, facings: u8) -> bo
 /// 0x3f (Link knocked round by a hit) stepped `TeleportingLevelIndex` down: the macro's two plays left it short of
 /// Level 7 and the whirlwind set him down in 0x77 (CaveReentry, Dec 17: 3 of 221 teachers' games).
 pub fn dock_facing(state: &GameView, level: u8) -> Option<Direction> {
-    let Plan::Play { facings, .. } = plan(state, level) else { return None };
+    let Plan::Play { facings, .. } = dock_plan(state, level) else { return None };
     if state.level() != 0 || !crate::actions::recorder_playable(state) {
         return None;
     }

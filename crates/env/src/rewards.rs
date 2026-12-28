@@ -3,8 +3,8 @@
 use crate::config::{ClumpSpotConfig, SpecialistConfig};
 use crate::critic::{Critique, GameplayCritic, Price};
 use crate::end_conditions::{
-    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView,
-    WHIRLWIND_MISSED, classify_ending,
+    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, RETREAT,
+    StepView, WHIRLWIND_MISSED, classify_ending,
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
@@ -466,6 +466,13 @@ pub fn score_step(
     {
         ending = Some(WHIRLWIND_MISSED.to_owned());
     }
+    // So does a retreat out of the room before a lost whirlwind has gone: leaving early is no way round the failure.
+    if ending.as_deref() == Some(RETREAT)
+        && config.endings.contains_key(WHIRLWIND_MISSED)
+        && zelda::whirlwind::whirlwind(&c.change.previous).is_some()
+    {
+        ending = Some(WHIRLWIND_MISSED.to_owned());
+    }
     // A truncation the config's `endings` names (as a failure only: `SpecialistConfig::validated`) ends the episode
     // as that failure: terminated, with the terminal penalty and no bootstrap.
     let overridden = |e: &str| config.endings.contains_key(e);
@@ -596,7 +603,9 @@ pub const PRICED_SUBSET_ENTRIES: usize = 6;
 /// invincible from a hit, stunned, halted, paralysed or holds the clock, and it passes his row once. It is seldom
 /// the RECORDER's own step: a hit in the wait for the pickup ends that step (`Executor::run_warp`, the `Damage`
 /// interrupt) with the whirlwind still crossing (120 frames from the left edge to the right), and the ending comes
-/// on the later decision in which it leaves; an episode that starts with it already gone never ends so.
+/// on the later decision in which it leaves; an episode that starts with it already gone never ends so. A Link who
+/// leaves the room before it does ends so too ([`score_step`]: its edges are retreats from the hit on,
+/// `whirlwind::dock_plan`).
 pub fn whirlwind_missed(c: &Critique) -> bool {
     let (before, after) = (&c.change.previous, &c.change.state);
     before.full_location() == after.full_location()

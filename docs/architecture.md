@@ -367,6 +367,13 @@ route step wants it) and in the objective (targets, outcomes).
   the plays the index needs from `whirlwind::plays` (N for a step up, W for a step down, a one-frame turn before the
   B), then nothing pressed until the pickup (`$522`), the whirlwind gone, or an interrupt. The objective targets the
   clip's G tile. A whirlwind out of a dock room into any other room ends a chain run `stuck` (`dock-warp-missed`).
+  **After a hit** (Dec 28; `whirlwind::dock_plan`): the whirlwind lands him right only if its first touch finds him in
+  the water, W of the dock, and a hit leaves him untouchable for 48 frames, 96 pixels of its way. While he can still be
+  in place by then (at 0x55, dock X `$80`) the target stays the clip's G tile and CLIP N is offered with the whirlwind
+  out; once he can't (at 0x3f, dock X `$60`, from the hit on) the warp counts as missed at once: no CLIP N, no
+  RECORDER, the room's edges retreats, the target the G tile, off the whirlwind's row, until it has passed the dock,
+  then the edges. Before, the target was the row wherever he stood: it led him up the dock, where the whirlwind took
+  him to the level's own door (7 of 1,900 games).
 - **Engine macros by route** (round 40, the fresh generation; routes.yaml's top-level `macros:`, `game_map::Macros`,
   docs/routes/d3first.md "The engine's macros"; the owner's rule: a fixed button sequence offered as one choice,
   masked by Link's position only, never by a monster or a shot). Both off on `d3first` as landed (today's networks
