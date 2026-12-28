@@ -1483,6 +1483,10 @@ mod tests {
         assert_eq!(reach(&w3, 0x8D, 0x60, Direction::W), Some((0x50, -48, 2)));
         let w4 = [(0x50, 0x90), (0x40, 0x90), (0x30, 0x90), (0x20, 0x90)];
         assert_eq!(reach(&w4, 0x8D, 0x60, Direction::W), None, "four squares");
+        // The bound X $20 itself is an end; where the water reaches it there is none. (One cell on alone is 0x5f's,
+        // laid from water, 8 pixels off the squares: `d5_leg.rs`.)
+        assert_eq!(reach(&[(0x40, 0x90), (0x30, 0x90)], 0x8D, 0x50, Direction::W), Some((0x40, -32, 1)));
+        assert_eq!(reach(&[(0x30, 0x90), (0x20, 0x90)], 0x8D, 0x40, Direction::W), None, "past the bound");
         // The jumps: N from G', G and T to Link's tile at $55; W from L, G and T to his tile at $30 (on rows Y $85 and
         // $8D, whose feet row is the water's; X $58 is no lay point: Link would stand half on the water).
         let jumps = skip_jumps(room(&two).room());

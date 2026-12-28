@@ -486,6 +486,41 @@ fn no_clip_ends_in_the_strip_at_0x5f_s_edge_and_one_leads_out_of_it() {
     assert!(link(&s).0 == 0xC0 && !stranded(s.state()), "{}", describe(&s));
 }
 
+/// Every ladder clip of the overworld's six ladder rooms (asm:Ladder_RoomIdsOW), by place alone: it ends on land
+/// between the screen's bounds. In 0x5f and its twin 0x4f the strip at the E edge is left by CLIP W on the platform's
+/// rows, from X `$F0` and `$E8`, and entered by none.
+#[test]
+fn the_overworlds_ladder_clips_end_on_land_inside_the_screen() {
+    for name in ["0_17e_0", "0_18e_0", "0_19e_0", "0_27e_0", "0_4fs_0", "0_5fe_0"] {
+        let Some(mut s) = start(name) else { return };
+        s.apply_ram(&[(Var::StepLadder, 1)]);
+        let base = s.snapshot();
+        let mut from_strip = Vec::new();
+        for y in (0x3D..=0xDDu8).step_by(8) {
+            for x in (0..=0xF8u8).step_by(8) {
+                s.restore(&base);
+                s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0), (Var::LadderSlot, 0)]);
+                for d in [Direction::W, Direction::E] {
+                    let Some(t) = skip_target(s.state(), d).filter(|t| t.kind == SkipKind::Ladder) else { continue };
+                    let sign = if d == Direction::W { -1 } else { 1 };
+                    let end = i32::from(t.t) - i32::from(t.end) * sign;
+                    let (c, r) = (end / 8, (i32::from(y) - 53) / 8);
+                    let room = s.state().room();
+                    let land = room.is_tile_walkable(c, r) && room.is_tile_walkable(c + 1, r);
+                    assert!((0..=0xF0).contains(&end) && land, "{name} ({x:#04x}, {y:#04x}) {d:?}: ends at {end:#x}");
+                    if x >= 0xD0 {
+                        from_strip.push((x, y, d, end));
+                    }
+                }
+            }
+        }
+        if name.contains("4f") || name.contains("5f") {
+            let w = |x, y| (x, y, Direction::W, 0xC0);
+            assert_eq!(from_strip, [w(0xE8, 0x85), w(0xF0, 0x85), w(0xE8, 0x8D), w(0xF0, 0x8D)], "{name}");
+        }
+    }
+}
+
 /// The plain way's 0x5f (from S, out of 0x6f; SETUP from 0x54's top edge): E along Y `$8D` over the two single
 /// squares of water by the plain ladder (MOVE alone, no CLIP offered), the heart container (8 -> 9), back W to land.
 /// The room model crosses them with the ladder and not without it.
