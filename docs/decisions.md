@@ -5508,3 +5508,33 @@ hand, 300 rounds on from 2.0.6.0's Goriya teacher, hearts at the flat price, two
    own one any% network, never from an earlier generation's.
 2. Answer 3 (a shared room uses any%'s teacher as it is): 100%'s teacher plays the 45 shared steps, if it is not behind any%'s there in wins or time by 2 SE.
 For the 100% route's first attempt the lead decides what is sensible; it is refined from there.
+
+## 2026-12-28 — Any%'s pick for 2.1.0.0, and the rules it was made by (the lead's, but for the first)
+
+1. **No hurry** (the owner, Dec 27, with another project on the machine): "Stop trying to rush. Just let the cpu queue play out." So the big training ran 800
+   rounds in place of 400, and teachers trained longer. Longer training paid: the checkpoints that came through were at 600 and 800 rounds.
+2. **The pick: `gen8-one/b-s3`, round 600.** One recipe-B seed of four seeds, two of each recipe. 2,000 whole games on seeds 53000-54999 beside 2.0.6.1 on the same
+   seeds: 90.8% won against 89.2%, 39.7 ± 0.8 s faster where both won, 42 clean wins under 30:00 against none.
+3. **The official games are played once, by the code that ships.** About half had played on seeds 60000-64999 when rules were still being mended; they were
+   set aside unread and played again at the end.
+4. **Three rules were mended after the pick's games,** none a mask that steers him and none that cuts a running action short: a ladder clip in the
+   overworld ends on the screen (ox5f, ox4f); the dock warp at ox3f is exact to the frame after a hit; in 7x0d, Link under the clock with a hand still
+   alive is sent out by the way he came in and back in again, since no hand can come out then.
+5. **The bar for a teacher trained longer:** over all its doors none of wins, time and hits worse by 2 SE and one of them better by 2 SE; no single door losing
+   wins by 2.5 SE. Patra's failed the first wording (each door by itself) and passed this one: the bar was changed after a result was read. Those teachers are not in
+   2.1.0.0's network.
+6. **A way out taught as a success teaches the way in.** 7x0d's teacher, trained from states under the clock, left the room 2,050 times of 2,050 at round 600, and took the
+   clock too early 9.2 times in 1,000 visits against 4.0. Round 400 leaves as well and takes it 4.0 times. Counted because a review had foreseen it.
+
+## 2026-12-28 — 2.1.0.0 lands with what exists; the rest is 2.1.0.1's (the owner)
+
+"I want to wind this down. Not in terms of rushing, but no more extra training. I have another higher priority project I need to get done this week, so we are going to
+land this version, whatever the state, even if 100% doesn't beat gannon. I want to do the minimum left to land this project, and we are committing that
+anything we would have done will go into a .1 so nothing will really be lost."
+
+- **Any%** is the pick above. The second student (its teachers alone won 89.1% of 1,000 whole games, before any PPO; its first copy 85.5% of 400) stops before its second copy.
+- **100%** is one network copied from its twenty teachers, corrected once, with no PPO of its own. Three teachers' second tries were stopped, and the student any% started from
+  plays Stalfos and Like Like, where the walkers' teacher had lost 3x4a.
+- **Where each stopped,** with the next command: the top of `~/zelda/research/handoff/Tasks210.md` (any%) and `Relay210.md` (100%). The trees `gen86` and `gen87` and the
+  team `gen8-teachers-2` stay for it.
+- **Old worktrees go** (the owner, the same night: "worktrees for old stuff need to be cleaned up"): 46 of them, their data to `/backup/triforce/worktree-data/` first.
