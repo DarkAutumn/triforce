@@ -15,6 +15,26 @@ When `AGENTS.md`'s "Where things stand" is replaced, the old block moves to the 
 
 # Part 1: where things stood
 
+## Where things stood (Dec 26)
+
+Written at 2.0.6.1's landing. When this block is replaced, move it whole to the top of `docs/history.md`.
+
+- **The best model is 2.0.6.1, landed Dec 26** (tag `v2.0.6.1`; `docs/model-versions.md` "2.0.6.1"): 2.0.6.0's network continued with the
+  bomb-drop rule, `gen7-one/drops-l2-s2`, the store's current team; 0x1e by the screen wrap; no weapon bombs in the Blue Lagoons. Two
+  official sets, seeds 40000-44999: **4,458 of 5,000 (89.2%)**, the median win 31:00.9, 362 uncheated. **The record: 29:54.644 with nothing
+  cheated** (seed 43129). Its lost games end at Manhandla 3x4d (75), Gleeok's 4x13 (74), 9x30 (48), 9x04 (37), 9x10 (30).
+- **The next version is 2.1.0.0** (the owner: "Adding 100% route is a major change"): two networks landed together, any% and the first 100%. He
+  gave the go for all of it on Dec 26, the long training included (decisions 2026-12-26 "Go for 2.1.0.0"). It learns from 2.0.6.1's games and is
+  measured against 2.0.6.1; any%'s inputs stay as they are. The plan is `~/zelda/next-version.md`.
+- **Branches.** `r46-int` is the integration branch; `main` is fast-forwarded to it when a batch is tested. The official games were played from
+  `../triforce-gen82` (`c3305329`, 2.0.6.0's code and the three changes). 2.0.6.0 is played from a worktree at its tag; its team plays from
+  main too, with 0x1e's wrap and the Lagoons' rule.
+- **On since Dec 26, for 2.1.0.0:** the second console timing (`docs/architecture.md`), full 32-bit math.
+- **On `main` and off, for 2.1.0.0:** the 100% route `hundred` with its tasks and the wand
+  (`docs/routes/hundred.md`, `docs/wand-action.md`), the reward switches (`docs/reward-faults.md`, `reward.swing_damage`), the hit aid (`+hits`,
+  `docs/rust-actor.md`), the spoil aid, the weighted loss, the relay (`triforce.relay`).
+- **The Contra project shares this machine:** slow trainings are not looked into until the owner says it is finished (Dec 26).
+
 ## Where things stood (Dec 24)
 
 Written at 2.0.6.0's landing. When this block is replaced, move it whole to the top of `docs/history.md`.

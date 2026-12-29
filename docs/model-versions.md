@@ -9,11 +9,12 @@ branches, the backup's index (`/backup/triforce/INDEX.md`) and the old developme
 
 **The goal, reached: an uncheated win under 30:00.** First by 2.0.6.0's network, `gen7-one/r3c1-s1`, on Dec 24: **29:58.155** (seed 6799),
 nothing cheated, no edit in the replay. It is the goal the owner set on Dec 18, and he says it "meets the goal of the project" ("2.0.6.0"
-below, "The record run"). **The record is 2.0.6.1's 29:54.644** (seed 43129, Dec 26), from its official games.
+below, "The record run"). 2.0.6.1 played 29:54.644 (Dec 26). **The record of a landed network's official games is 2.1.0.0's 29:25.410**
+(seed 64577, Dec 28).
 
-**The best model: 2.0.6.1** (`gen7-one/drops-l2-s2`; the store's current team, what `play-zelda.py` plays): 4,458 of 5,000 whole games from power
-on, 89.2% (2.0.6.0 88.0%), the median win 31:00.9 (31:06.1), 362 uncheated wins (264). The best is not always the newest (decisions
-2026-11-28): more games finished beyond noise wins; at parity, faster wins.
+**The best model: 2.1.0.0** (the store's current team, what `play-zelda.py` plays): two networks. Any%, `gen8-one/b-s3-it000600`: 4,529 of 5,000 whole games from power
+on, 90.6% (2.0.6.1 89.2%), the median win 30:21.9 (31:00.9), 428 uncheated wins (362), 72 of them under 30:00 (1). 100%, `gen8-hundred-one/c1-768`: 83.9% of 2,500. The best is
+not always the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
 
 ## What a version is here
 
@@ -36,7 +37,8 @@ on, 89.2% (2.0.6.0 88.0%), the median win 31:00.9 (31:06.1), 362 uncheated wins 
   the second fresh retrain's network, `gen2-one/a4-dig-s2`, is **2.0.2.0** (Dec 3); the third's, `gen3-one/a3-mwg-s1`,
   is **2.0.3.0** (Dec 8); the fourth's, `gen4-one/u-s1`, is **2.0.4.0** (Dec 13); the fifth's, `gen5-one/u2-s1`, is
   **2.0.5.0** (Dec 18); the sixth's, `gen7-one/r3c1-s1`, is **2.0.6.0** (Dec 24; its teachers and networks are
-  `gen7-*`: the `gen6-*` teachers were 2.0.5.1's, a number given up on Dec 19).
+  `gen7-*`: the `gen6-*` teachers were 2.0.5.1's, a number given up on Dec 19); the
+  seventh's two, `gen8-one/b-s3-it000600` and `gen8-hundred-one/c1-768`, are **2.1.0.0** (Dec 29).
 
 **How to read an entry.** Each version (small REV bumps grouped, every number listed) has a short paragraph saying
 what the model was, a list of what it changed against the versions before it, by theme, and **Results**. A "segment"
@@ -1060,6 +1062,39 @@ bomb. The lost games end at 3x4d 75, 4x13 74, 9x30 48, 9x04 37, 9x10 30, 5x25 25
 uncheated win of the 5,000 under 30:00.
 
 **Played as** `--team 2.0.6.1`. The replays' META says 2.0.6.0, the version of the tree they were played from.
+
+### 2.1.0.0 (Dec 26-29: r46-int; landed Dec 29, tag `v2.1.0.0`)
+
+The seventh fresh generation, and the first with two networks: any% (`d3first`) and the first 100% (`hundred`). It learned from 2.0.6.1's games, on the second console timing
+(`docs/architecture.md`), with both routes' start states walked anew.
+
+**Any%: `gen8-one/b-s3-it000600`.** 19 teachers (84.2% of 2,000 whole games together), copied into one network and corrected (84.6%), then 600 rounds of PPO, one of four seeds
+run to 800 (decisions 2026-12-28). New in how it learned: teachers that are hit less (the hit aid in the recording, hits -13.9%), the settled reward switches, the
+bomb-drop rule of 2.0.6.1 in every task, trainings about three times as fast. New rules of play: ox5f's and ox4f's ladder clips end on the screen, ox3f's dock warp exact after a hit, 7x0d's way
+out under the clock.
+
+| 5,000 official games from power on | 2.1.0.0 | 2.0.6.1 |
+|---|---:|---:|
+| Won | 90.58 ± 0.41% | 89.16 ± 0.44% |
+| Median win | 30:21.9 | 31:00.9 |
+| Fastest tenth of the wins, under | 29:58.0 | 30:36.8 |
+| Uncheated wins | 428 | 362 |
+| Wins under 30:00, uncheated ones | 546, 72 | 2, 1 |
+| Bombs cheated a game | 3.46 | 3.72 |
+
+Seeds 60000-64999 (2.0.6.1: 40000-44999, on the first timing; on the second and the same seeds as the pick it won 89.2% with a median of 31:00.6, and 2.1.0.0 was 39.7 ± 0.8 s faster where
+both won). The lost games end at 3x4d 111 (75), 3x59 40 (16), 9x30 37 (48), 3x5b 37 (24), 4x13 32 (74), 9x52 23 (14), 9x10 20 (30), 9x61 20 (5), 9x04 15 (37): Dungeon 3 and Patra lost ground,
+Gleeok, Dungeon 5 and the Wizzrobes' rooms gained. 17 games end stuck (6): seven in 1x23, four in ox55, not looked into.
+
+**The best uncheated win of the version: 29:25.410,** seed 64577, from the official sets. Among all the candidates' games: 29:16.76, `gen8-one/a-s1-it000600`, seed 54964.
+
+**100%, the first: `gen8-hundred-one/c1-768`.** 20 teachers, each started from this version's own one any% network, copied into one network with the wand and 100%'s items, and corrected once.
+No PPO of its own. 2,500 official games from power on, seeds 72000-74499: **2,097 reach Zelda (83.9%)**, every game that reached Ganon among them; 1,216 with nothing cheated (48.6%); the median win 38:34.6, the
+best 37:16.7 (seed 73862, nothing cheated); 1.25 bombs cheated a game. The lost games end at 3x4d 95, 8x3e 61, 8x1f 28, 3x59 19, 6x29 18, 5x24 17; 370 of the 403 are deaths.
+
+**Left for 2.1.0.1,** stopped on the owner's word: any%'s second student (its teachers alone won 89.1% of 1,000 games) and 100%'s own big training (AGENTS.md "Where things stand").
+
+**Played as** `--team 2.1.0.0`, any% by default and 100% with `--route hundred`.
 
 ## The current workflow: the fresh generation (2.0.1.0)
 

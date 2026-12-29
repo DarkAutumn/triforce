@@ -12,25 +12,24 @@ shortened here: a bullet ending `[+]` kept its rules and the owner's words and l
 `docs/history.md` as it stood on Dec 22 (part 2, under the same title; part 1 for a bullet from an older block). The
 old words of the rules reworded on Dec 22 are its part 3.
 
-## Where things stand (Dec 26)
+## Where things stand (Dec 29)
 
-Written at 2.0.6.1's landing. When this block is replaced, move it whole to the top of `docs/history.md`.
+Written at 2.1.0.0's landing. When this block is replaced, move it whole to the top of `docs/history.md`.
 
-- **The best model is 2.0.6.1, landed Dec 26** (tag `v2.0.6.1`; `docs/model-versions.md` "2.0.6.1"): 2.0.6.0's network continued with the
-  bomb-drop rule, `gen7-one/drops-l2-s2`, the store's current team; 0x1e by the screen wrap; no weapon bombs in the Blue Lagoons. Two
-  official sets, seeds 40000-44999: **4,458 of 5,000 (89.2%)**, the median win 31:00.9, 362 uncheated. **The record: 29:54.644 with nothing
-  cheated** (seed 43129). Its lost games end at Manhandla 3x4d (75), Gleeok's 4x13 (74), 9x30 (48), 9x04 (37), 9x10 (30).
-- **The next version is 2.1.0.0** (the owner: "Adding 100% route is a major change"): two networks landed together, any% and the first 100%. He
-  gave the go for all of it on Dec 26, the long training included (decisions 2026-12-26 "Go for 2.1.0.0"). It learns from 2.0.6.1's games and is
-  measured against 2.0.6.1; any%'s inputs stay as they are. The plan is `~/zelda/next-version.md`.
-- **Branches.** `r46-int` is the integration branch; `main` is fast-forwarded to it when a batch is tested. The official games were played from
-  `../triforce-gen82` (`c3305329`, 2.0.6.0's code and the three changes). 2.0.6.0 is played from a worktree at its tag; its team plays from
-  main too, with 0x1e's wrap and the Lagoons' rule.
-- **On since Dec 26, for 2.1.0.0:** the second console timing (`docs/architecture.md`), full 32-bit math.
-- **On `main` and off, for 2.1.0.0:** the 100% route `hundred` with its tasks and the wand
-  (`docs/routes/hundred.md`, `docs/wand-action.md`), the reward switches (`docs/reward-faults.md`, `reward.swing_damage`), the hit aid (`+hits`,
-  `docs/rust-actor.md`), the spoil aid, the weighted loss, the relay (`triforce.relay`).
-- **The Contra project shares this machine:** slow trainings are not looked into until the owner says it is finished (Dec 26).
+- **The best model is 2.1.0.0, landed Dec 29** (tag `v2.1.0.0`; `docs/model-versions.md` "2.1.0.0"): a fresh generation, two networks landed together.
+  - **Any% (`d3first`): `gen8-one/b-s3-it000600`.** 5,000 official games from power on, seeds 60000-64999: **90.6% won**, the median win **30:21.9** (2.0.6.1
+    89.2%, 31:00.9), 428 clean wins, **72 of them under 30:00** (1). **The version's best clean win: 29:25.410** (seed 64577). A sibling that wasn't picked played 29:16.76.
+    Lost games end at Manhandla 3x4d (111), 3x59 (40), 9x30 (37), 3x5b (37), Gleeok's 4x13 (32).
+  - **100% (`hundred`), the first: `gen8-hundred-one/c1-768`.** 2,500 official games from power on, seeds 72000-74499: **83.9% reach Zelda with every item**, 48.6% of
+    all games with nothing cheated, the median win 38:34.6, the best 37:16.7 (seed 73862, nothing cheated). Copied from its teachers and corrected once: **no PPO of its own yet.**
+- **The next version is 2.1.0.1, whenever the owner takes it up** (decisions 2026-12-28 "2.1.0.0 lands with what exists"): he has another project first. What was stopped,
+  each with its next command: `~/zelda/research/handoff/Tasks210.md` (any%'s second student, whose teachers alone won 89.1%) and `Relay210.md` (100%'s second tries and
+  big training). Suggested after them: fewer cheated bombs, 3.46 a game on any%.
+- **Branches.** `r46-int` is the integration branch, `main` is fast-forwarded to it. The official games were played from `../triforce-land-210` (`a1dc0154`).
+  For 2.1.0.1 stay `../triforce-gen86` (its data in `target/two`) and `gen87` (100%'s in `target/s2h`), and the store team `gen8-teachers-2`.
+- **What plays:** the second console timing and full 32-bit math; observation schema 14, action schema 5 for any%; 100%'s network has the wand and its own item
+  inputs. `play-zelda.py` plays any%, `play-zelda.py --route hundred` 100%, both from the store's current team.
+- **The machine is shared with other projects of the owner's:** slow trainings are expected; the queue plays out.
 
 ## Goal
 
@@ -807,7 +806,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   `triforce store view TEAM --into DIR`. [+]
 - **Teams and teachers in the store** (`docs/data-layout.md`, `docs/store-paths.md`, `docs/lab.md`): runs as
   `<name>/<run>` with numbered checkpoints addressable as `<name>/<run>-itNNNNNN`; a team spec is `current` (the store's
-  current team: 2.0.6.0's today) plus slots: `current+@GROUP=genN-GROUP/RUN` fills every member family of a group
+  current team: 2.1.0.0's today) plus slots: `current+@GROUP=genN-GROUP/RUN` fills every member family of a group
   (`groups.yaml`; after the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`); a later
   `+family@route=RUN` or `+@GROUP=` wins over an earlier one; `'+wallmaster@d3first[7x0d]=RUN'` (quoted: `[`) is a
   **room slot**, that one room by its own run over the family's and group's slots whatever the order written, a room the
@@ -876,7 +875,7 @@ Other agents can skip this section: these rules are the lead's own duties.
 
 ## Versioning and replays (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (2.0.6.0 since its landing; the bump is part of a
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (2.1.0.0 since its landing; the bump is part of a
   landing; every version since 2.0.1.0 is in `docs/model-versions.md`). It
   is the single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` and `uv.lock`'s entry for
   the project repeat it (a bump updates both: uv rewrites a stale lock in any checkout that runs `uv run`) and the Cargo
@@ -912,8 +911,8 @@ Other agents can skip this section: these rules are the lead's own duties.
   no longer read are widened by `triforce --models-dir MODELS convert-model --promoted --out DIR` (or `convert-model
   RUN_DIR... --out DIR`; `triforce/convert.py`, extended for the change), which writes widened copies (source untouched)
   that act bit for bit as their sources (round 26's proof, decisions 2026-11-16), or retrained. There is no override: a
-  model of another schema would misread its inputs. Today (2.0.6.0's code): action schema 5, observation schema 14 and
-  no older one read (`OLDEST_OBS_SCHEMA` 14), `REPLAY_VERSION` 8, `TFZSTATE` version 7.
+  model of another schema would misread its inputs. Today (2.1.0.0's code): action schema 5, observation schema 14 and
+  no older one read (`OLDEST_OBS_SCHEMA` 14), `REPLAY_VERSION` 9, `TFZSTATE` version 7.
 - **Every run dir carries a `version` file**, written when the checkpoint is saved: provenance (which code trained it),
   carried into numbered checkpoints, chain metadata, replays and `convert.json`; it decides nothing about loading, and a
   run without one loads like any other. `triforce stamp` and `--allow-incompatible-models`
