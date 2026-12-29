@@ -436,7 +436,7 @@ games; the best of its 5,000 official ones took **29:25.410**. They are in the r
 .venv/bin/python play-zelda.py 1x1 replays/2.0.6.0_d3first_single-run_single-network_135926f.tfreplay
 ```
 
-**The first 100% run.** 2.1.0.0 has a second network, for the 100% route: every item, heart container and dungeon, then
+**The first 100% run.** 2.1.0.0 has a second network, for the 100% route: every heart container and the full set of items, then
 Zelda. It finishes 84% of its 2,500 official games from power on, and its best, nothing cheated, took **37:16.7**:
 
 ```
