@@ -25,8 +25,13 @@ Written at 2.1.0.0's landing. When this block is replaced, move it whole to the 
 - **The next version is 2.1.0.1, whenever the owner takes it up** (decisions 2026-12-28 "2.1.0.0 lands with what exists"): he has another project first. What was stopped,
   each with its next command: `~/zelda/research/handoff/Tasks210.md` (any%'s second student, whose teachers alone won 89.1%) and `Relay210.md` (100%'s second tries and
   big training). Suggested after them: fewer cheated bombs, 3.46 a game on any%.
-- **Branches.** `r46-int` is the integration branch, `main` is fast-forwarded to it. The official games were played from `../triforce-land-210` (`a1dc0154`).
-  For 2.1.0.1 stay `../triforce-gen86` (its data in `target/two`) and `gen87` (100%'s in `target/s2h`), and the store team `gen8-teachers-2`.
+- **Branches and worktrees: only `main` and `video`** (the owner, Dec 29: "There shouldn't be any worktrees or branches left other than video"), and
+  `rattle-nes/triforce` with its branch `raft-proof`, which belong to another project of his: never touch them. GitHub keeps `v1-original-design` and
+  `v2-stable-retro` too, which the README links. Every branch that was deleted is in `/backup/triforce/git/triforce-all-261229.bundle` (`git fetch FILE BRANCH:BRANCH`);
+  the integration branch of the next version is cut from `main`. The official games were played at `a1dc0154`.
+- **2.1.0.1's data** is in `/backup/triforce/worktree-data/`: `2026-12-28_gen86` (any%'s second student, `target/two`), `2026-12-28_gen87` (100%'s, `target/s2h`) and
+  `2026-12-28_land-210` (100%'s official games). The handoffs name the old trees `../triforce-gen86` and `gen87`: cut them again (`triforce job setup gen86 --from 6c874553`, `gen87`
+  from `cc96d9aa`) and copy the data back. The store team `gen8-teachers-2` stays.
 - **What plays:** the second console timing and full 32-bit math; observation schema 14, action schema 5 for any%; 100%'s network has the wand and its own item
   inputs. `play-zelda.py` plays any%, `play-zelda.py --route hundred` 100%, both from the store's current team.
 - **The machine is shared with other projects of the owner's:** slow trainings are expected; the queue plays out.
@@ -395,7 +400,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   read, say) is never pushed and is taken out again when the themes are integrated; even that is to be avoided.
   **Until everything outstanding is coalesced onto main** (the owner, Dec 10, "over the next week or so"), the lead does
   all merging and integrating: agents commit on their own branch and report; nobody else merges into the integration
-  branch (`r44-int` then, `r46-int` today), main or any shared branch. Main's history was rewritten on Dec 10 (old main:
+  branch (`r44-int`, `r46-int` before; the next version's is cut from `main`), main or any shared branch. Main's history was rewritten on Dec 10 (old main:
   tag `archive/main-before-rewrite`), so a branch cut before then is never merged with main in either direction; its
   work reaches main by paths.
 - **Every completed stretch lands in the main checkout and is pushed, playable** (the owner, Nov 17: "after each
@@ -475,7 +480,7 @@ Other agents can skip this section: these rules are the lead's own duties.
 ### Branches, worktrees and review
 
 - **Branches and worktrees** (Nov 28; the review itself is "The lead reviews" above). A piece of work is a branch from
-  the integration branch (`r46-int` today) in its own worktree: `triforce job setup NAME --from origin/r46-int --agent
+  the integration branch (cut from `main` for each version; `rNN-int` below) in its own worktree: `triforce job setup NAME --from rNN-int --agent
   NAME` (`../triforce-NAME`, venv and build included). Order: build → the lead's review (a reviewer agent for anything
   large) → merge by exact commit hash into the integration branch → `triforce job build` (if Rust changed) → `triforce
   job test python rust asm check` → push → then run. **Trainings and long judgements run from frozen worktrees** cut at

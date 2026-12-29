@@ -5538,3 +5538,9 @@ anything we would have done will go into a .1 so nothing will really be lost."
 - **Where each stopped,** with the next command: the top of `~/zelda/research/handoff/Tasks210.md` (any%) and `Relay210.md` (100%). The trees `gen86` and `gen87` and the
   team `gen8-teachers-2` stay for it.
 - **Old worktrees go** (the owner, the same night: "worktrees for old stuff need to be cleaned up"): 46 of them, their data to `/backup/triforce/worktree-data/` first.
+
+## 2026-12-29 — 2.1.0.0 landed; only `main` and `video` stay (the owner)
+
+"Land it. There shouldn't be any worktrees or branches left other than `video`." Landed as `v2.1.0.0`: any% `gen8-one/b-s3-it000600` (4,529 of 5,000), 100% `gen8-hundred-one/c1-768`
+(2,097 of 2,500). Every other worktree and branch is removed, their data and one bundle of all branches in `/backup/triforce` first. `rattle-nes/triforce` is his other project's: "don't touch
+rattle's triforce". `v1-original-design` and `v2-stable-retro` stay on GitHub: the README links them as the project's first two versions.
